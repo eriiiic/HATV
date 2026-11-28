@@ -1,248 +1,184 @@
+import HATVModels
 import TVServices
 import UIKit
 
-enum HATVTopShelfRenderer {
-    private struct CardDescriptor {
+enum TopShelfRenderer {
+    private struct CardSpec {
         let id: String
+        let eyebrow: String
         let title: String
         let subtitle: String
-        let eyebrow: String
         let symbolName: String
-        let accentColor: UIColor
-        let actionURL: URL
+        let accent: UIColor
+        let deepLink: HATVDeepLink
     }
 
     static func makeContent(from snapshot: HATVTopShelfSnapshot?) -> TVTopShelfSectionedContent {
-        let quickSection = TVTopShelfItemCollection(items: makeQuickAccessItems(from: snapshot))
-        quickSection.title = "Quick Access"
+        let quickSection = TVTopShelfItemCollection(items: quickAccessItems(from: snapshot))
+        quickSection.title = "Home Assistant"
 
-        let sections: [TVTopShelfItemCollection<TVTopShelfSectionedItem>]
-        if let snapshot, !snapshot.cameraShortcuts.isEmpty {
-            let cameraSection = TVTopShelfItemCollection(items: makeCameraItems(from: snapshot))
-            cameraSection.title = "Cameras"
-            sections = [quickSection, cameraSection]
-        } else {
-            sections = [quickSection]
+        var sections: [TVTopShelfItemCollection<TVTopShelfSectionedItem>] = [quickSection]
+
+        if let snapshot, !snapshot.favoriteCameras.isEmpty {
+            let cameraSection = TVTopShelfItemCollection(items: cameraItems(from: snapshot))
+            cameraSection.title = "Favorite Cameras"
+            sections.append(cameraSection)
         }
 
         return TVTopShelfSectionedContent(sections: sections)
     }
 
-    private static func makeQuickAccessItems(from snapshot: HATVTopShelfSnapshot?) -> [TVTopShelfSectionedItem] {
+    private static func quickAccessItems(from snapshot: HATVTopShelfSnapshot?) -> [TVTopShelfSectionedItem] {
         guard let snapshot else {
             return [
                 makeItem(
-                    from: CardDescriptor(
-                        id: "setup",
-                        title: "Open HATV",
-                        subtitle: "Connect HATV to Home Assistant to enable a live Apple TV shelf.",
-                        eyebrow: "SETUP",
-                        symbolName: "tv.fill",
-                        accentColor: UIColor(red: 0.07, green: 0.62, blue: 0.86, alpha: 1),
-                        actionURL: HATVTopShelfActionURLBuilder.home()
+                    CardSpec(
+                        id: "onboarding",
+                        eyebrow: "HOME ASSISTANT",
+                        title: "Connect Your Home",
+                        subtitle: "Open HATV to pair with your Home Assistant server.",
+                        symbolName: "house.fill",
+                        accent: UIColor(red: 0.0, green: 0.60, blue: 0.78, alpha: 1),
+                        deepLink: .dashboards
                     )
-                )
+                ),
             ]
         }
 
-        let currentViewActionURL = snapshot.isShowingVideoHub
-            ? HATVTopShelfActionURLBuilder.videoWall()
-            : HATVTopShelfActionURLBuilder.dashboard(viewPath: snapshot.viewPath)
+        let summary = "\(snapshot.lightsOnCount) lights · \(snapshot.activeClimateCount) climate · \(snapshot.activeMediaCount) media"
 
-        let currentViewTitle = snapshot.isShowingVideoHub
-            ? "Resume Video Wall"
-            : (snapshot.viewTitle ?? snapshot.dashboardTitle ?? "Dashboard")
-
-        let currentViewSubtitle = snapshot.dashboardTitle.map { "Dashboard \($0)" } ?? "Resume the last selected Home Assistant view."
-
-        let homeStatusSubtitle = [
-            "\(snapshot.lightsOnCount) lights",
-            "\(snapshot.activeClimateCount) climate",
-            "\(snapshot.activeMediaCount) media"
-        ]
-        .joined(separator: " • ")
-
-        let descriptors = [
-            CardDescriptor(
-                id: "current-view",
-                title: currentViewTitle,
-                subtitle: currentViewSubtitle,
-                eyebrow: "NOW",
-                symbolName: snapshot.isShowingVideoHub ? "video.fill" : "square.grid.2x2.fill",
-                accentColor: UIColor(red: 0.07, green: 0.62, blue: 0.86, alpha: 1),
-                actionURL: currentViewActionURL
+        let specs = [
+            CardSpec(
+                id: "dashboards",
+                eyebrow: "DASHBOARD",
+                title: snapshot.dashboardTitle ?? "Dashboards",
+                subtitle: snapshot.locationName,
+                symbolName: "square.grid.2x2.fill",
+                accent: UIColor(red: 0.0, green: 0.60, blue: 0.78, alpha: 1),
+                deepLink: .dashboards
             ),
-            CardDescriptor(
-                id: "video-wall",
-                title: "Video Wall",
-                subtitle: "\(snapshot.visibleCameraCount) cameras ready • \(snapshot.favoriteCameraCount) favorites",
-                eyebrow: "VIDEO",
-                symbolName: "camera.viewfinder",
-                accentColor: UIColor(red: 0.17, green: 0.78, blue: 0.70, alpha: 1),
-                actionURL: HATVTopShelfActionURLBuilder.videoWall()
-            ),
-            CardDescriptor(
-                id: "home-status",
-                title: snapshot.locationName ?? "Home Assistant",
-                subtitle: homeStatusSubtitle,
-                eyebrow: "STATUS",
+            CardSpec(
+                id: "areas",
+                eyebrow: "HOME STATUS",
+                title: snapshot.locationName,
+                subtitle: summary,
                 symbolName: "house.fill",
-                accentColor: UIColor(red: 0.95, green: 0.63, blue: 0.22, alpha: 1),
-                actionURL: HATVTopShelfActionURLBuilder.home()
-            )
+                accent: UIColor(red: 1.0, green: 0.75, blue: 0.03, alpha: 1),
+                deepLink: .areas
+            ),
+            CardSpec(
+                id: "cameras",
+                eyebrow: "LIVE CAMERAS",
+                title: "Camera Wall",
+                subtitle: "\(snapshot.totalCamerasCount) cameras available",
+                symbolName: "video.fill",
+                accent: UIColor(red: 0.09, green: 0.74, blue: 0.95, alpha: 1),
+                deepLink: .cameras
+            ),
+            CardSpec(
+                id: "assist",
+                eyebrow: "ASSIST",
+                title: "Ask Home Assistant",
+                subtitle: "Run voice or text commands from Apple TV",
+                symbolName: "waveform.circle.fill",
+                accent: UIColor(red: 0.54, green: 0.36, blue: 0.96, alpha: 1),
+                deepLink: .assist
+            ),
         ]
 
-        return descriptors.map(makeItem(from:))
+        return specs.map(makeItem)
     }
 
-    private static func makeCameraItems(from snapshot: HATVTopShelfSnapshot) -> [TVTopShelfSectionedItem] {
-        snapshot.cameraShortcuts.prefix(4).map { camera in
+    private static func cameraItems(from snapshot: HATVTopShelfSnapshot) -> [TVTopShelfSectionedItem] {
+        snapshot.favoriteCameras.prefix(4).map { camera in
             makeItem(
-                from: CardDescriptor(
+                CardSpec(
                     id: "camera-\(camera.entityID)",
-                    title: camera.title,
-                    subtitle: camera.subtitle,
                     eyebrow: "LIVE",
+                    title: camera.title,
+                    subtitle: camera.areaName ?? "Tap to open fullscreen",
                     symbolName: "video.fill",
-                    accentColor: UIColor(red: 0.02, green: 0.76, blue: 0.93, alpha: 1),
-                    actionURL: HATVTopShelfActionURLBuilder.camera(entityID: camera.entityID)
+                    accent: UIColor(red: 0.09, green: 0.74, blue: 0.95, alpha: 1),
+                    deepLink: .camera(entityID: camera.entityID)
                 )
             )
         }
     }
 
-    private static func makeItem(from descriptor: CardDescriptor) -> TVTopShelfSectionedItem {
-        let item = TVTopShelfSectionedItem(identifier: descriptor.id)
-        item.title = descriptor.title
+    private static func makeItem(_ spec: CardSpec) -> TVTopShelfSectionedItem {
+        let item = TVTopShelfSectionedItem(identifier: spec.id)
+        item.title = spec.title
         item.imageShape = .hdtv
-        item.displayAction = TVTopShelfAction(url: descriptor.actionURL)
-
-        if let imageURL = renderImage(for: descriptor) {
+        item.displayAction = TVTopShelfAction(url: spec.deepLink.url)
+        item.playAction = TVTopShelfAction(url: spec.deepLink.url)
+        if let imageURL = renderCardImage(spec: spec) {
             item.setImageURL(imageURL, for: .screenScale1x)
             item.setImageURL(imageURL, for: .screenScale2x)
         }
-
         return item
     }
 
-    private static func renderImage(for descriptor: CardDescriptor) -> URL? {
-        let size = TVTopShelfSectionedContent.imageSize(for: .hdtv)
-        let outputDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("HATVTopShelf", isDirectory: true)
-        try? FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
+    private static func renderCardImage(spec: CardSpec) -> URL? {
+        let size = CGSize(width: 960, height: 540)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
 
-        let fileURL = outputDirectory.appendingPathComponent("\(descriptor.id).png")
-        let renderer = UIGraphicsImageRenderer(size: size)
-        let image = renderer.image { context in
-            drawCard(
-                in: context.cgContext,
-                size: size,
-                descriptor: descriptor
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            let cg = context.cgContext
+            let rect = CGRect(origin: .zero, size: size)
+
+            let colors = [
+                UIColor(red: 0.04, green: 0.09, blue: 0.16, alpha: 1).cgColor,
+                UIColor(red: 0.02, green: 0.05, blue: 0.09, alpha: 1).cgColor,
+            ] as CFArray
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
+                cg.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: size.width, y: size.height), options: [])
+            }
+
+            let glowCenter = CGPoint(x: size.width * 0.85, y: size.height * 0.18)
+            let glowColors = [spec.accent.withAlphaComponent(0.38).cgColor, UIColor.clear.cgColor] as CFArray
+            if let glow = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: glowColors, locations: [0, 1]) {
+                cg.drawRadialGradient(glow, startCenter: glowCenter, startRadius: 10, endCenter: glowCenter, endRadius: 420, options: [])
+            }
+
+            let symbolConfig = UIImage.SymbolConfiguration(pointSize: 78, weight: .semibold)
+            if let symbol = UIImage(systemName: spec.symbolName, withConfiguration: symbolConfig)?
+                .withTintColor(spec.accent, renderingMode: .alwaysOriginal) {
+                symbol.draw(in: CGRect(x: 68, y: 68, width: 96, height: 96))
+            }
+
+            let eyebrowAttrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 24, weight: .bold),
+                .foregroundColor: spec.accent,
+            ]
+            NSString(string: spec.eyebrow).draw(at: CGPoint(x: 68, y: 248), withAttributes: eyebrowAttrs)
+
+            let titleAttrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 58, weight: .bold),
+                .foregroundColor: UIColor.white,
+            ]
+            NSString(string: spec.title).draw(
+                in: CGRect(x: 68, y: 288, width: size.width - 136, height: 110),
+                withAttributes: titleAttrs
+            )
+
+            let subtitleAttrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 30, weight: .medium),
+                .foregroundColor: UIColor.white.withAlphaComponent(0.76),
+            ]
+            NSString(string: spec.subtitle).draw(
+                in: CGRect(x: 68, y: 408, width: size.width - 136, height: 80),
+                withAttributes: subtitleAttrs
             )
         }
 
-        guard let data = image.pngData() else {
-            return nil
-        }
-
-        do {
-            try data.write(to: fileURL, options: .atomic)
-            return fileURL
-        } catch {
-            return nil
-        }
-    }
-
-    private static func drawCard(
-        in context: CGContext,
-        size: CGSize,
-        descriptor: CardDescriptor
-    ) {
-        let bounds = CGRect(origin: .zero, size: size)
-        let backgroundColor = UIColor(red: 0.05, green: 0.09, blue: 0.14, alpha: 1)
-        let cardColor = UIColor(red: 0.10, green: 0.14, blue: 0.20, alpha: 1)
-        let secondaryTextColor = UIColor(white: 1, alpha: 0.70)
-
-        context.setFillColor(backgroundColor.cgColor)
-        context.fill(bounds)
-
-        let gradient = CGGradient(
-            colorsSpace: CGColorSpaceCreateDeviceRGB(),
-            colors: [cardColor.cgColor, UIColor(red: 0.06, green: 0.10, blue: 0.16, alpha: 1).cgColor] as CFArray,
-            locations: [0, 1]
-        )
-        context.drawLinearGradient(
-            gradient!,
-            start: CGPoint(x: 0, y: 0),
-            end: CGPoint(x: size.width, y: size.height),
-            options: []
-        )
-
-        let accentRect = CGRect(x: 0, y: 0, width: size.width, height: max(size.height * 0.08, 42))
-        context.setFillColor(descriptor.accentColor.cgColor)
-        context.fill(accentRect)
-
-        let inset = size.width * 0.055
-        let titleRect = CGRect(x: inset, y: size.height * 0.23, width: size.width * 0.62, height: size.height * 0.22)
-        let subtitleRect = CGRect(x: inset, y: size.height * 0.50, width: size.width * 0.60, height: size.height * 0.18)
-        let eyebrowRect = CGRect(x: inset, y: size.height * 0.12, width: size.width * 0.30, height: size.height * 0.08)
-
-        let symbolPointSize = size.height * 0.18
-        let symbolConfiguration = UIImage.SymbolConfiguration(pointSize: symbolPointSize, weight: .bold)
-        let symbolRect = CGRect(
-            x: size.width - inset - symbolPointSize * 1.35,
-            y: size.height * 0.23,
-            width: symbolPointSize * 1.1,
-            height: symbolPointSize * 1.1
-        )
-
-        if let symbolImage = UIImage(systemName: descriptor.symbolName, withConfiguration: symbolConfiguration)?
-            .withTintColor(.white, renderingMode: .alwaysOriginal) {
-            symbolImage.draw(in: symbolRect)
-        }
-
-        let eyebrowAttributes: [NSAttributedString.Key: Any] = [
-            .font: UIFont.systemFont(ofSize: size.height * 0.06, weight: .bold),
-            .foregroundColor: UIColor(white: 1, alpha: 0.92)
-        ]
-        NSString(string: descriptor.eyebrow).draw(in: eyebrowRect, withAttributes: eyebrowAttributes)
-
-        let titleParagraph = NSMutableParagraphStyle()
-        titleParagraph.lineBreakMode = .byTruncatingTail
-        let titleAttributes: [NSAttributedString.Key: Any] = [
-            .font: UIFont.systemFont(ofSize: size.height * 0.14, weight: .bold),
-            .foregroundColor: UIColor.white,
-            .paragraphStyle: titleParagraph
-        ]
-        NSString(string: descriptor.title).draw(with: titleRect, options: [.usesLineFragmentOrigin], attributes: titleAttributes, context: nil)
-
-        let subtitleParagraph = NSMutableParagraphStyle()
-        subtitleParagraph.lineBreakMode = .byTruncatingTail
-        let subtitleAttributes: [NSAttributedString.Key: Any] = [
-            .font: UIFont.systemFont(ofSize: size.height * 0.075, weight: .semibold),
-            .foregroundColor: secondaryTextColor,
-            .paragraphStyle: subtitleParagraph
-        ]
-        NSString(string: descriptor.subtitle).draw(with: subtitleRect, options: [.usesLineFragmentOrigin], attributes: subtitleAttributes, context: nil)
-
-        let footerRect = CGRect(
-            x: inset,
-            y: size.height - size.height * 0.18,
-            width: size.width * 0.38,
-            height: size.height * 0.10
-        )
-        let footerPath = UIBezierPath(roundedRect: footerRect, cornerRadius: footerRect.height / 2)
-        UIColor.white.withAlphaComponent(0.10).setFill()
-        footerPath.fill()
-
-        let footerAttributes: [NSAttributedString.Key: Any] = [
-            .font: UIFont.systemFont(ofSize: size.height * 0.055, weight: .bold),
-            .foregroundColor: UIColor.white.withAlphaComponent(0.82)
-        ]
-        let footerText = descriptor.eyebrow == "LIVE" ? "Open full screen" : "Open in HATV"
-        NSString(string: footerText).draw(
-            in: footerRect.insetBy(dx: footerRect.height * 0.42, dy: footerRect.height * 0.18),
-            withAttributes: footerAttributes
-        )
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("hatv-top-shelf", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let safeID = spec.id.replacingOccurrences(of: "[^A-Za-z0-9_-]", with: "-", options: .regularExpression)
+        let fileURL = directory.appendingPathComponent("\(safeID).png")
+        guard let data = image.pngData() else { return nil }
+        try? data.write(to: fileURL, options: .atomic)
+        return fileURL
     }
 }
-
