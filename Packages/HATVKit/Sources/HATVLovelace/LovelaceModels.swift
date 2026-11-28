@@ -55,7 +55,8 @@ public struct LovelaceViewConfig: Identifiable, Equatable, Sendable {
     public init(json: HAJSONObject, index: Int) {
         let path = json["path"]?.stringValue
         let title = json["title"]?.stringValue ?? "View \(index + 1)"
-        self.id = path ?? "view-\(index)-\(title)"
+        let viewID = path ?? "view-\(index)-\(title)"
+        self.id = viewID
         self.title = title.isEmpty ? "Overview" : title
         self.path = path
         self.icon = json["icon"]?.stringValue
@@ -69,7 +70,7 @@ public struct LovelaceViewConfig: Identifiable, Equatable, Sendable {
 
         let rawCards = json["cards"]?.arrayValue?.compactMap(\.objectValue) ?? []
         self.cards = rawCards.enumerated().map { cardIndex, dict in
-            LovelaceCardConfig(json: dict, idPrefix: "\(self.id)-card-\(cardIndex)")
+            LovelaceCardConfig(json: dict, idPrefix: "\(viewID)-card-\(cardIndex)")
         }
     }
 
@@ -93,12 +94,13 @@ public struct LovelaceSectionConfig: Identifiable, Equatable, Sendable {
 
     public init(json: HAJSONObject, index: Int) {
         let title = json["title"]?.stringValue
-        self.id = "section-\(index)-\(title ?? "untitled")"
+        let sectionID = "section-\(index)-\(title ?? "untitled")"
+        self.id = sectionID
         self.title = title
         self.columnSpan = max(1, min(json["column_span"]?.intValue ?? 1, 4))
         let rawCards = json["cards"]?.arrayValue?.compactMap(\.objectValue) ?? []
         self.cards = rawCards.enumerated().map { cardIndex, dict in
-            LovelaceCardConfig(json: dict, idPrefix: "\(self.id)-card-\(cardIndex)")
+            LovelaceCardConfig(json: dict, idPrefix: "\(sectionID)-card-\(cardIndex)")
         }
     }
 }
