@@ -1,5 +1,6 @@
 import HATVDesignSystem
 import HATVModels
+import HATVNetworking
 import SwiftData
 import SwiftUI
 
