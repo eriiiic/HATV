@@ -78,10 +78,10 @@ final class AppStore {
     private var pendingDeepLink: HATVDeepLink?
 
     init(
-        session: HAKitSessionClient = HAKitSessionClient(),
+        session: HAKitSessionClient? = nil,
         credentialStore: CredentialStore = KeychainCredentialStore()
     ) {
-        self.session = session
+        self.session = session ?? HAKitSessionClient()
         self.credentialStore = credentialStore
 
         self.session.onStatusChange = { [weak self] status in

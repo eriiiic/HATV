@@ -1,6 +1,7 @@
 import HATVDesignSystem
 import HATVIconic
 import HATVLovelace
+import HATVModels
 import SwiftUI
 
 /// Renders Home Assistant `glance` cards as a compact tvOS horizontal/grid cluster.

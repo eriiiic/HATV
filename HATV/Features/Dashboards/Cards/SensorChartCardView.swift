@@ -2,6 +2,7 @@ import Charts
 import HATVDesignSystem
 import HATVIconic
 import HATVLovelace
+import HATVModels
 import SwiftUI
 
 /// Renders Home Assistant `sensor` cards with a live value header and Swift Charts sparkline.

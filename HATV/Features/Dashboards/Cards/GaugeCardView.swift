@@ -1,5 +1,6 @@
 import HATVDesignSystem
 import HATVLovelace
+import HATVModels
 import SwiftUI
 
 /// Renders Home Assistant `gauge` cards using native SwiftUI circular `Gauge`.

@@ -1,5 +1,6 @@
 import HATVDesignSystem
 import HATVLovelace
+import HATVModels
 import SwiftUI
 
 /// Routes each `LovelaceCardConfig` to its dedicated native tvOS card component.

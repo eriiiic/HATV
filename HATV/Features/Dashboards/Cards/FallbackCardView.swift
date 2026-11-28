@@ -1,6 +1,7 @@
 import HATVDesignSystem
 import HATVIconic
 import HATVLovelace
+import HATVModels
 import SwiftUI
 
 /// Graceful native fallback for `custom:*` (HACS), `alarm-panel`, `logbook`, and future Lovelace cards.

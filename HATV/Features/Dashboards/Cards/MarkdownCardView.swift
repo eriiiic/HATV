@@ -1,5 +1,6 @@
 import HATVDesignSystem
 import HATVLovelace
+import HATVModels
 import SwiftUI
 
 /// Renders Home Assistant `markdown` cards cleanly on a Liquid Glass surface.

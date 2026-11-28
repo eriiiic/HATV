@@ -1,5 +1,6 @@
 import HATVDesignSystem
 import HATVLovelace
+import HATVModels
 import SwiftUI
 
 /// Renders Home Assistant `picture-entity` and `picture-glance` camera cards with live snapshot preview

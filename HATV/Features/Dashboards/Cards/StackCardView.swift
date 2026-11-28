@@ -1,5 +1,6 @@
 import HATVDesignSystem
 import HATVLovelace
+import HATVModels
 import SwiftUI
 
 /// Renders container Lovelace cards (`grid`, `horizontal-stack`, `vertical-stack`, `conditional`).

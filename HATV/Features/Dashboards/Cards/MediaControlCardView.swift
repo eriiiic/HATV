@@ -1,5 +1,6 @@
 import HATVDesignSystem
 import HATVLovelace
+import HATVModels
 import SwiftUI
 
 /// Renders Home Assistant `media-control` cards with artwork, now-playing metadata, and transport buttons.
