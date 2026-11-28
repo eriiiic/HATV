@@ -1,0 +1,108 @@
+import CoreImage.CIFilterBuiltins
+import HATVDesignSystem
+import HATVModels
+import HATVNetworking
+import SwiftUI
+import UIKit
+
+/// Displays the live QR code and 6-digit PIN hosted by `LocalPairingServer` so the user
+/// can authenticate from their iPhone over the local network.
+struct PairingQRCardView: View {
+    let pairingServer: LocalPairingServer
+    let selectedServer: DiscoveredServer?
+    let isConnecting: Bool
+
+    var body: some View {
+        HATVGlassPanel(tint: .haAccent, padding: 34) {
+            VStack(spacing: 24) {
+                HStack {
+                    Label("Pair with iPhone", systemImage: "iphone.radiowaves.left.and.right")
+                        .font(.title3.weight(.bold))
+                    Spacer()
+                    if !pairingServer.pinCode.isEmpty {
+                        HATVStatusPill(title: "PIN \(pairingServer.pinCode)", symbolName: "lock.fill", tint: .haAccent)
+                    }
+                }
+
+                if isConnecting {
+                    VStack(spacing: 18) {
+                        ProgressView()
+                            .scaleEffect(1.4)
+                            .tint(.haAccent)
+                        Text("Connecting to Home Assistant…")
+                            .font(.headline)
+                    }
+                    .frame(width: 280, height: 280)
+                } else if let pairingURL = pairingServer.pairingURL,
+                          let qrImage = generateQRCode(from: pairingURL.absoluteString) {
+                    VStack(spacing: 16) {
+                        Image(uiImage: qrImage)
+                            .interpolation(.none)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 270, height: 270)
+                            .padding(18)
+                            .background(Color.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+
+                        Text(pairingURL.absoluteString)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                } else if let error = pairingServer.lastError {
+                    VStack(spacing: 12) {
+                        Image(systemName: "wifi.exclamationmark")
+                            .font(.largeTitle)
+                            .foregroundStyle(.haWarning)
+                        Text(error)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(height: 280)
+                } else {
+                    ProgressView("Starting local pairing…")
+                        .frame(height: 280)
+                }
+
+                VStack(alignment: .leading, spacing: 10) {
+                    if let selectedServer {
+                        Label("Pre-filled with \(selectedServer.name)", systemImage: "checkmark.seal.fill")
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(.haSuccess)
+                    }
+
+                    Text("Scan with your iPhone Camera on the same Wi-Fi to paste your Home Assistant Long-Lived Access Token without typing on the remote.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private func generateQRCode(from string: String) -> UIImage? {
+        let context = CIContext()
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(string.utf8)
+        filter.correctionLevel = "M"
+
+        guard let outputImage = filter.outputImage else { return nil }
+        let scaled = outputImage.transformed(by: CGAffineTransform(scaleX: 10, y: 10))
+        guard let cgImage = context.createCGImage(scaled, from: scaled.extent) else { return nil }
+        return UIImage(cgImage: cgImage)
+    }
+}
+
+#Preview {
+    ZStack {
+        HATVAmbientBackground()
+        PairingQRCardView(
+            pairingServer: LocalPairingServer(),
+            selectedServer: nil,
+            isConnecting: false
+        )
+        .frame(width: 560)
+    }
+}

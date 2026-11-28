@@ -1,0 +1,68 @@
+name: tvOS CI
+
+on:
+  push:
+    branches: ["main", "rebuild/**"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  build-and-test:
+    name: Build & Test (tvOS 26)
+    runs-on: macos-26
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Xcode & tvOS Simulator environment
+        run: |
+          xcodebuild -version
+          xcrun simctl list devices available | grep -i "Apple TV" || true
+
+      - name: Resolve Swift Package dependencies
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project HATV.xcodeproj \
+            -scheme HATV
+
+      - name: Build HATV & Top Shelf Extension (tvOS)
+        run: |
+          xcodebuild build \
+            -project HATV.xcodeproj \
+            -scheme HATV \
+            -destination 'generic/platform=tvOS' \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Run HATVTests on tvOS Simulator
+        run: |
+          SIM_ID=$(xcrun simctl list devices available -j | jq -r '
+            .devices
+            | to_entries[]
+            | select(.key | contains("tvOS"))
+            | .value[]
+            | select(.isAvailable == true)
+            | .udid' | head -n 1)
+          echo "Using Apple TV Simulator UDID: $SIM_ID"
+          xcodebuild test \
+            -project HATV.xcodeproj \
+            -scheme HATV \
+            -destination "id=$SIM_ID" \
+            -only-testing:HATVTests \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Run HATVKit Swift Package tests on tvOS Simulator
+        working-directory: Packages/HATVKit
+        run: |
+          SIM_ID=$(xcrun simctl list devices available -j | jq -r '
+            .devices
+            | to_entries[]
+            | select(.key | contains("tvOS"))
+            | .value[]
+            | select(.isAvailable == true)
+            | .udid' | head -n 1)
+          xcodebuild test \
+            -scheme HATVKit \
+            -destination "id=$SIM_ID" \
+            CODE_SIGNING_ALLOWED=NO

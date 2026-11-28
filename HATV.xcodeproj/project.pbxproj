@@ -8,6 +8,16 @@
 
 /* Begin PBXBuildFile section */
 		5731836D49AE4BEFA2A28F43 /* HATVTopShelfExtension.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = D5ABB84847CE445E95E665A7 /* HATVTopShelfExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A10000030000000000000001 /* HATVModels in Frameworks */ = {isa = PBXBuildFile; productRef = A10000020000000000000001 /* HATVModels */; };
+		A10000030000000000000002 /* HATVIconic in Frameworks */ = {isa = PBXBuildFile; productRef = A10000020000000000000002 /* HATVIconic */; };
+		A10000030000000000000003 /* HATVDesignSystem in Frameworks */ = {isa = PBXBuildFile; productRef = A10000020000000000000003 /* HATVDesignSystem */; };
+		A10000030000000000000004 /* HATVNetworking in Frameworks */ = {isa = PBXBuildFile; productRef = A10000020000000000000004 /* HATVNetworking */; };
+		A10000030000000000000005 /* HATVLovelace in Frameworks */ = {isa = PBXBuildFile; productRef = A10000020000000000000005 /* HATVLovelace */; };
+		A10000030000000000000006 /* HATVModels in Frameworks */ = {isa = PBXBuildFile; productRef = A10000020000000000000006 /* HATVModels */; };
+		A10000030000000000000007 /* HATVModels in Frameworks */ = {isa = PBXBuildFile; productRef = A10000020000000000000007 /* HATVModels */; };
+		A10000030000000000000008 /* HATVIconic in Frameworks */ = {isa = PBXBuildFile; productRef = A10000020000000000000008 /* HATVIconic */; };
+		A10000030000000000000009 /* HATVNetworking in Frameworks */ = {isa = PBXBuildFile; productRef = A10000020000000000000009 /* HATVNetworking */; };
+		A1000003000000000000000A /* HATVLovelace in Frameworks */ = {isa = PBXBuildFile; productRef = A1000002000000000000000A /* HATVLovelace */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -83,6 +93,11 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A10000030000000000000001 /* HATVModels in Frameworks */,
+				A10000030000000000000002 /* HATVIconic in Frameworks */,
+				A10000030000000000000003 /* HATVDesignSystem in Frameworks */,
+				A10000030000000000000004 /* HATVNetworking in Frameworks */,
+				A10000030000000000000005 /* HATVLovelace in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -90,6 +105,10 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A10000030000000000000007 /* HATVModels in Frameworks */,
+				A10000030000000000000008 /* HATVIconic in Frameworks */,
+				A10000030000000000000009 /* HATVNetworking in Frameworks */,
+				A1000003000000000000000A /* HATVLovelace in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -104,6 +123,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A10000030000000000000006 /* HATVModels in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -154,6 +174,11 @@
 			);
 			name = HATV;
 			packageProductDependencies = (
+				A10000020000000000000001 /* HATVModels */,
+				A10000020000000000000002 /* HATVIconic */,
+				A10000020000000000000003 /* HATVDesignSystem */,
+				A10000020000000000000004 /* HATVNetworking */,
+				A10000020000000000000005 /* HATVLovelace */,
 			);
 			productName = HATV;
 			productReference = 07D471962F7CAB2A00C578D3 /* HATV.app */;
@@ -177,6 +202,10 @@
 			);
 			name = HATVTests;
 			packageProductDependencies = (
+				A10000020000000000000007 /* HATVModels */,
+				A10000020000000000000008 /* HATVIconic */,
+				A10000020000000000000009 /* HATVNetworking */,
+				A1000002000000000000000A /* HATVLovelace */,
 			);
 			productName = HATVTests;
 			productReference = 07D471A52F7CAB2B00C578D3 /* HATVTests.xctest */;
@@ -222,6 +251,7 @@
 			);
 			name = HATVTopShelfExtension;
 			packageProductDependencies = (
+				A10000020000000000000006 /* HATVModels */,
 			);
 			productName = HATVTopShelfExtension;
 			productReference = D5ABB84847CE445E95E665A7 /* HATVTopShelfExtension.appex */;
@@ -262,6 +292,9 @@
 			);
 			mainGroup = 07D4718D2F7CAB2A00C578D3;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				A10000010000000000000001 /* XCLocalSwiftPackageReference "Packages/HATVKit" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 07D471972F7CAB2A00C578D3 /* Products */;
 			projectDirPath = "";
@@ -416,7 +449,7 @@
 				SDKROOT = appletvos;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
-				TVOS_DEPLOYMENT_TARGET = 26.4;
+				TVOS_DEPLOYMENT_TARGET = 26.0;
 			};
 			name = Debug;
 		};
@@ -472,7 +505,7 @@
 				MTL_FAST_MATH = YES;
 				SDKROOT = appletvos;
 				SWIFT_COMPILATION_MODE = wholemodule;
-				TVOS_DEPLOYMENT_TARGET = 26.4;
+				TVOS_DEPLOYMENT_TARGET = 26.0;
 				VALIDATE_PRODUCT = YES;
 			};
 			name = Release;
@@ -493,7 +526,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = app.delattre.me.HATV;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -503,6 +536,7 @@
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 3;
+				TVOS_DEPLOYMENT_TARGET = 26.0;
 			};
 			name = Debug;
 		};
@@ -522,7 +556,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = app.delattre.me.HATV;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -532,6 +566,7 @@
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 3;
+				TVOS_DEPLOYMENT_TARGET = 26.0;
 			};
 			name = Release;
 		};
@@ -543,7 +578,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = XX656J46PT;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = app.delattre.me.HATVTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -553,7 +588,7 @@
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 3;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/HATV.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/HATV";
-				TVOS_DEPLOYMENT_TARGET = 26.4;
+				TVOS_DEPLOYMENT_TARGET = 26.0;
 			};
 			name = Debug;
 		};
@@ -565,7 +600,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = XX656J46PT;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = app.delattre.me.HATVTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -575,7 +610,7 @@
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 3;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/HATV.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/HATV";
-				TVOS_DEPLOYMENT_TARGET = 26.4;
+				TVOS_DEPLOYMENT_TARGET = 26.0;
 			};
 			name = Release;
 		};
@@ -586,7 +621,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = XX656J46PT;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = app.delattre.me.HATVUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -596,6 +631,7 @@
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 3;
 				TEST_TARGET_NAME = HATV;
+				TVOS_DEPLOYMENT_TARGET = 26.0;
 			};
 			name = Debug;
 		};
@@ -606,7 +642,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = XX656J46PT;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = app.delattre.me.HATVUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -616,6 +652,7 @@
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 3;
 				TEST_TARGET_NAME = HATV;
+				TVOS_DEPLOYMENT_TARGET = 26.0;
 			};
 			name = Release;
 		};
@@ -634,7 +671,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = app.delattre.me.HATV.TopShelf;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -644,7 +681,7 @@
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 3;
-				TVOS_DEPLOYMENT_TARGET = 26.4;
+				TVOS_DEPLOYMENT_TARGET = 26.0;
 			};
 			name = Release;
 		};
@@ -663,7 +700,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = app.delattre.me.HATV.TopShelf;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -673,7 +710,7 @@
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 3;
-				TVOS_DEPLOYMENT_TARGET = 26.4;
+				TVOS_DEPLOYMENT_TARGET = 26.0;
 			};
 			name = Debug;
 		};
@@ -726,6 +763,66 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		A10000010000000000000001 /* XCLocalSwiftPackageReference "Packages/HATVKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/HATVKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A10000020000000000000001 /* HATVModels */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000010000000000000001 /* XCLocalSwiftPackageReference "Packages/HATVKit" */;
+			productName = HATVModels;
+		};
+		A10000020000000000000002 /* HATVIconic */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000010000000000000001 /* XCLocalSwiftPackageReference "Packages/HATVKit" */;
+			productName = HATVIconic;
+		};
+		A10000020000000000000003 /* HATVDesignSystem */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000010000000000000001 /* XCLocalSwiftPackageReference "Packages/HATVKit" */;
+			productName = HATVDesignSystem;
+		};
+		A10000020000000000000004 /* HATVNetworking */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000010000000000000001 /* XCLocalSwiftPackageReference "Packages/HATVKit" */;
+			productName = HATVNetworking;
+		};
+		A10000020000000000000005 /* HATVLovelace */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000010000000000000001 /* XCLocalSwiftPackageReference "Packages/HATVKit" */;
+			productName = HATVLovelace;
+		};
+		A10000020000000000000006 /* HATVModels */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000010000000000000001 /* XCLocalSwiftPackageReference "Packages/HATVKit" */;
+			productName = HATVModels;
+		};
+		A10000020000000000000007 /* HATVModels */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000010000000000000001 /* XCLocalSwiftPackageReference "Packages/HATVKit" */;
+			productName = HATVModels;
+		};
+		A10000020000000000000008 /* HATVIconic */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000010000000000000001 /* XCLocalSwiftPackageReference "Packages/HATVKit" */;
+			productName = HATVIconic;
+		};
+		A10000020000000000000009 /* HATVNetworking */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000010000000000000001 /* XCLocalSwiftPackageReference "Packages/HATVKit" */;
+			productName = HATVNetworking;
+		};
+		A1000002000000000000000A /* HATVLovelace */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000010000000000000001 /* XCLocalSwiftPackageReference "Packages/HATVKit" */;
+			productName = HATVLovelace;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 07D4718E2F7CAB2A00C578D3 /* Project object */;
 }
