@@ -63,6 +63,6 @@ jobs:
             | select(.isAvailable == true)
             | .udid' | head -n 1)
           xcodebuild test \
-            -scheme HATVKit \
+            -scheme HATVKit-Package \
             -destination "id=$SIM_ID" \
             CODE_SIGNING_ALLOWED=NO
