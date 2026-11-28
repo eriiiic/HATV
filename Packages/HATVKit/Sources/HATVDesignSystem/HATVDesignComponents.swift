@@ -63,7 +63,7 @@ public struct HATVGlassPanel<Content: View>: View {
         self.tint = tint
         self.cornerRadius = cornerRadius
         self.padding = padding
-        self.content = content
+        self.content = content()
     }
 
     public var body: some View {
