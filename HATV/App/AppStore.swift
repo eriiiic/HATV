@@ -176,12 +176,27 @@ final class AppStore {
         hasBootstrapped = true
         self.modelContext = modelContext
 
-        guard let target = profiles.first(where: \.isActive) ?? profiles.first else {
-            phase = .onboarding
+        if let target = profiles.first(where: \.isActive) ?? profiles.first {
+            await activateServer(target, in: profiles, modelContext: modelContext)
             return
         }
 
-        await activateServer(target, in: profiles, modelContext: modelContext)
+        #if DEBUG
+        if let debugCredentials = DebugLaunchConfig.credentialsFromEnvironment() {
+            do {
+                try await addAndConnectServer(
+                    credentials: debugCredentials,
+                    existingProfiles: profiles,
+                    modelContext: modelContext
+                )
+                return
+            } catch {
+                alertMessage = error.localizedDescription
+            }
+        }
+        #endif
+
+        phase = .onboarding
     }
 
     func probeServer(urlString: String, token: String) async throws -> HAInstanceConfig {
@@ -541,7 +556,29 @@ final class AppStore {
 
     // MARK: - Deep Links & Top Shelf
 
-    func handleIncomingURL(_ url: URL) {
+    func handleIncomingURL(
+        _ url: URL,
+        existingProfiles: [ServerProfile] = [],
+        modelContext: ModelContext? = nil
+    ) {
+        #if DEBUG
+        if let credentials = DebugLaunchConfig.credentialsFromDebugPairURL(url),
+           let context = modelContext ?? self.modelContext {
+            Task {
+                do {
+                    try await addAndConnectServer(
+                        credentials: credentials,
+                        existingProfiles: existingProfiles,
+                        modelContext: context
+                    )
+                } catch {
+                    alertMessage = error.localizedDescription
+                }
+            }
+            return
+        }
+        #endif
+
         guard let link = HATVDeepLink(url: url) else { return }
         pendingDeepLink = link
         applyPendingDeepLinkIfNeeded()

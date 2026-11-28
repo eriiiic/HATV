@@ -73,4 +73,26 @@ struct HATVAppTests {
         )
         #expect(remoteOnly.preferredURLString == "https://cabin.ui.nabu.casa")
     }
+
+    @Test("DebugLaunchConfig parses environment variables and hatv://pair URLs")
+    func debugLaunchConfigParsing() {
+        #if DEBUG
+        let envCreds = DebugLaunchConfig.credentialsFromEnvironment([
+            "HATV_SERVER_URL": "https://ha.example.com",
+            "HATV_REMOTE_URL": "https://ha.example.com",
+            "HATV_ACCESS_TOKEN": "test-jwt-token",
+            "HATV_SERVER_NAME": "Home",
+        ])
+        #expect(envCreds?.baseURL.absoluteString == "https://ha.example.com")
+        #expect(envCreds?.remoteURL?.absoluteString == "https://ha.example.com")
+        #expect(envCreds?.accessToken == "test-jwt-token")
+        #expect(envCreds?.serverName == "Home")
+
+        let url = URL(string: "hatv://pair?url=https%3A%2F%2Fha.example.com&token=abc123&name=Test")!
+        let urlCreds = DebugLaunchConfig.credentialsFromDebugPairURL(url)
+        #expect(urlCreds?.baseURL.absoluteString == "https://ha.example.com")
+        #expect(urlCreds?.accessToken == "abc123")
+        #expect(urlCreds?.serverName == "Test")
+        #endif
+    }
 }

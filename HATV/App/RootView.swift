@@ -60,7 +60,7 @@ struct RootView: View {
             await store.bootstrap(profiles: serverProfiles, modelContext: modelContext)
         }
         .onOpenURL { url in
-            store.handleIncomingURL(url)
+            store.handleIncomingURL(url, existingProfiles: serverProfiles, modelContext: modelContext)
         }
         .sheet(item: $store.moreInfoPresentation) { presentation in
             MoreInfoSheetView(entityID: presentation.entityID, store: store)

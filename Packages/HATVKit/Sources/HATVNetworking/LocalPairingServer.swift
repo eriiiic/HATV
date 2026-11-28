@@ -78,8 +78,8 @@ public final class LocalPairingServer {
 
     nonisolated private func handle(connection: NWConnection, expectedPin: String, prefilledURL: String) {
         connection.start(queue: queue)
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, _, _ in
-            guard let data, let rawRequest = String(data: data, encoding: .utf8) else {
+        receiveFullHTTPRequest(on: connection, accumulated: Data()) { [weak self] rawRequest in
+            guard let self, let rawRequest else {
                 connection.cancel()
                 return
             }
@@ -133,6 +133,57 @@ public final class LocalPairingServer {
                 Self.sendHTML(html, status: "200 OK", over: connection)
             }
         }
+    }
+
+    nonisolated private func receiveFullHTTPRequest(
+        on connection: NWConnection,
+        accumulated: Data,
+        completion: @escaping @Sendable (String?) -> Void
+    ) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, isComplete, error in
+            if error != nil {
+                completion(nil)
+                return
+            }
+
+            var buffer = accumulated
+            if let data {
+                buffer.append(data)
+            }
+
+            if let separatorRange = buffer.range(of: Data("\r\n\r\n".utf8)) {
+                let headerData = buffer[..<separatorRange.lowerBound]
+                let bodyCount = buffer.count - separatorRange.upperBound
+                let expectedLength = Self.contentLength(fromHeaderData: headerData)
+
+                if bodyCount >= expectedLength || isComplete {
+                    completion(String(data: buffer, encoding: .utf8))
+                    return
+                }
+            } else if isComplete {
+                completion(String(data: buffer, encoding: .utf8))
+                return
+            }
+
+            guard let self, buffer.count < 262_144 else {
+                completion(String(data: buffer, encoding: .utf8))
+                return
+            }
+            self.receiveFullHTTPRequest(on: connection, accumulated: buffer, completion: completion)
+        }
+    }
+
+    nonisolated private static func contentLength(fromHeaderData headerData: Data) -> Int {
+        guard let headerString = String(data: headerData, encoding: .utf8) else { return 0 }
+        for line in headerString.components(separatedBy: "\r\n") {
+            let parts = line.split(separator: ":", maxSplits: 1)
+            if parts.count == 2,
+               parts[0].trimmingCharacters(in: .whitespaces).lowercased() == "content-length",
+               let length = Int(parts[1].trimmingCharacters(in: .whitespaces)) {
+                return max(0, length)
+            }
+        }
+        return 0
     }
 
     nonisolated private static func sendHTML(_ html: String, status: String, over connection: NWConnection) {
