@@ -54,23 +54,6 @@ struct RootView: View {
                     }
                 }
                 .tabViewStyle(.sidebarAdaptable)
-                .tabViewSidebarHeader {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 10) {
-                            Image(systemName: "house.fill")
-                                .foregroundStyle(.haAccent)
-                            Text(store.instanceConfig?.locationName ?? store.activeServer?.name ?? "Home Assistant")
-                                .font(.headline.weight(.bold))
-                                .lineLimit(1)
-                        }
-
-                        Text(store.connectionStatus.label)
-                            .font(.caption)
-                            .foregroundStyle(store.connectionStatus.isConnected ? .haSuccess : .haWarning)
-                            .lineLimit(1)
-                    }
-                    .padding(.vertical, 8)
-                }
             }
         }
         .task {

@@ -13,6 +13,7 @@ struct GaugeCardView: View {
         let minVal = card.minValue ?? 0
         let maxVal = max(minVal + 1, card.maxValue ?? 100)
         let current = min(max(entity?.numericState ?? minVal, minVal), maxVal)
+        let progress = (current - minVal) / (maxVal - minVal)
         let accent = entity.map(HAEntityColor.accent(for:)) ?? .haAccent
 
         Button {
@@ -21,26 +22,32 @@ struct GaugeCardView: View {
             }
         } label: {
             VStack(spacing: 14) {
-                Gauge(value: current, in: minVal...maxVal) {
-                    Text(card.title ?? entity?.friendlyName ?? "Gauge")
-                } currentValueLabel: {
-                    Text(current.formatted(.number.precision(.fractionLength(0...1))))
-                        .font(.headline.weight(.bold))
+                ZStack {
+                    Circle()
+                        .trim(from: 0.15, to: 0.85)
+                        .stroke(Color.white.opacity(0.14), style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                        .rotationEffect(.degrees(90))
+
+                    Circle()
+                        .trim(from: 0.15, to: 0.15 + 0.70 * progress)
+                        .stroke(accent, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                        .rotationEffect(.degrees(90))
+
+                    VStack(spacing: 2) {
+                        Text(current.formatted(.number.precision(.fractionLength(0...1))))
+                            .font(.title3.weight(.bold).monospacedDigit())
+                        if let unit = card.unit ?? entity?.unitOfMeasurement {
+                            Text(unit)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
-                .gaugeStyle(.accessoryCircular)
-                .tint(accent)
-                .scaleEffect(1.4)
-                .frame(height: 92)
+                .frame(width: 96, height: 96)
 
                 Text(card.title ?? entity?.friendlyName ?? "Gauge")
                     .font(.callout.weight(.semibold))
                     .lineLimit(1)
-
-                if let unit = card.unit ?? entity?.unitOfMeasurement {
-                    Text(unit)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
             }
             .padding(HATVMetrics.cardPadding)
             .frame(maxWidth: .infinity, minHeight: HATVMetrics.standardTileMinHeight)
