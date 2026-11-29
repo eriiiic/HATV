@@ -2,101 +2,112 @@ import HATVDesignSystem
 import HATVModels
 import SwiftUI
 
-/// Rich tvOS Light control panel: Power toggle, brightness presets, color temperature, and RGB color swatches.
+/// Home Assistant Light More-Info panel featuring the signature vertical brightness pill bar
+/// (`ha-state-control-light-brightness`) alongside power, brightness presets, Kelvin warmth, and RGB swatches.
 struct LightControlView: View {
     let entity: HAEntitySnapshot
     @Bindable var store: AppStore
 
-    private let brightnessPresets = [10, 25, 50, 75, 100]
+    private let brightnessPresets = [1, 25, 50, 75, 100]
     private let kelvinPresets: [(label: String, kelvin: Int)] = [
-        ("Candle", 2200),
-        ("Warm", 2700),
-        ("Neutral", 4000),
-        ("Daylight", 5500),
+        ("2200K", 2200),
+        ("2700K", 2700),
+        ("4000K", 4000),
+        ("5500K", 5500),
     ]
     private let colorPresets: [(name: String, rgb: [Int], color: Color)] = [
-        ("Warm White", [255, 214, 170], Color(red: 1.0, green: 0.84, blue: 0.67)),
+        ("Warm", [255, 214, 170], Color(red: 1.0, green: 0.84, blue: 0.67)),
         ("Amber", [255, 160, 40], .orange),
-        ("Coral", [255, 92, 92], .red),
-        ("Magenta", [220, 70, 210], .pink),
-        ("Violet", [130, 80, 255], .purple),
-        ("Sky", [24, 188, 242], .haAccent),
-        ("Mint", [60, 220, 140], .green),
+        ("Red", [255, 82, 82], .red),
+        ("Pink", [236, 64, 122], .pink),
+        ("Purple", [156, 39, 176], .purple),
+        ("Cyan", [24, 188, 242], .haAccent),
+        ("Green", [67, 160, 71], .haSuccess),
     ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 26) {
-            HATVGlassPanel(tint: entity.isActive ? .haActiveAmber : nil) {
-                HStack(spacing: 20) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Power")
-                            .font(.headline)
-                        Text(entity.isActive ? "Currently On" : "Currently Off")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button {
-                        Task {
-                            await store.callService(
-                                domain: "light",
-                                service: entity.isActive ? "turn_off" : "turn_on",
-                                entityIDs: [entity.entityID]
-                            )
-                        }
-                    } label: {
-                        Label(entity.isActive ? "Turn Off" : "Turn On", systemImage: "power")
-                    }
-                    .buttonStyle(.glassProminent)
-                    .tint(entity.isActive ? .haActiveAmber : .haPrimary)
-                }
-            }
-            .focusSection()
+        let accent = HAEntityColor.accent(for: entity)
+        let brightness = Double(entity.brightnessPercent ?? (entity.isActive ? 100 : 0))
 
-            if entity.supportsBrightness {
-                HATVGlassPanel {
-                    VStack(alignment: .leading, spacing: 18) {
-                        HStack {
-                            Text("Brightness")
-                                .font(.headline)
+        HACardSurface(cornerRadius: 14, padding: 20) {
+            HStack(alignment: .center, spacing: 28) {
+                // HA Vertical Brightness Pill (`ha-state-control-light-brightness`)
+                GeometryReader { geo in
+                    let fillHeight = geo.size.height * CGFloat(min(max(brightness / 100.0, 0), 1))
+                    ZStack(alignment: .bottom) {
+                        RoundedRectangle(cornerRadius: 28, style: .continuous)
+                            .fill(Color.white.opacity(0.08))
+
+                        RoundedRectangle(cornerRadius: 28, style: .continuous)
+                            .fill(entity.isActive ? accent : Color.white.opacity(0.14))
+                            .frame(height: fillHeight)
+
+                        VStack {
+                            Image(systemName: entity.isActive ? "lightbulb.fill" : "lightbulb")
+                                .font(.system(size: 24, weight: .semibold))
+                                .foregroundStyle(entity.isActive ? Color.white : Color.secondary)
+                                .padding(.top, 18)
                             Spacer()
-                            if let pct = entity.brightnessPercent {
-                                Text("\(pct)%")
-                                    .font(.headline.monospacedDigit())
-                                    .foregroundStyle(.haActiveAmber)
-                            }
+                            Text(entity.isActive ? "\(Int(brightness))%" : "Off")
+                                .font(HATypography.captionBold)
+                                .foregroundStyle(.white)
+                                .padding(.bottom, 16)
                         }
+                    }
+                }
+                .frame(width: 96, height: 210)
 
-                        HStack(spacing: 16) {
+                // Interactive Controls Column
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 10) {
+                        Button {
+                            Task {
+                                await store.callService(
+                                    domain: "light",
+                                    service: entity.isActive ? "turn_off" : "turn_on",
+                                    entityIDs: [entity.entityID]
+                                )
+                            }
+                        } label: {
+                            Label(entity.isActive ? "Turn Off" : "Turn On", systemImage: "power")
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: entity.isActive, tint: accent))
+
+                        if entity.supportsBrightness {
+                            Button {
+                                setBrightness(max(1, Int(brightness) - 10))
+                            } label: {
+                                Label("-10%", systemImage: "sun.min")
+                            }
+                            .buttonStyle(HAPillButtonStyle())
+
+                            Button {
+                                setBrightness(min(100, Int(brightness) + 10))
+                            } label: {
+                                Label("+10%", systemImage: "sun.max.fill")
+                            }
+                            .buttonStyle(HAPillButtonStyle())
+                        }
+                    }
+
+                    if entity.supportsBrightness {
+                        HStack(spacing: 8) {
                             ForEach(brightnessPresets, id: \.self) { level in
                                 Button("\(level)%") {
-                                    Task {
-                                        await store.callService(
-                                            domain: "light",
-                                            service: "turn_on",
-                                            entityIDs: [entity.entityID],
-                                            data: ["brightness_pct": .number(Double(level))]
-                                        )
-                                    }
+                                    setBrightness(level)
                                 }
-                                .buttonStyle(.glass)
-                                .tint(entity.brightnessPercent == level ? .haActiveAmber : .clear)
+                                .buttonStyle(HAPillButtonStyle(isSelected: entity.brightnessPercent == level, tint: accent))
                             }
                         }
                     }
-                }
-                .focusSection()
-            }
 
-            if entity.supportsColorTemp {
-                HATVGlassPanel {
-                    VStack(alignment: .leading, spacing: 18) {
-                        Text("Color Temperature")
-                            .font(.headline)
-
-                        HStack(spacing: 16) {
+                    if entity.supportsColorTemp {
+                        HStack(spacing: 8) {
+                            Text("Kelvin")
+                                .font(HATypography.caption)
+                                .foregroundStyle(.secondary)
                             ForEach(kelvinPresets, id: \.kelvin) { preset in
-                                Button("\(preset.label) · \(preset.kelvin)K") {
+                                Button(preset.label) {
                                     Task {
                                         await store.callService(
                                             domain: "light",
@@ -106,21 +117,16 @@ struct LightControlView: View {
                                         )
                                     }
                                 }
-                                .buttonStyle(.glass)
+                                .buttonStyle(HAPillButtonStyle())
                             }
                         }
                     }
-                }
-                .focusSection()
-            }
 
-            if entity.supportsRGBColor {
-                HATVGlassPanel {
-                    VStack(alignment: .leading, spacing: 18) {
-                        Text("Color")
-                            .font(.headline)
-
-                        HStack(spacing: 16) {
+                    if entity.supportsRGBColor {
+                        HStack(spacing: 8) {
+                            Text("Color")
+                                .font(HATypography.caption)
+                                .foregroundStyle(.secondary)
                             ForEach(colorPresets, id: \.name) { swatch in
                                 Button {
                                     Task {
@@ -132,20 +138,32 @@ struct LightControlView: View {
                                         )
                                     }
                                 } label: {
-                                    HStack(spacing: 10) {
+                                    HStack(spacing: 6) {
                                         Circle()
                                             .fill(swatch.color)
-                                            .frame(width: 22, height: 22)
+                                            .frame(width: 14, height: 14)
                                         Text(swatch.name)
                                     }
                                 }
-                                .buttonStyle(.glass)
+                                .buttonStyle(HAPillButtonStyle(tint: swatch.color))
                             }
                         }
                     }
                 }
-                .focusSection()
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+        }
+        .focusSection()
+    }
+
+    private func setBrightness(_ pct: Int) {
+        Task {
+            await store.callService(
+                domain: "light",
+                service: "turn_on",
+                entityIDs: [entity.entityID],
+                data: ["brightness_pct": .number(Double(pct))]
+            )
         }
     }
 }
@@ -164,6 +182,6 @@ struct LightControlView: View {
             ),
             store: AppStore()
         )
-        .padding(40)
+        .padding(32)
     }
 }

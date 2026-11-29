@@ -5,77 +5,293 @@ import HATVLovelace
 import HATVModels
 import SwiftUI
 
-/// Renders Home Assistant `sensor` cards with a live value header and Swift Charts sparkline.
+/// Renders Home Assistant `sensor`, `history-graph`, `statistics-graph`, and `custom:mini-graph-card`
+/// supporting both single-sensor sparklines and multi-entity overlaid history charts.
 struct SensorChartCardView: View {
     let card: LovelaceCardConfig
     @Bindable var store: AppStore
 
+    private static let seriesPalette: [Color] = [
+        .haPrimary,
+        .haActiveAmber,
+        .haSuccess,
+        .haMediaPurple,
+        .haClimateHeat,
+        .haAccent,
+    ]
+
+    private var targetEntityIDs: [String] {
+        var ids: [String] = []
+        if let single = card.entityID, !single.isEmpty {
+            ids.append(single)
+        }
+        for row in card.entities where !ids.contains(row.entityID) {
+            ids.append(row.entityID)
+        }
+        return ids
+    }
+
     var body: some View {
-        let entityID = card.entityID
+        let ids = targetEntityIDs
+        let isMultiEntityGraph = card.kind == .historyGraph || card.kind == .statisticsGraph || ids.count > 1
+
+        if isMultiEntityGraph {
+            multiSeriesCard(entityIDs: ids)
+                .task(id: "\(ids.joined(separator: ","))#\(card.hoursToShow)") {
+                    for id in ids {
+                        await store.loadHistoryIfNeeded(for: id, hours: card.hoursToShow)
+                    }
+                }
+        } else {
+            singleSensorCard(entityID: ids.first)
+                .task(id: "\(ids.first ?? "")#\(card.hoursToShow)") {
+                    if let id = ids.first {
+                        await store.loadHistoryIfNeeded(for: id, hours: card.hoursToShow)
+                    }
+                }
+        }
+    }
+
+    @ViewBuilder
+    private func singleSensorCard(entityID: String?) -> some View {
         let entity = entityID.flatMap(store.entity(for:))
-        let accent = entity.map(HAEntityColor.accent(for:)) ?? .haAccent
-        let historyKey = entityID.map { "\($0)#\(card.hoursToShow)" }
-        let samples = historyKey.flatMap { store.historyCache[$0] } ?? []
+        let accent = HAEntityColor.resolveLovelaceColor(card.color, fallbackEntity: entity)
+            ?? entity.map(HAEntityColor.accent(for:))
+            ?? .haPrimary
+        let samples = entityID.flatMap { store.historyCache["\($0)#\(card.hoursToShow)"] } ?? []
+        let domain = safeYDomain(for: samples.map(\.value))
 
         Button {
             if let entityID {
-                store.moreInfoPresentation = .init(entityID: entityID)
+                Task {
+                    if let tap = card.tapAction {
+                        await store.executeLovelaceAction(tap, fallbackEntityID: entityID)
+                    } else {
+                        store.moreInfoPresentation = .init(entityID: entityID)
+                    }
+                }
             }
         } label: {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Image(systemName: entity.map(HAIconResolver.symbolName(for:)) ?? "chart.xyaxis.line")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(accent)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    Circle()
+                        .fill(accent.opacity(0.18))
+                        .frame(width: 34, height: 34)
+                        .overlay {
+                            Image(
+                                systemName: card.icon.flatMap { HAIconResolver.symbolName(forRawIcon: $0) }
+                                    ?? entity.map(HAIconResolver.symbolName(for:))
+                                    ?? "chart.xyaxis.line"
+                            )
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(accent)
+                        }
+
                     Text(card.title ?? entity?.friendlyName ?? "Sensor")
-                        .font(.headline.weight(.semibold))
+                        .font(HATypography.tilePrimary)
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
-                    Spacer()
+
+                    Spacer(minLength: 4)
                 }
 
                 Text(entity?.formattedState ?? "—")
-                    .font(.system(size: 40, weight: .bold, design: .rounded))
+                    .font(HATypography.entityValue)
                     .foregroundStyle(.primary)
+                    .lineLimit(1)
 
                 if samples.count >= 2 {
                     Chart(samples) { point in
                         AreaMark(
                             x: .value("Time", point.timestamp),
-                            y: .value("Value", point.value)
+                            yStart: .value("Baseline", domain.lowerBound),
+                            yEnd: .value("Value", point.value)
                         )
+                        .interpolationMethod(.monotone)
                         .foregroundStyle(
                             LinearGradient(
-                                colors: [accent.opacity(0.35), accent.opacity(0.02)],
+                                colors: [accent.opacity(0.32), accent.opacity(0.02)],
                                 startPoint: .top,
                                 endPoint: .bottom
                             )
                         )
+
                         LineMark(
                             x: .value("Time", point.timestamp),
                             y: .value("Value", point.value)
                         )
+                        .interpolationMethod(.monotone)
                         .foregroundStyle(accent)
-                        .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
+                        .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
                     }
+                    .chartYScale(domain: domain)
                     .chartXAxis(.hidden)
                     .chartYAxis(.hidden)
-                    .frame(height: 90)
+                    .frame(height: 68)
                 } else {
-                    Text("Last \(card.hoursToShow)h trend")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .frame(height: 90, alignment: .bottomLeading)
+                    Text("\(card.hoursToShow)h history")
+                        .font(HATypography.caption)
+                        .foregroundStyle(Color.secondary)
+                        .frame(height: 68, alignment: .bottomLeading)
                 }
             }
             .padding(HATVMetrics.cardPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .buttonStyle(.card)
-        .task(id: entityID) {
-            if let entityID {
-                await store.loadHistoryIfNeeded(for: entityID, hours: card.hoursToShow)
+        .buttonStyle(HAFocusableSurfaceButtonStyle(accent: accent))
+    }
+
+    @ViewBuilder
+    private func multiSeriesCard(entityIDs: [String]) -> some View {
+        let seriesItems: [(id: String, name: String, stateText: String, color: Color, points: [HAHistoryPoint])] =
+            entityIDs.enumerated().map { idx, id in
+                let snap = store.entity(for: id)
+                let customRowName = card.entities.first(where: { $0.entityID == id })?.name
+                let name = customRowName ?? snap?.friendlyName ?? id
+                let stateText = snap?.formattedState ?? "—"
+                let color = Self.seriesPalette[idx % Self.seriesPalette.count]
+                let pts = store.historyCache["\(id)#\(card.hoursToShow)"] ?? []
+                return (id, name, stateText, color, pts)
+            }
+
+        let allValues = seriesItems.flatMap { $0.points.map(\.value) }
+        let domain = safeYDomain(for: allValues)
+
+        HACardSurface {
+            VStack(alignment: .leading, spacing: 12) {
+                if let title = card.title, !title.isEmpty {
+                    Text(title)
+                        .font(HATypography.cardTitle)
+                        .foregroundStyle(Color.primary)
+                        .lineLimit(1)
+                }
+
+                // Individual focusable legend pills so every series can open its More-Info dialog
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 170), spacing: 8)],
+                    alignment: .leading,
+                    spacing: 8
+                ) {
+                    ForEach(seriesItems, id: \.id) { series in
+                        Button {
+                            store.moreInfoPresentation = .init(entityID: series.id)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(series.color)
+                                    .frame(width: 8, height: 8)
+                                Text(series.name)
+                                    .font(HATypography.caption)
+                                    .foregroundStyle(Color.secondary)
+                                    .lineLimit(1)
+                                Spacer(minLength: 2)
+                                Text(series.stateText)
+                                    .font(HATypography.captionBold)
+                                    .foregroundStyle(Color.primary)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(HAPillButtonStyle(tint: series.color, cornerRadius: 8))
+                    }
+                }
+
+                if seriesItems.contains(where: { $0.points.count >= 2 }) {
+                    Chart {
+                        ForEach(seriesItems, id: \.id) { series in
+                            ForEach(series.points) { pt in
+                                LineMark(
+                                    x: .value("Time", pt.timestamp),
+                                    y: .value("Value", pt.value),
+                                    series: .value("Entity", series.id)
+                                )
+                                .interpolationMethod(.monotone)
+                                .foregroundStyle(series.color)
+                                .lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round))
+                            }
+                        }
+                    }
+                    .chartYScale(domain: domain)
+                    .chartXAxis {
+                        AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                            AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
+                                .foregroundStyle(Color.white.opacity(0.08))
+                            AxisValueLabel(format: .dateTime.hour().minute())
+                                .font(HATypography.overline)
+                                .foregroundStyle(Color.secondary)
+                        }
+                    }
+                    .chartYAxis {
+                        AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in
+                            AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
+                                .foregroundStyle(Color.white.opacity(0.08))
+                            AxisValueLabel()
+                                .font(HATypography.overline)
+                                .foregroundStyle(Color.secondary)
+                        }
+                    }
+                    .frame(height: 150)
+                } else {
+                    categoricalMultiTimeline(entityIDs: entityIDs)
+                }
             }
         }
+        .focusSection()
+    }
+
+    @ViewBuilder
+    private func categoricalMultiTimeline(entityIDs: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(entityIDs.prefix(5), id: \.self) { id in
+                let segments = store.stateSegmentsCache["\(id)#\(card.hoursToShow)"] ?? []
+                if !segments.isEmpty {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(store.entity(for: id)?.friendlyName ?? id)
+                            .font(HATypography.overline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        GeometryReader { geo in
+                            let total = max(1, (segments.last?.end ?? .now).timeIntervalSince(segments.first?.start ?? .now))
+                            HStack(spacing: 1) {
+                                ForEach(segments) { seg in
+                                    let ratio = max(0.01, seg.end.timeIntervalSince(seg.start) / total)
+                                    Rectangle()
+                                        .fill(segmentTint(seg.state))
+                                        .frame(width: max(2, geo.size.width * ratio))
+                                }
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        }
+                        .frame(height: 12)
+                    }
+                }
+            }
+        }
+        .frame(minHeight: 56)
+    }
+
+    private func segmentTint(_ state: String) -> Color {
+        switch state.lowercased() {
+        case "on", "open", "home", "playing", "heating", "active", "detected":
+            return .haActiveAmber
+        case "unavailable", "unknown":
+            return Color.white.opacity(0.08)
+        default:
+            return Color.haPrimary.opacity(0.40)
+        }
+    }
+
+    private func safeYDomain(for values: [Double]) -> ClosedRange<Double> {
+        guard let minVal = values.min(), let maxVal = values.max() else {
+            return 0...1
+        }
+        let span = maxVal - minVal
+        if span < 0.001 {
+            let delta = max(0.5, abs(minVal) * 0.05)
+            return (minVal - delta)...(maxVal + delta)
+        }
+        let pad = span * 0.12
+        return (minVal - pad)...(maxVal + pad)
     }
 }
 
@@ -83,9 +299,12 @@ struct SensorChartCardView: View {
     ZStack {
         HATVAmbientBackground()
         SensorChartCardView(
-            card: LovelaceCardConfig(json: ["type": .string("sensor"), "name": .string("Living Room Temp")], idPrefix: "s"),
+            card: LovelaceCardConfig(
+                json: ["type": .string("sensor"), "name": .string("Température Salon")],
+                idPrefix: "s"
+            ),
             store: AppStore()
         )
-        .frame(width: 480)
+        .frame(width: 440)
     }
 }

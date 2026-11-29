@@ -9,12 +9,13 @@ import Testing
 @MainActor
 @Suite("HATV App Tests")
 struct HATVAppTests {
-    @Test("AppStore computes active device counts and area membership accurately")
+    @Test("AppStore computes active device counts, slug/diacritic area lookup, and client template preview")
     func storeCountsAndAreaLookup() {
         let store = AppStore()
         store.areas = [
             HAArea(areaID: "living", name: "Living Room"),
-            HAArea(areaID: "kitchen", name: "Kitchen"),
+            HAArea(areaID: "chambre_parents", name: "Chambre Parents"),
+            HAArea(areaID: "piece_a_vivre", name: "Pièce à vivre"),
         ]
         store.devices = [
             HADevice(id: "dev_lamp", name: "Lamp", areaID: "living"),
@@ -29,15 +30,61 @@ struct HATVAppTests {
             "climate.living": HAEntitySnapshot(entityID: "climate.living", state: "heat"),
             "light.hidden": HAEntitySnapshot(entityID: "light.hidden", state: "on"),
             "media_player.tv": HAEntitySnapshot(entityID: "media_player.tv", state: "playing"),
+            "sensor.outdoor": HAEntitySnapshot(
+                entityID: "sensor.outdoor",
+                state: "6.7",
+                attributes: ["unit_of_measurement": .string("°C")]
+            ),
         ]
 
         #expect(store.lightsOnCount == 2)
         #expect(store.activeClimateCount == 1)
         #expect(store.activeMediaCount == 1)
         #expect(store.areaName(for: "light.lamp") == "Living Room")
+        #expect(store.resolveArea(matching: "piece-a-vivre")?.areaID == "piece_a_vivre")
+        #expect(store.resolveArea(matching: "Chambre Parents")?.areaID == "chambre_parents")
+        #expect(store.resolveTemplateText("Temp: {{ states('sensor.outdoor') }}") == "Temp: 6.7 °C")
 
         let livingEntities = store.entities(in: store.areas[0])
         #expect(livingEntities.map(\.entityID).sorted() == ["climate.living", "light.lamp"])
+    }
+
+    @Test("AppStore navigates Lovelace subviews and manages camera mosaic, hiding, and ordering")
+    func subviewsAndCameraMosaicManagement() {
+        let store = AppStore()
+        store.lovelaceConfig = LovelaceDashboardConfig(
+            title: "Matemale",
+            views: [
+                LovelaceViewConfig(id: "home", title: "Home", path: "home"),
+                LovelaceViewConfig(id: "salon", title: "Salon", path: "salon", isSubview: true),
+            ]
+        )
+
+        #expect(!store.isShowingSubview)
+        store.navigateToLovelacePath("/lovelace/salon")
+        #expect(store.isShowingSubview)
+        #expect(store.currentLovelaceView?.id == "salon")
+
+        store.navigateBackFromSubview()
+        #expect(!store.isShowingSubview)
+        #expect(store.currentLovelaceView?.id == "home")
+
+        store.entities = [
+            "camera.alpha": HAEntitySnapshot(entityID: "camera.alpha", state: "idle", attributes: ["friendly_name": .string("Alpha")]),
+            "camera.beta": HAEntitySnapshot(entityID: "camera.beta", state: "idle", attributes: ["friendly_name": .string("Beta")]),
+        ]
+        #expect(store.visibleCameras.map(\.entityID) == ["camera.alpha", "camera.beta"])
+
+        store.moveCamera(entityID: "camera.beta", offset: -1)
+        #expect(store.visibleCameras.map(\.entityID) == ["camera.beta", "camera.alpha"])
+
+        store.presentMosaic(layout: .spotlight1Plus3)
+        #expect(store.mosaicPresentation?.initialLayout == .spotlight1Plus3)
+        #expect(store.mosaicPresentation?.cameraIDs == ["camera.beta", "camera.alpha"])
+
+        store.toggleHiddenCamera("camera.beta")
+        #expect(store.visibleCameras.map(\.entityID) == ["camera.alpha"])
+        #expect(store.hiddenCameras.map(\.entityID) == ["camera.beta"])
     }
 
     @Test("AppStore routes incoming hatv:// deep links to the expected tab")
@@ -47,6 +94,14 @@ struct HATVAppTests {
 
         store.handleIncomingURL(HATVDeepLink.assist.url)
         #expect(store.selectedTab == .assist)
+
+        store.handleIncomingURL(HATVDeepLink.energy.url)
+        #expect(store.selectedTab == .energy)
+
+        store.setBackgroundPreset(.mountainHearth)
+        store.setColorThemePreset(.mushroomSoft)
+        #expect(store.backgroundPreset == .mountainHearth)
+        #expect(store.colorThemePreset == .mushroomSoft)
 
         store.handleIncomingURL(HATVDeepLink.area(areaID: "living").url)
         #expect(store.selectedTab == .areas)
@@ -72,5 +127,86 @@ struct HATVAppTests {
             remoteURLString: "https://cabin.ui.nabu.casa"
         )
         #expect(remoteOnly.preferredURLString == "https://cabin.ui.nabu.casa")
+    }
+
+    @Test("DebugLaunchConfig parses environment variables and hatv://pair URLs")
+    func debugLaunchConfigParsing() {
+        #if DEBUG
+        let envCreds = DebugLaunchConfig.credentialsFromEnvironment([
+            "HATV_SERVER_URL": "https://ha.example.com",
+            "HATV_REMOTE_URL": "https://ha.example.com",
+            "HATV_ACCESS_TOKEN": "test-jwt-token",
+            "HATV_SERVER_NAME": "Home",
+        ])
+        #expect(envCreds?.baseURL.absoluteString == "https://ha.example.com")
+        #expect(envCreds?.remoteURL?.absoluteString == "https://ha.example.com")
+        #expect(envCreds?.accessToken == "test-jwt-token")
+        #expect(envCreds?.serverName == "Home")
+
+        let url = URL(string: "hatv://pair?url=https%3A%2F%2Fha.example.com&token=abc123&name=Test")!
+        let urlCreds = DebugLaunchConfig.credentialsFromDebugPairURL(url)
+        #expect(urlCreds?.baseURL.absoluteString == "https://ha.example.com")
+        #expect(urlCreds?.accessToken == "abc123")
+        #expect(urlCreds?.serverName == "Test")
+        #endif
+    }
+
+    @Test("AppStore resolves HA server themes, wallpaper priority, diagnostic filtering, and Bubble #hash popups")
+    func serverThemesWallpapersAndBubblePopups() {
+        let store = AppStore()
+        let serverTheme = HAServerTheme(
+            name: "Metro",
+            primaryColor: "#00BCD4",
+            lovelaceBackground: "center / cover no-repeat url('/local/metro-bg.jpg')"
+        )
+        store.themesCatalog = HAThemesCatalog(defaultTheme: "default", defaultDarkTheme: "Metro", themes: [serverTheme])
+        store.setServerThemeSelection(AppStore.followHAServerThemeSentinel)
+
+        #expect(store.effectiveServerTheme?.name == "Metro")
+        #expect(store.effectiveBackgroundImageSource == "/local/metro-bg.jpg")
+
+        let popupStack = LovelaceCardConfig(
+            json: [
+                "type": .string("vertical-stack"),
+                "cards": .array([
+                    .object([
+                        "type": .string("custom:bubble-card"),
+                        "card_type": .string("pop-up"),
+                        "hash": .string("#kitchen"),
+                        "name": .string("Kitchen"),
+                    ]),
+                    .object([
+                        "type": .string("tile"),
+                        "entity": .string("light.kitchen"),
+                    ]),
+                ]),
+            ],
+            idPrefix: "b1"
+        )
+        store.lovelaceConfig = LovelaceDashboardConfig(
+            title: "Home",
+            backgroundImagePath: "/api/image/serve/dash123/original",
+            views: [
+                LovelaceViewConfig(id: "main", title: "Main", path: "main", cards: [popupStack]),
+            ]
+        )
+        // View/Dashboard wallpaper overrides theme wallpaper
+        #expect(store.effectiveBackgroundImageSource == "/api/image/serve/dash123/original")
+
+        // Bubble #hash navigation opens popup overlay instead of changing views
+        store.navigateToLovelacePath("#kitchen")
+        if case .bubblePopup(let p) = store.activeOverlay {
+            #expect(p.hash == "#kitchen")
+        } else {
+            Issue.record("Expected BubblePopupPresentation on #kitchen navigation")
+        }
+
+        // Diagnostic & config entities are excluded from primary user views
+        store.entityRegistry["sensor.rssi"] = HAEntityRegistryEntry(
+            entityID: "sensor.rssi",
+            areaID: "living",
+            entityCategory: "diagnostic"
+        )
+        #expect(!store.isPrimaryVisibleEntity("sensor.rssi"))
     }
 }

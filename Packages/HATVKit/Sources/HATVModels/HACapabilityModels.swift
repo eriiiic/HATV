@@ -12,27 +12,520 @@ public struct HAHistoryPoint: Identifiable, Equatable, Hashable, Sendable {
     }
 }
 
+public struct HAStateHistorySegment: Identifiable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let state: String
+    public let start: Date
+    public let end: Date
+
+    public init(state: String, start: Date, end: Date) {
+        self.state = state
+        self.start = start
+        self.end = end
+        self.id = "\(state)-\(start.timeIntervalSince1970)-\(end.timeIntervalSince1970)"
+    }
+}
+
 public struct HAWeatherForecastEntry: Identifiable, Equatable, Hashable, Sendable {
     public let datetime: Date
     public let condition: String?
     public let temperature: Double?
     public let lowTemperature: Double?
+    public let precipitation: Double?
     public let precipitationProbability: Int?
+    public let windSpeed: Double?
+    public let windBearing: Double?
+    public let isDaytime: Bool?
 
-    public var id: Date { datetime }
+    public var id: String {
+        "\(datetime.timeIntervalSince1970)-\(isDaytime.map { $0 ? "d" : "n" } ?? "a")"
+    }
 
     public init(
         datetime: Date,
         condition: String? = nil,
         temperature: Double? = nil,
         lowTemperature: Double? = nil,
-        precipitationProbability: Int? = nil
+        precipitation: Double? = nil,
+        precipitationProbability: Int? = nil,
+        windSpeed: Double? = nil,
+        windBearing: Double? = nil,
+        isDaytime: Bool? = nil
     ) {
         self.datetime = datetime
         self.condition = condition
         self.temperature = temperature
         self.lowTemperature = lowTemperature
+        self.precipitation = precipitation
         self.precipitationProbability = precipitationProbability
+        self.windSpeed = windSpeed
+        self.windBearing = windBearing
+        self.isDaytime = isDaytime
+    }
+}
+
+/// Installed Home Assistant frontend theme parsed from WebSocket `frontend/get_themes`.
+public struct HAServerTheme: Identifiable, Equatable, Hashable, Sendable {
+    public let name: String
+    public let primaryColor: String?
+    public let accentColor: String?
+    public let primaryBackgroundColor: String?
+    public let cardBackgroundColor: String?
+    public let cardBorderRadius: Double?
+    public let lovelaceBackground: String?
+
+    public var id: String { name }
+
+    public init(
+        name: String,
+        primaryColor: String? = nil,
+        accentColor: String? = nil,
+        primaryBackgroundColor: String? = nil,
+        cardBackgroundColor: String? = nil,
+        cardBorderRadius: Double? = nil,
+        lovelaceBackground: String? = nil
+    ) {
+        self.name = name
+        self.primaryColor = primaryColor
+        self.accentColor = accentColor
+        self.primaryBackgroundColor = primaryBackgroundColor
+        self.cardBackgroundColor = cardBackgroundColor
+        self.cardBorderRadius = cardBorderRadius
+        self.lovelaceBackground = lovelaceBackground
+    }
+}
+
+public struct HAThemesCatalog: Equatable, Sendable {
+    public let defaultTheme: String
+    public let defaultDarkTheme: String?
+    public let themes: [HAServerTheme]
+
+    public init(defaultTheme: String = "default", defaultDarkTheme: String? = nil, themes: [HAServerTheme] = []) {
+        self.defaultTheme = defaultTheme
+        self.defaultDarkTheme = defaultDarkTheme
+        self.themes = themes
+    }
+
+    public func theme(named name: String?) -> HAServerTheme? {
+        guard let name, !name.isEmpty, name.lowercased() != "default" else { return nil }
+        return themes.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
+    public var activeDefaultTheme: HAServerTheme? {
+        theme(named: defaultDarkTheme) ?? theme(named: defaultTheme)
+    }
+}
+
+public struct HALogbookEntry: Identifiable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let when: Date
+    public let name: String
+    public let message: String?
+    public let state: String?
+    public let entityID: String?
+
+    public init(
+        id: String? = nil,
+        when: Date,
+        name: String,
+        message: String? = nil,
+        state: String? = nil,
+        entityID: String? = nil
+    ) {
+        self.when = when
+        self.name = name
+        self.message = message
+        self.state = state
+        self.entityID = entityID
+        self.id = id ?? "\(entityID ?? name)-\(when.timeIntervalSince1970)"
+    }
+}
+
+public struct HATodoItem: Identifiable, Equatable, Hashable, Sendable {
+    public let uid: String
+    public let summary: String
+    public let isCompleted: Bool
+
+    public var id: String { uid }
+
+    public init(uid: String, summary: String, isCompleted: Bool) {
+        self.uid = uid
+        self.summary = summary
+        self.isCompleted = isCompleted
+    }
+}
+
+public struct HACalendarEvent: Identifiable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let summary: String
+    public let start: Date
+    public let end: Date
+    public let location: String?
+    public let isAllDay: Bool
+
+    public init(
+        id: String? = nil,
+        summary: String,
+        start: Date,
+        end: Date,
+        location: String? = nil,
+        isAllDay: Bool = false
+    ) {
+        self.summary = summary
+        self.start = start
+        self.end = end
+        self.location = location
+        self.isAllDay = isAllDay
+        self.id = id ?? "\(summary)-\(start.timeIntervalSince1970)"
+    }
+}
+
+public struct HAEnergyDeviceSource: Identifiable, Equatable, Hashable, Sendable {
+    public let statConsumption: String
+    public let name: String?
+
+    public var id: String { statConsumption }
+
+    public init(statConsumption: String, name: String? = nil) {
+        self.statConsumption = statConsumption
+        self.name = name
+    }
+}
+
+public struct HAEnergyPrefs: Equatable, Hashable, Sendable {
+    public let gridConsumptionIDs: [String]
+    public let gridReturnIDs: [String]
+    public let solarIDs: [String]
+    public let batteryFromIDs: [String]
+    public let batteryToIDs: [String]
+    public let gasIDs: [String]
+    public let waterIDs: [String]
+    public let deviceConsumption: [HAEnergyDeviceSource]
+
+    public init(
+        gridConsumptionIDs: [String] = [],
+        gridReturnIDs: [String] = [],
+        solarIDs: [String] = [],
+        batteryFromIDs: [String] = [],
+        batteryToIDs: [String] = [],
+        gasIDs: [String] = [],
+        waterIDs: [String] = [],
+        deviceConsumption: [HAEnergyDeviceSource] = []
+    ) {
+        self.gridConsumptionIDs = gridConsumptionIDs
+        self.gridReturnIDs = gridReturnIDs
+        self.solarIDs = solarIDs
+        self.batteryFromIDs = batteryFromIDs
+        self.batteryToIDs = batteryToIDs
+        self.gasIDs = gasIDs
+        self.waterIDs = waterIDs
+        self.deviceConsumption = deviceConsumption
+    }
+
+    public var allStatisticIDs: [String] {
+        let combined = gridConsumptionIDs
+            + gridReturnIDs
+            + solarIDs
+            + batteryFromIDs
+            + batteryToIDs
+            + gasIDs
+            + waterIDs
+            + deviceConsumption.map(\.statConsumption)
+        return Array(Set(combined)).sorted()
+    }
+}
+
+/// Dashboard rendering styles: faithful Home Assistant Lovelace layout vs Apple TV curated smart-home tiles.
+public enum DashboardRenderStyle: Equatable, Hashable, Codable, Sendable {
+    case haFaithful
+    case tvCurated
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "haFaithful": self = .haFaithful
+        case "tvCurated": self = .tvCurated
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .haFaithful: return "haFaithful"
+        case .tvCurated: return "tvCurated"
+        case .unknown(let raw): return raw
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        self.init(rawValue: (try? container.decode(String.self)) ?? "haFaithful")
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    public var title: String {
+        switch self {
+        case .haFaithful: return "HA Faithful Layout"
+        case .tvCurated: return "TV Native Layout"
+        case .unknown: return "HA Faithful Layout"
+        }
+    }
+}
+
+/// Background presets including Home Assistant's authentic `#111111` + Lovelace view wallpaper,
+/// OLED pitch black, and curated living-room ambient backdrops.
+public enum HATVBackgroundPreset: Equatable, Hashable, Codable, CaseIterable, Sendable {
+    case haDefault
+    case midnightCyan
+    case oledBlack
+    case mountainHearth
+    case northernAurora
+    case alpineTwilight
+    case frostedGraphite
+    case unknown(String)
+
+    public static let allCases: [HATVBackgroundPreset] = [
+        .haDefault,
+        .midnightCyan,
+        .oledBlack,
+        .mountainHearth,
+        .northernAurora,
+        .alpineTwilight,
+        .frostedGraphite,
+    ]
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "haDefault": self = .haDefault
+        case "midnightCyan": self = .midnightCyan
+        case "oledBlack": self = .oledBlack
+        case "mountainHearth": self = .mountainHearth
+        case "northernAurora": self = .northernAurora
+        case "alpineTwilight": self = .alpineTwilight
+        case "frostedGraphite": self = .frostedGraphite
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .haDefault: return "haDefault"
+        case .midnightCyan: return "midnightCyan"
+        case .oledBlack: return "oledBlack"
+        case .mountainHearth: return "mountainHearth"
+        case .northernAurora: return "northernAurora"
+        case .alpineTwilight: return "alpineTwilight"
+        case .frostedGraphite: return "frostedGraphite"
+        case .unknown(let raw): return raw
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        self.init(rawValue: (try? container.decode(String.self)) ?? "haDefault")
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    public var title: String {
+        switch self {
+        case .haDefault, .unknown: return "Home Assistant Default (View Wallpaper / #111111)"
+        case .midnightCyan: return "HA Liquid Cyan"
+        case .oledBlack: return "OLED Pure Black"
+        case .mountainHearth: return "Warm Chalet Amber"
+        case .northernAurora: return "Northern Aurora"
+        case .alpineTwilight: return "Alpine Dusk"
+        case .frostedGraphite: return "Architectural Graphite"
+        }
+    }
+
+    public var shortTitle: String {
+        switch self {
+        case .haDefault, .unknown: return "HA Default"
+        case .midnightCyan: return "Liquid Cyan"
+        case .oledBlack: return "OLED Black"
+        case .mountainHearth: return "Warm Chalet"
+        case .northernAurora: return "Aurora"
+        case .alpineTwilight: return "Alpine Dusk"
+        case .frostedGraphite: return "Graphite"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .haDefault, .unknown: return "house.fill"
+        case .midnightCyan: return "drop.halffull"
+        case .oledBlack: return "moon.circle.fill"
+        case .mountainHearth: return "flame.fill"
+        case .northernAurora: return "sparkles"
+        case .alpineTwilight: return "mountain.2.fill"
+        case .frostedGraphite: return "square.3.layers.3d"
+        }
+    }
+}
+
+/// Card & accent color theme presets inspired by Home Assistant, Mushroom, and tvOS 26 Liquid Glass.
+public enum HATVColorThemePreset: Equatable, Hashable, Codable, CaseIterable, Sendable {
+    case haClassic
+    case mushroomSoft
+    case liquidGlass
+    case emeraldSolar
+    case warmCopper
+    case midnightViolet
+    case unknown(String)
+
+    public static let allCases: [HATVColorThemePreset] = [
+        .haClassic,
+        .mushroomSoft,
+        .liquidGlass,
+        .emeraldSolar,
+        .warmCopper,
+        .midnightViolet,
+    ]
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "haClassic": self = .haClassic
+        case "mushroomSoft": self = .mushroomSoft
+        case "liquidGlass": self = .liquidGlass
+        case "emeraldSolar": self = .emeraldSolar
+        case "warmCopper": self = .warmCopper
+        case "midnightViolet": self = .midnightViolet
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .haClassic: return "haClassic"
+        case .mushroomSoft: return "mushroomSoft"
+        case .liquidGlass: return "liquidGlass"
+        case .emeraldSolar: return "emeraldSolar"
+        case .warmCopper: return "warmCopper"
+        case .midnightViolet: return "midnightViolet"
+        case .unknown(let raw): return raw
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        self.init(rawValue: (try? container.decode(String.self)) ?? "haClassic")
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    public var title: String {
+        switch self {
+        case .haClassic, .unknown: return "Home Assistant Classic (#1C1C1C + Cyan)"
+        case .mushroomSoft: return "Mushroom Soft Slate"
+        case .liquidGlass: return "Translucent Liquid Glass"
+        case .emeraldSolar: return "Emerald & Solar"
+        case .warmCopper: return "Warm Copper & Amber"
+        case .midnightViolet: return "Midnight Amethyst"
+        }
+    }
+
+    public var shortTitle: String {
+        switch self {
+        case .haClassic, .unknown: return "HA Classic"
+        case .mushroomSoft: return "Mushroom"
+        case .liquidGlass: return "Liquid Glass"
+        case .emeraldSolar: return "Emerald"
+        case .warmCopper: return "Copper"
+        case .midnightViolet: return "Amethyst"
+        }
+    }
+}
+
+/// Multi-camera live mosaic grid layouts for Apple TV.
+public enum CameraMosaicLayout: Equatable, Hashable, Codable, CaseIterable, Sendable {
+    case quad2x2
+    case spotlight1Plus3
+    case matrix3x2
+    case matrix3x3
+    case unknown(String)
+
+    public static let allCases: [CameraMosaicLayout] = [
+        .quad2x2,
+        .spotlight1Plus3,
+        .matrix3x2,
+        .matrix3x3,
+    ]
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "quad2x2": self = .quad2x2
+        case "spotlight1Plus3": self = .spotlight1Plus3
+        case "matrix3x2": self = .matrix3x2
+        case "matrix3x3": self = .matrix3x3
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .quad2x2: return "quad2x2"
+        case .spotlight1Plus3: return "spotlight1Plus3"
+        case .matrix3x2: return "matrix3x2"
+        case .matrix3x3: return "matrix3x3"
+        case .unknown(let raw): return raw
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        self.init(rawValue: (try? container.decode(String.self)) ?? "quad2x2")
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    public var title: String {
+        switch self {
+        case .quad2x2: return "2×2 Quad Live"
+        case .spotlight1Plus3: return "1+3 Spotlight"
+        case .matrix3x2: return "3×2 Matrix (6)"
+        case .matrix3x3: return "3×3 Matrix (9)"
+        case .unknown: return "2×2 Quad Live"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .quad2x2: return "square.grid.2x2.fill"
+        case .spotlight1Plus3: return "sidebar.right"
+        case .matrix3x2: return "rectangle.grid.3x2.fill"
+        case .matrix3x3: return "square.grid.3x3.fill"
+        case .unknown: return "square.grid.2x2.fill"
+        }
+    }
+
+    public var capacityPerPage: Int {
+        switch self {
+        case .quad2x2, .spotlight1Plus3, .unknown: return 4
+        case .matrix3x2: return 6
+        case .matrix3x3: return 9
+        }
+    }
+
+    /// Maximum simultaneous AVPlayer HLS decoders to keep active per page for smooth 60fps tvOS playback.
+    public var maxSimultaneousHLSStreams: Int {
+        switch self {
+        case .quad2x2, .spotlight1Plus3, .unknown: return 4
+        case .matrix3x2, .matrix3x3: return 2
+        }
     }
 }
 

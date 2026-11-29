@@ -143,13 +143,39 @@ public struct HAEntitySnapshot: Identifiable, Equatable, Hashable, Sendable {
             }
             return parts.joined(separator: " · ")
         case .weather:
-            return state.replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ").capitalized
+            return Self.humanizedWeatherCondition(state)
         case .mediaPlayer:
             return mediaArtist ?? appName ?? state.capitalized
         case .camera:
             return (attributes["frontend_stream_type"]?.stringValue ?? state).uppercased()
         default:
             return nil
+        }
+    }
+
+    public static func humanizedWeatherCondition(_ raw: String?) -> String {
+        guard let raw, !raw.isEmpty else { return "" }
+        switch raw.lowercased() {
+        case "clear-night": return "Clear Night"
+        case "cloudy": return "Cloudy"
+        case "exceptional": return "Exceptional"
+        case "fog": return "Fog"
+        case "hail": return "Hail"
+        case "lightning": return "Lightning"
+        case "lightning-rainy": return "Thunderstorms"
+        case "partlycloudy": return "Partly Cloudy"
+        case "pouring": return "Heavy Rain"
+        case "rainy": return "Rain"
+        case "snowy": return "Snow"
+        case "snowy-rainy": return "Sleet"
+        case "sunny": return "Sunny"
+        case "windy": return "Windy"
+        case "windy-variant": return "Windy & Cloudy"
+        default:
+            return raw
+                .replacingOccurrences(of: "-", with: " ")
+                .replacingOccurrences(of: "_", with: " ")
+                .capitalized
         }
     }
 
@@ -235,6 +261,14 @@ public struct HAEntitySnapshot: Identifiable, Equatable, Hashable, Sendable {
         attributes["temperature"]?.doubleValue
     }
 
+    public var targetTemperatureLow: Double? {
+        attributes["target_temp_low"]?.doubleValue
+    }
+
+    public var targetTemperatureHigh: Double? {
+        attributes["target_temp_high"]?.doubleValue
+    }
+
     public var minTemperature: Double {
         attributes["min_temp"]?.doubleValue ?? 10
     }
@@ -310,12 +344,55 @@ public struct HAEntitySnapshot: Identifiable, Equatable, Hashable, Sendable {
         domain == .weather ? attributes["temperature"]?.doubleValue : nil
     }
 
+    public var apparentTemperature: Double? {
+        attributes["apparent_temperature"]?.doubleValue
+    }
+
+    public var dewPoint: Double? {
+        attributes["dew_point"]?.doubleValue
+    }
+
+    public var uvIndex: Double? {
+        attributes["uv_index"]?.doubleValue
+    }
+
+    public var visibility: Double? {
+        attributes["visibility"]?.doubleValue
+    }
+
+    public var visibilityUnit: String? {
+        attributes["visibility_unit"]?.stringValue
+    }
+
     public var windSpeed: Double? {
         attributes["wind_speed"]?.doubleValue
     }
 
+    public var windGustSpeed: Double? {
+        attributes["wind_gust_speed"]?.doubleValue
+    }
+
     public var windSpeedUnit: String? {
         attributes["wind_speed_unit"]?.stringValue
+    }
+
+    public var windBearing: Double? {
+        attributes["wind_bearing"]?.doubleValue
+    }
+
+    public var windCardinalDirection: String? {
+        if let str = attributes["wind_bearing"]?.stringValue, !str.isEmpty, Double(str) == nil {
+            return str.uppercased()
+        }
+        guard let deg = windBearing else { return nil }
+        return Self.cardinalDirection(forDegrees: deg)
+    }
+
+    public static func cardinalDirection(forDegrees degrees: Double) -> String {
+        let directions = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+        let normalized = ((degrees.truncatingRemainder(dividingBy: 360)) + 360).truncatingRemainder(dividingBy: 360)
+        let idx = Int(((normalized + 22.5) / 45.0).rounded(.down)) % 8
+        return directions[idx]
     }
 
     public var pressure: Double? {

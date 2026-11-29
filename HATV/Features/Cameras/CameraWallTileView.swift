@@ -2,101 +2,102 @@ import HATVDesignSystem
 import HATVModels
 import SwiftUI
 
-/// Single 16:9 camera feed card inside the live camera wall.
+/// Strictly proportioned 16:9 camera feed card inside the live camera wall.
+/// Guaranteed never to overflow its grid column regardless of the camera stream's native resolution or aspect ratio.
 struct CameraWallTileView: View {
     let camera: HAEntitySnapshot
     let areaName: String?
     let isFavorite: Bool
-    let previewURL: URL?
+    @Bindable var store: AppStore
     let onSelect: () -> Void
     let onToggleFavorite: () -> Void
+    let onHide: () -> Void
 
     var body: some View {
         Button(action: onSelect) {
-            ZStack(alignment: .bottomLeading) {
-                Group {
-                    if let previewURL {
-                        AsyncImage(url: previewURL) { phase in
-                            switch phase {
-                            case .success(let image):
-                                image
-                                    .resizable()
-                                    .scaledToFill()
-                            default:
-                                placeholder
-                            }
-                        }
-                    } else {
-                        placeholder
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .frame(height: 310)
-                .clipped()
-
-                LinearGradient(
-                    colors: [.clear, .black.opacity(0.82)],
-                    startPoint: .center,
-                    endPoint: .bottom
-                )
-
-                VStack {
-                    HStack {
-                        HATVStatusPill(
-                            title: camera.state.uppercased(),
-                            symbolName: "circle.fill",
-                            tint: camera.isUnavailable ? .haWarning : .haSuccess
+            Color.clear
+                .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                .overlay {
+                    ZStack(alignment: .bottomLeading) {
+                        LiveCameraSnapshotView(
+                            entityID: camera.entityID,
+                            store: store,
+                            refreshInterval: 4.0,
+                            contentMode: .fill
                         )
-                        Spacer()
-                        if isFavorite {
-                            Image(systemName: "star.fill")
-                                .font(.title3)
-                                .foregroundStyle(.haActiveAmber)
-                        }
-                    }
-                    .padding(18)
 
-                    Spacer()
+                        LinearGradient(
+                            colors: [.clear, .black.opacity(0.82)],
+                            startPoint: .center,
+                            endPoint: .bottom
+                        )
 
-                    HStack(alignment: .bottom) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(camera.friendlyName)
-                                .font(.title3.weight(.bold))
-                                .foregroundStyle(.white)
-                                .lineLimit(1)
-                            if let areaName {
-                                Text(areaName)
-                                    .font(.callout)
-                                    .foregroundStyle(.white.opacity(0.76))
+                        VStack {
+                            HStack {
+                                HStack(spacing: 6) {
+                                    Circle()
+                                        .fill(camera.isUnavailable ? Color.haWarning : Color.haSuccess)
+                                        .frame(width: 8, height: 8)
+                                    Text(camera.state.uppercased())
+                                        .font(HATypography.overline)
+                                        .foregroundStyle(.white)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(.black.opacity(0.6), in: Capsule())
+
+                                Spacer()
+
+                                if isFavorite {
+                                    Image(systemName: "star.fill")
+                                        .font(.system(size: 15, weight: .bold))
+                                        .foregroundStyle(.haActiveAmber)
+                                        .padding(7)
+                                        .background(.black.opacity(0.55), in: Circle())
+                                }
                             }
+                            .padding(14)
+
+                            Spacer()
+
+                            HStack(alignment: .bottom) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(camera.friendlyName)
+                                        .font(HATypography.cardTitle)
+                                        .foregroundStyle(.white)
+                                        .lineLimit(1)
+                                    if let areaName {
+                                        Text(areaName)
+                                            .font(HATypography.caption)
+                                            .foregroundStyle(.white.opacity(0.75))
+                                            .lineLimit(1)
+                                    }
+                                }
+                                Spacer(minLength: 8)
+                                Image(systemName: "play.circle.fill")
+                                    .font(.system(size: 26, weight: .semibold))
+                                    .foregroundStyle(.white)
+                            }
+                            .padding(16)
                         }
-                        Spacer()
-                        Image(systemName: "play.circle.fill")
-                            .font(.title)
-                            .foregroundStyle(.white)
                     }
-                    .padding(20)
                 }
-            }
-            .frame(height: 310)
+                .clipped()
         }
-        .buttonStyle(.card)
+        .buttonStyle(HAFocusableSurfaceButtonStyle(accent: .haPrimary))
         .contextMenu {
+            Button(action: onSelect) {
+                Label("Open Live Fullscreen", systemImage: "play.fill")
+            }
             Button(action: onToggleFavorite) {
                 Label(
                     isFavorite ? "Remove from Favorites" : "Pin to Favorites & Top Shelf",
                     systemImage: isFavorite ? "star.slash" : "star.fill"
                 )
             }
-        }
-    }
-
-    private var placeholder: some View {
-        ZStack {
-            Color.black.opacity(0.55)
-            Image(systemName: "video.fill")
-                .font(.system(size: 48))
-                .foregroundStyle(.secondary)
+            Button(role: .destructive, action: onHide) {
+                Label("Hide Camera", systemImage: "eye.slash")
+            }
         }
     }
 }
@@ -108,10 +109,11 @@ struct CameraWallTileView: View {
             camera: HAEntitySnapshot(entityID: "camera.front_door", state: "streaming"),
             areaName: "Front Porch",
             isFavorite: true,
-            previewURL: nil,
+            store: AppStore(),
             onSelect: {},
-            onToggleFavorite: {}
+            onToggleFavorite: {},
+            onHide: {}
         )
-        .frame(width: 560)
+        .frame(width: 480)
     }
 }

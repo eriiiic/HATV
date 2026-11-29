@@ -4,6 +4,9 @@ public struct HAInstanceConfig: Codable, Equatable, Sendable {
     public let locationName: String
     public let version: String
     public let timeZone: String
+    public let latitude: Double?
+    public let longitude: Double?
+    public let elevation: Double?
     public let language: String?
     public let unitSystem: HAUnitSystem?
 
@@ -11,6 +14,9 @@ public struct HAInstanceConfig: Codable, Equatable, Sendable {
         case locationName = "location_name"
         case version
         case timeZone = "time_zone"
+        case latitude
+        case longitude
+        case elevation
         case language
         case unitSystem = "unit_system"
     }
@@ -19,12 +25,18 @@ public struct HAInstanceConfig: Codable, Equatable, Sendable {
         locationName: String,
         version: String,
         timeZone: String,
+        latitude: Double? = nil,
+        longitude: Double? = nil,
+        elevation: Double? = nil,
         language: String? = nil,
         unitSystem: HAUnitSystem? = nil
     ) {
         self.locationName = locationName
         self.version = version
         self.timeZone = timeZone
+        self.latitude = latitude
+        self.longitude = longitude
+        self.elevation = elevation
         self.language = language
         self.unitSystem = unitSystem
     }
@@ -147,6 +159,12 @@ public struct HAEntityRegistryEntry: Codable, Identifiable, Equatable, Hashable,
 
     public var isVisible: Bool {
         disabledBy == nil && hiddenBy == nil
+    }
+
+    /// Excludes `diagnostic` and `config` entities in automatic Smart Home & Area overviews,
+    /// matching `home-assistant/iOS` (CarPlay / Watch / Widgets) and `home-assistant/frontend` strategies.
+    public var isPrimaryUserEntity: Bool {
+        isVisible && entityCategory == nil
     }
 
     enum CodingKeys: String, CodingKey {

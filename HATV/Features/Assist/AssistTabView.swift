@@ -17,78 +17,77 @@ struct AssistTabView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 28) {
-                HStack(alignment: .center, spacing: 20) {
-                    VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 22) {
+                HStack(alignment: .center, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 3) {
                         Text("Assist")
-                            .font(.largeTitle.weight(.bold))
+                            .font(HATypography.pageTitle)
                         Text("Hold the Siri Remote microphone button while focused on the input field to speak.")
-                            .font(.callout)
+                            .font(HATypography.caption)
                             .foregroundStyle(.secondary)
                     }
 
                     Spacer()
 
-                    GlassEffectContainer(spacing: 14) {
-                        HStack(spacing: 14) {
-                            if store.assistPipelines.count > 1 {
-                                Menu {
-                                    ForEach(store.assistPipelines) { pipeline in
-                                        Button(pipeline.name) {
-                                            store.selectedPipelineID = pipeline.id
-                                        }
+                    HStack(spacing: 10) {
+                        if store.assistPipelines.count > 1 {
+                            Menu {
+                                ForEach(store.assistPipelines) { pipeline in
+                                    Button(pipeline.name) {
+                                        store.selectedPipelineID = pipeline.id
                                     }
-                                } label: {
-                                    Label(selectedPipelineName, systemImage: "waveform")
                                 }
-                                .buttonStyle(.glass)
+                            } label: {
+                                Label(selectedPipelineName, systemImage: "waveform")
                             }
+                            .buttonStyle(HAPillButtonStyle())
+                        }
 
-                            if !store.assistMessages.isEmpty {
-                                Button("Clear") {
-                                    store.clearAssistConversation()
-                                }
-                                .buttonStyle(.glass)
+                        if !store.assistMessages.isEmpty {
+                            Button("Clear") {
+                                store.clearAssistConversation()
                             }
+                            .buttonStyle(HAPillButtonStyle())
                         }
                     }
                 }
+                .padding(.top, 8)
                 .focusSection()
 
                 // Conversation transcript
                 ScrollViewReader { proxy in
                     ScrollView {
                         if store.assistMessages.isEmpty {
-                            VStack(spacing: 28) {
+                            VStack(spacing: 22) {
                                 HATVEmptyStateView(
                                     symbolName: "waveform.circle.fill",
                                     title: "Ask Home Assistant",
                                     message: "Control lights, check sensors, or trigger automations using your Home Assistant Assist pipeline."
                                 )
 
-                                HStack(spacing: 16) {
+                                HStack(spacing: 12) {
                                     ForEach(suggestedPrompts, id: \.self) { suggestion in
                                         Button(suggestion) {
                                             Task { await store.sendAssistPrompt(suggestion) }
                                         }
-                                        .buttonStyle(.glass)
+                                        .buttonStyle(HAPillButtonStyle())
                                     }
                                 }
                                 .focusSection()
                             }
                         } else {
-                            LazyVStack(spacing: 16) {
+                            LazyVStack(spacing: 12) {
                                 ForEach(store.assistMessages) { message in
                                     AssistMessageRowView(message: message)
                                         .id(message.id)
                                 }
 
                                 if store.isRunningAssist {
-                                    HStack(spacing: 12) {
+                                    HStack(spacing: 10) {
                                         ProgressView()
                                             .tint(.haAccent)
                                         Text("Assist is thinking…")
-                                            .font(.callout)
+                                            .font(HATypography.caption)
                                             .foregroundStyle(.secondary)
                                         Spacer()
                                     }
@@ -108,8 +107,9 @@ struct AssistTabView: View {
                 }
 
                 // Input bar
-                HStack(spacing: 18) {
+                HStack(spacing: 14) {
                     TextField("Ask Home Assistant (or use Siri Remote dictation)…", text: $promptText)
+                        .font(HATypography.body)
                         .onSubmit {
                             submitPrompt()
                         }
@@ -119,8 +119,7 @@ struct AssistTabView: View {
                     } label: {
                         Label("Send", systemImage: "arrow.up.circle.fill")
                     }
-                    .buttonStyle(.glassProminent)
-                    .tint(.haPrimary)
+                    .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
                     .disabled(store.isRunningAssist || promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 .focusSection()

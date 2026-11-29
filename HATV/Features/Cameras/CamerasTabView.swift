@@ -2,7 +2,8 @@ import HATVDesignSystem
 import HATVModels
 import SwiftUI
 
-/// Live Camera Wall tab with All / Favorites / Area filters and Patrol mode launch.
+/// Upgraded Live Camera Menu with Multi-Camera Mosaic (`2×2`, `1+3`, `3×2`, `3×3`),
+/// Patrol Mode, All/Favorites/Area filtering, and Camera Management (Star / Hide / Reorder).
 struct CamerasTabView: View {
     private enum FilterMode: Hashable {
         case all
@@ -12,93 +13,136 @@ struct CamerasTabView: View {
 
     @Bindable var store: AppStore
     @State private var filter: FilterMode = .all
-    @State private var refreshNonce = 0
+    @State private var isManagingCameras = false
 
     private let columns = [
-        GridItem(.adaptive(minimum: 480, maximum: 620), spacing: HATVMetrics.gridSpacing),
+        GridItem(.adaptive(minimum: 440, maximum: 580), spacing: 18),
     ]
 
     var body: some View {
         let cameras = filteredCameras
-        let areaNames = Array(Set(store.allCameras.compactMap { store.areaName(for: $0.entityID) })).sorted()
+        let areaNames = Array(Set(store.visibleCameras.compactMap { store.areaName(for: $0.entityID) })).sorted()
 
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: HATVMetrics.sectionSpacing) {
-                    HStack(alignment: .center, spacing: 20) {
-                        VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 22) {
+                    // Top header & Mosaic / Patrol / Manage toolbar
+                    HStack(alignment: .center, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 3) {
                             Text("Cameras")
-                                .font(.largeTitle.weight(.bold))
-                            Text("\(cameras.count) live feeds")
-                                .font(.callout)
+                                .font(HATypography.pageTitle)
+                            Text(headerSubtitle(visibleCount: cameras.count))
+                                .font(HATypography.caption)
                                 .foregroundStyle(.secondary)
                         }
 
                         Spacer()
 
-                        if cameras.count > 1 {
+                        if !cameras.isEmpty {
                             Button {
-                                if let first = cameras.first {
-                                    store.presentCamera(
-                                        entityID: first.entityID,
-                                        within: cameras.map(\.entityID),
-                                        autoCycle: true
-                                    )
+                                store.presentMosaic(
+                                    cameraList: cameras.map(\.entityID),
+                                    layout: store.preferredMosaicLayout
+                                )
+                            } label: {
+                                Label(
+                                    "Mosaic (\(store.preferredMosaicLayout.title))",
+                                    systemImage: store.preferredMosaicLayout.symbolName
+                                )
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
+
+                            Menu {
+                                ForEach(CameraMosaicLayout.allCases, id: \.self) { layout in
+                                    Button {
+                                        store.presentMosaic(
+                                            cameraList: cameras.map(\.entityID),
+                                            layout: layout
+                                        )
+                                    } label: {
+                                        Label(layout.title, systemImage: layout.symbolName)
+                                    }
                                 }
                             } label: {
-                                Label("Start Patrol Cycle", systemImage: "play.rectangle.on.rectangle.fill")
+                                Label("Mosaic Layout", systemImage: "square.grid.3x3")
                             }
-                            .buttonStyle(.glassProminent)
-                            .tint(.haPrimary)
+                            .buttonStyle(HAPillButtonStyle())
+
+                            if cameras.count > 1 {
+                                Button {
+                                    if let first = cameras.first {
+                                        store.presentCamera(
+                                            entityID: first.entityID,
+                                            within: cameras.map(\.entityID),
+                                            autoCycle: true
+                                        )
+                                    }
+                                } label: {
+                                    Label("Patrol", systemImage: "repeat")
+                                }
+                                .buttonStyle(HAPillButtonStyle())
+                            }
+                        }
+
+                        if !store.allCameras.isEmpty {
+                            Button {
+                                isManagingCameras = true
+                            } label: {
+                                Label(
+                                    store.hiddenCameras.isEmpty ? "Manage" : "Manage (\(store.hiddenCameras.count) hidden)",
+                                    systemImage: "slider.horizontal.3"
+                                )
+                            }
+                            .buttonStyle(HAPillButtonStyle())
                         }
                     }
+                    .padding(.top, 8)
                     .focusSection()
 
-                    // Filter chips
+                    // Filter strip
                     ScrollView(.horizontal, showsIndicators: false) {
-                        GlassEffectContainer(spacing: 14) {
-                            HStack(spacing: 14) {
-                                Button("All (\(store.allCameras.count))") {
-                                    filter = .all
-                                }
-                                .buttonStyle(.glass)
-                                .tint(filter == .all ? .haPrimary : .clear)
-
-                                Button("Favorites (\(store.favoriteCameras.count))") {
-                                    filter = .favorites
-                                }
-                                .buttonStyle(.glass)
-                                .tint(filter == .favorites ? .haPrimary : .clear)
-
-                                ForEach(areaNames, id: \.self) { name in
-                                    Button(name) {
-                                        filter = .area(name)
-                                    }
-                                    .buttonStyle(.glass)
-                                    .tint(filter == .area(name) ? .haPrimary : .clear)
-                                }
+                        HStack(spacing: 10) {
+                            Button("All (\(store.visibleCameras.count))") {
+                                filter = .all
                             }
-                            .padding(.vertical, 6)
+                            .buttonStyle(HAPillButtonStyle(isSelected: filter == .all, tint: .haPrimary))
+
+                            Button("Favorites (\(store.favoriteCameras.count))") {
+                                filter = .favorites
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: filter == .favorites, tint: .haActiveAmber))
+
+                            ForEach(areaNames, id: \.self) { name in
+                                Button(name) {
+                                    filter = .area(name)
+                                }
+                                .buttonStyle(HAPillButtonStyle(isSelected: filter == .area(name), tint: .haPrimary))
+                            }
                         }
+                        .padding(.vertical, 4)
                     }
                     .focusSection()
 
                     if cameras.isEmpty {
                         HATVEmptyStateView(
                             symbolName: "video.slash",
-                            title: filter == .favorites ? "No Favorite Cameras" : "No Cameras Found",
+                            title: filter == .favorites ? "No Favorite Cameras" : "No Cameras Visible",
                             message: filter == .favorites
-                                ? "Press and hold any camera feed to star it as a favorite and pin it to Apple TV Top Shelf."
-                                : "Add camera entities in Home Assistant to monitor them live here."
+                                ? "Press and hold any camera feed (or open Manage) to star favorites for quick access and Top Shelf."
+                                : (store.hiddenCameras.isEmpty
+                                    ? "Add camera entities in Home Assistant to monitor them live here."
+                                    : "All cameras are currently hidden. Open Manage to unhide them."),
+                            actionTitle: store.hiddenCameras.isEmpty ? nil : "Manage Cameras",
+                            action: store.hiddenCameras.isEmpty ? nil : { isManagingCameras = true }
                         )
                     } else {
-                        LazyVGrid(columns: columns, spacing: HATVMetrics.gridSpacing) {
+                        LazyVGrid(columns: columns, spacing: 18) {
                             ForEach(cameras) { camera in
                                 CameraWallTileView(
                                     camera: camera,
                                     areaName: store.areaName(for: camera.entityID),
                                     isFavorite: store.favoriteCameraIDs.contains(camera.entityID),
-                                    previewURL: cacheBustedURL(for: camera.entityID),
+                                    store: store,
                                     onSelect: {
                                         store.presentCamera(
                                             entityID: camera.entityID,
@@ -107,6 +151,9 @@ struct CamerasTabView: View {
                                     },
                                     onToggleFavorite: {
                                         store.toggleFavoriteCamera(camera.entityID)
+                                    },
+                                    onHide: {
+                                        store.toggleHiddenCamera(camera.entityID)
                                     }
                                 )
                             }
@@ -117,46 +164,32 @@ struct CamerasTabView: View {
                 .padding(.horizontal, HATVMetrics.screenHorizontalPadding)
                 .padding(.vertical, HATVMetrics.screenVerticalPadding)
             }
-            .task {
-                await refreshPreviews()
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(10))
-                    refreshNonce += 1
-                }
+            .fullScreenCover(isPresented: $isManagingCameras) {
+                CameraManageSheetView(store: store)
             }
         }
+    }
+
+    private func headerSubtitle(visibleCount: Int) -> String {
+        var parts = ["\(visibleCount) live feeds"]
+        if !store.favoriteCameras.isEmpty {
+            parts.append("\(store.favoriteCameras.count) starred")
+        }
+        if !store.hiddenCameras.isEmpty {
+            parts.append("\(store.hiddenCameras.count) hidden")
+        }
+        return parts.joined(separator: " · ")
     }
 
     private var filteredCameras: [HAEntitySnapshot] {
         switch filter {
         case .all:
-            return store.allCameras
+            return store.visibleCameras
         case .favorites:
             return store.favoriteCameras
         case .area(let name):
-            return store.allCameras.filter { store.areaName(for: $0.entityID) == name }
+            return store.visibleCameras.filter { store.areaName(for: $0.entityID) == name }
         }
-    }
-
-    private func refreshPreviews() async {
-        await withTaskGroup(of: Void.self) { group in
-            for camera in store.allCameras {
-                group.addTask {
-                    await store.refreshCameraPreviewURL(for: camera.entityID)
-                }
-            }
-        }
-    }
-
-    private func cacheBustedURL(for entityID: String) -> URL? {
-        guard let base = store.cameraPreviewURLs[entityID],
-              var components = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
-            return nil
-        }
-        var items = components.queryItems ?? []
-        items.append(URLQueryItem(name: "_t", value: "\(refreshNonce)"))
-        components.queryItems = items
-        return components.url
     }
 }
 

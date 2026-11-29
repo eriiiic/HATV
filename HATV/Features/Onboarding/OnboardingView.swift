@@ -5,7 +5,7 @@ import SwiftData
 import SwiftUI
 
 /// tvOS 26 onboarding flow combining Bonjour local server discovery, iPhone QR handoff pairing,
-/// and manual URL/token fallback.
+/// and manual URL/token setup.
 struct OnboardingView: View {
     @Environment(\.modelContext) private var modelContext
     @Bindable var store: AppStore
@@ -18,32 +18,32 @@ struct OnboardingView: View {
     @State private var isConnecting = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: 56) {
-            VStack(alignment: .leading, spacing: 30) {
-                HStack(spacing: 18) {
+        HStack(alignment: .top, spacing: 48) {
+            VStack(alignment: .leading, spacing: 24) {
+                HStack(spacing: 16) {
                     Image(systemName: "house.fill")
-                        .font(.system(size: 54, weight: .semibold))
+                        .font(.system(size: 42, weight: .semibold))
                         .foregroundStyle(.haAccent)
                         .symbolRenderingMode(.hierarchical)
 
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text("Home Assistant")
-                            .font(.largeTitle.weight(.bold))
+                            .font(HATypography.pageTitle)
                         Text("for Apple TV")
-                            .font(.title3.weight(.medium))
+                            .font(HATypography.sectionSubtitle)
                             .foregroundStyle(.secondary)
                     }
                 }
 
-                Text("Control dashboards, rooms, live cameras, and Assist from your living room.")
-                    .font(.headline.weight(.medium))
+                Text("Control Lovelace dashboards, rooms, live multi-camera mosaics, and Assist from your living room.")
+                    .font(HATypography.body)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: 640, alignment: .leading)
 
-                VStack(alignment: .leading, spacing: 18) {
-                    HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 10) {
                         Text("Discovered on Your Network")
-                            .font(.title3.weight(.bold))
+                            .font(HATypography.sectionTitle)
                         if discovery.isSearching {
                             ProgressView()
                                 .scaleEffect(0.75)
@@ -51,38 +51,38 @@ struct OnboardingView: View {
                     }
 
                     if discovery.discoveredServers.isEmpty {
-                        HATVGlassPanel {
-                            HStack(spacing: 16) {
+                        HACardSurface {
+                            HStack(spacing: 14) {
                                 Image(systemName: "bonjour")
-                                    .font(.title2)
+                                    .font(.system(size: 22, weight: .semibold))
                                     .foregroundStyle(.haAccent)
-                                VStack(alignment: .leading, spacing: 4) {
+                                VStack(alignment: .leading, spacing: 3) {
                                     Text("Searching for Home Assistant…")
-                                        .font(.headline)
+                                        .font(HATypography.cardTitle)
                                     Text("Make sure Apple TV and Home Assistant are on the same network, or use Manual Setup.")
-                                        .font(.callout)
+                                        .font(HATypography.caption)
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
                             }
                         }
                     } else {
-                        VStack(spacing: 14) {
+                        VStack(spacing: 10) {
                             ForEach(discovery.discoveredServers) { server in
                                 Button {
                                     selectedDiscoveredServer = server
                                     pairingServer.start(prefilledServerURL: server.baseURL)
                                 } label: {
-                                    HStack(spacing: 16) {
+                                    HStack(spacing: 14) {
                                         Image(systemName: "server.rack")
-                                            .font(.title2)
+                                            .font(.system(size: 20, weight: .semibold))
                                             .foregroundStyle(.haAccent)
 
-                                        VStack(alignment: .leading, spacing: 4) {
+                                        VStack(alignment: .leading, spacing: 2) {
                                             Text(server.name)
-                                                .font(.headline.weight(.semibold))
+                                                .font(HATypography.cardTitle)
                                             Text(server.baseURL.absoluteString)
-                                                .font(.caption)
+                                                .font(HATypography.caption)
                                                 .foregroundStyle(.secondary)
                                         }
 
@@ -94,14 +94,14 @@ struct OnboardingView: View {
 
                                         if selectedDiscoveredServer?.id == server.id {
                                             Image(systemName: "checkmark.circle.fill")
-                                                .font(.title3)
+                                                .font(.system(size: 18, weight: .semibold))
                                                 .foregroundStyle(.haAccent)
                                         }
                                     }
-                                    .padding(20)
+                                    .padding(16)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 }
-                                .buttonStyle(.card)
+                                .buttonStyle(HAFocusableSurfaceButtonStyle(accent: .haAccent))
                             }
                         }
                     }
@@ -109,20 +109,20 @@ struct OnboardingView: View {
 
                 Spacer()
 
-                HStack(spacing: 20) {
+                HStack(spacing: 12) {
                     Button {
                         isShowingManualSheet = true
                     } label: {
                         Label("Manual Setup", systemImage: "keyboard")
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
 
                     Button {
                         discovery.start()
                     } label: {
                         Label("Rescan Network", systemImage: "arrow.clockwise")
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(HAPillButtonStyle())
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -132,7 +132,7 @@ struct OnboardingView: View {
                 selectedServer: selectedDiscoveredServer,
                 isConnecting: isConnecting
             )
-            .frame(width: 580)
+            .frame(width: 540)
         }
         .padding(.horizontal, HATVMetrics.screenHorizontalPadding)
         .padding(.vertical, HATVMetrics.screenVerticalPadding)
@@ -149,7 +149,7 @@ struct OnboardingView: View {
             discovery.stop()
             pairingServer.stop()
         }
-        .sheet(isPresented: $isShowingManualSheet) {
+        .fullScreenCover(isPresented: $isShowingManualSheet) {
             ManualConnectionSheet(
                 store: store,
                 existingProfiles: existingProfiles,

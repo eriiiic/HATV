@@ -2,7 +2,7 @@ import HATVDesignSystem
 import HATVModels
 import SwiftUI
 
-/// tvOS Lock control panel with explicit confirmation before unlocking.
+/// Calibrated Home Assistant Lock More-Info panel with confirmation before unlocking.
 struct LockControlView: View {
     let entity: HAEntitySnapshot
     @Bindable var store: AppStore
@@ -11,13 +11,13 @@ struct LockControlView: View {
     var body: some View {
         let isLocked = entity.state.lowercased() == "locked"
 
-        HATVGlassPanel(tint: isLocked ? .haSuccess : .haWarning) {
-            HStack(spacing: 20) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(isLocked ? "Locked" : "Unlocked")
-                        .font(.title3.weight(.bold))
-                    Text("Confirm before unlocking doors from Apple TV.")
-                        .font(.callout)
+        HACardSurface(cornerRadius: 14, padding: 18) {
+            HStack(spacing: 16) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(isLocked ? "Door is Locked" : "Door is Unlocked")
+                        .font(HATypography.cardTitle)
+                    Text("Confirm before unlocking from Apple TV.")
+                        .font(HATypography.caption)
                         .foregroundStyle(.secondary)
                 }
 
@@ -29,8 +29,7 @@ struct LockControlView: View {
                     } label: {
                         Label("Unlock", systemImage: "lock.open.fill")
                     }
-                    .buttonStyle(.glassProminent)
-                    .tint(.haWarning)
+                    .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haWarning))
                     .confirmationDialog(
                         "Unlock \(entity.friendlyName)?",
                         isPresented: $confirmUnlock,
@@ -51,8 +50,7 @@ struct LockControlView: View {
                     } label: {
                         Label("Lock", systemImage: "lock.fill")
                     }
-                    .buttonStyle(.glassProminent)
-                    .tint(.haSuccess)
+                    .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haSuccess))
                 }
             }
         }
@@ -64,6 +62,6 @@ struct LockControlView: View {
     ZStack {
         HATVAmbientBackground()
         LockControlView(entity: HAEntitySnapshot(entityID: "lock.front_door", state: "locked"), store: AppStore())
-            .padding(40)
+            .padding(32)
     }
 }

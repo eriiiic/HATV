@@ -4,24 +4,29 @@ import HATVLovelace
 import HATVModels
 import SwiftUI
 
-/// Renders Home Assistant `glance` cards as a compact tvOS horizontal/grid cluster.
+/// Authentic Home Assistant `hui-glance-card` (`HAGlanceCard` in `home-assistant/iOS`)
+/// honoring `show_name`, `show_state`, `show_icon`, and `state_color`.
 struct GlanceCardView: View {
     let card: LovelaceCardConfig
     @Bindable var store: AppStore
 
-    private let columns = [
-        GridItem(.adaptive(minimum: 170, maximum: 260), spacing: 16),
-    ]
-
     var body: some View {
-        HATVGlassPanel {
-            VStack(alignment: .leading, spacing: 18) {
+        let colCount = max(2, min(card.columns ?? min(max(card.entities.count, 2), 5), 5))
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: colCount)
+        let showName = card.raw["show_name"]?.boolValue ?? true
+        let showIcon = card.raw["show_icon"]?.boolValue ?? true
+        let showState = card.raw["show_state"]?.boolValue ?? true
+        let useStateColor = card.raw["state_color"]?.boolValue ?? true
+
+        HACardSurface {
+            VStack(alignment: .leading, spacing: 12) {
                 if let title = card.title, !title.isEmpty {
-                    Text(title)
-                        .font(.title3.weight(.bold))
+                    Text(store.resolveTemplateText(title) ?? title)
+                        .font(HATypography.cardTitle)
+                        .lineLimit(1)
                 }
 
-                LazyVGrid(columns: columns, spacing: 16) {
+                LazyVGrid(columns: columns, spacing: 10) {
                     ForEach(card.entities) { row in
                         let entity = store.entity(for: row.entityID)
                         let accent = entity.map(HAEntityColor.accent(for:)) ?? .secondary
@@ -31,31 +36,45 @@ struct GlanceCardView: View {
 
                         Button {
                             Task {
-                                await store.executeLovelaceAction(row.tapAction, fallbackEntityID: row.entityID)
+                                if let tap = row.tapAction ?? card.tapAction {
+                                    await store.executeLovelaceAction(tap, fallbackEntityID: row.entityID)
+                                } else {
+                                    store.moreInfoPresentation = .init(entityID: row.entityID)
+                                }
                             }
                         } label: {
-                            VStack(spacing: 10) {
-                                Image(systemName: symbol)
-                                    .font(.title2.weight(.semibold))
-                                    .foregroundStyle(entity?.isActive == true ? accent : .secondary)
+                            VStack(spacing: 6) {
+                                if showName {
+                                    Text(row.name ?? entity?.friendlyName ?? row.entityID)
+                                        .font(HATypography.caption)
+                                        .foregroundStyle(Color.secondary)
+                                        .lineLimit(1)
+                                }
 
-                                Text(row.name ?? entity?.friendlyName ?? row.entityID)
-                                    .font(.callout.weight(.semibold))
-                                    .lineLimit(1)
+                                if showIcon {
+                                    Image(systemName: symbol)
+                                        .font(.system(size: 22, weight: .semibold))
+                                        .foregroundStyle((entity?.isActive == true && useStateColor) ? accent : Color.secondary)
+                                        .frame(height: 28)
+                                }
 
-                                Text(entity?.formattedState ?? "—")
-                                    .font(.caption.weight(.bold))
-                                    .foregroundStyle(entity?.isActive == true ? accent : .secondary)
-                                    .lineLimit(1)
+                                if showState {
+                                    Text(entity?.formattedState ?? "—")
+                                        .font(HATypography.captionBold)
+                                        .foregroundStyle(Color.primary)
+                                        .lineLimit(1)
+                                }
                             }
-                            .padding(16)
+                            .padding(.vertical, 10)
+                            .padding(.horizontal, 6)
                             .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.card)
+                        .buttonStyle(HAFocusableSurfaceButtonStyle(accent: accent, cornerRadius: 10, fillOpacity: 0.01))
                     }
                 }
             }
         }
+        .focusSection()
     }
 }
 
@@ -63,8 +82,9 @@ struct GlanceCardView: View {
     ZStack {
         HATVAmbientBackground()
         GlanceCardView(
-            card: LovelaceCardConfig(json: ["type": .string("glance"), "title": .string("Quick Glance")], idPrefix: "g"),
+            card: LovelaceCardConfig(json: ["type": .string("glance"), "title": .string("Capteurs")], idPrefix: "g"),
             store: AppStore()
         )
+        .frame(width: 460)
     }
 }

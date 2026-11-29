@@ -9,23 +9,24 @@ struct AssistMessageRowView: View {
     var body: some View {
         HStack {
             if message.role == .user {
-                Spacer(minLength: 180)
+                Spacer(minLength: 220)
             }
 
-            HATVGlassPanel(tint: bubbleTint, cornerRadius: 22, padding: 20) {
-                VStack(alignment: .leading, spacing: 6) {
+            HACardSurface(tint: bubbleTint, cornerRadius: 16, padding: 16) {
+                VStack(alignment: .leading, spacing: 5) {
                     Text(roleLabel)
-                        .font(.caption.weight(.bold))
+                        .font(HATypography.overline)
                         .foregroundStyle(bubbleTint)
 
                     Text(message.text)
-                        .font(.headline.weight(.medium))
+                        .font(HATypography.body)
+                        .foregroundStyle(.primary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
             if message.role != .user {
-                Spacer(minLength: 180)
+                Spacer(minLength: 220)
             }
         }
     }

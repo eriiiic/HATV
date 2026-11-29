@@ -3,7 +3,8 @@ import HATVLovelace
 import HATVModels
 import SwiftUI
 
-/// Renders Home Assistant `media-control` cards with artwork, now-playing metadata, and transport buttons.
+/// Authentic Home Assistant `hui-media-control-card` and `custom:mushroom-media-player-card`
+/// with authenticated album artwork, power toggle, transport controls, and inline volume `-` / `+`.
 struct MediaControlCardView: View {
     let card: LovelaceCardConfig
     @Bindable var store: AppStore
@@ -12,40 +13,34 @@ struct MediaControlCardView: View {
         let entity = card.entityID.flatMap(store.entity(for:))
         let accent = entity.map(HAEntityColor.accent(for:)) ?? .haMediaPurple
         let isPlaying = entity?.state.lowercased() == "playing"
+        let isOff = entity?.state.lowercased() == "off"
 
-        HATVGlassPanel(tint: entity?.isActive == true ? accent : nil) {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 18) {
-                    if let path = entity?.entityPicturePath, let url = store.resolvedMediaURL(for: path) {
-                        AsyncImage(url: url) { image in
-                            image.resizable().scaledToFill()
-                        } placeholder: {
-                            Color.white.opacity(0.08)
+        HACardSurface(tint: entity?.isActive == true ? accent : nil) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 14) {
+                    if let path = entity?.entityPicturePath, !path.isEmpty {
+                        HAAuthenticatedImageView(source: path, store: store) {
+                            artworkFallback(accent: accent)
                         }
-                        .frame(width: 84, height: 84)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .frame(width: 60, height: 60)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     } else {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(accent.opacity(0.22))
-                                .frame(width: 84, height: 84)
-                            Image(systemName: "play.tv.fill")
-                                .font(.title)
-                                .foregroundStyle(accent)
-                        }
+                        artworkFallback(accent: accent)
                     }
 
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(card.title ?? entity?.friendlyName ?? "Media Player")
-                            .font(.callout.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .font(HATypography.captionBold)
+                            .foregroundStyle(Color.secondary)
+                            .lineLimit(1)
                         Text(entity?.mediaTitle ?? entity?.formattedState ?? "Idle")
-                            .font(.title3.weight(.bold))
+                            .font(HATypography.cardTitle)
+                            .foregroundStyle(Color.primary)
                             .lineLimit(1)
                         if let subtitle = entity?.mediaArtist ?? entity?.appName {
                             Text(subtitle)
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
+                                .font(HATypography.caption)
+                                .foregroundStyle(Color.secondary)
                                 .lineLimit(1)
                         }
                     }
@@ -54,65 +49,87 @@ struct MediaControlCardView: View {
 
                     if let entity {
                         Button {
+                            Task {
+                                await store.callService(
+                                    domain: "media_player",
+                                    service: isOff ? "turn_on" : "turn_off",
+                                    entityIDs: [entity.entityID]
+                                )
+                            }
+                        } label: {
+                            Image(systemName: "power")
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: !isOff && !entity.isUnavailable, tint: accent))
+
+                        Button {
                             store.moreInfoPresentation = .init(entityID: entity.entityID)
                         } label: {
-                            Image(systemName: "ellipsis.circle")
+                            Image(systemName: "ellipsis")
                         }
-                        .buttonStyle(.glass)
+                        .buttonStyle(HAPillButtonStyle())
                     }
                 }
 
                 if let entity {
-                    HStack(spacing: 14) {
+                    HStack(spacing: 8) {
                         Button {
-                            Task {
-                                await store.callService(
-                                    domain: "media_player",
-                                    service: "media_previous_track",
-                                    entityIDs: [entity.entityID]
-                                )
-                            }
+                            Task { await store.callService(domain: "media_player", service: "media_previous_track", entityIDs: [entity.entityID]) }
                         } label: {
                             Image(systemName: "backward.fill")
                         }
-                        .buttonStyle(.glass)
+                        .buttonStyle(HAPillButtonStyle())
 
                         Button {
-                            Task {
-                                await store.callService(
-                                    domain: "media_player",
-                                    service: "media_play_pause",
-                                    entityIDs: [entity.entityID]
-                                )
-                            }
+                            Task { await store.callService(domain: "media_player", service: "media_play_pause", entityIDs: [entity.entityID]) }
                         } label: {
                             Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                         }
-                        .buttonStyle(.glassProminent)
-                        .tint(accent)
+                        .buttonStyle(HAPillButtonStyle(isSelected: isPlaying, tint: accent))
 
                         Button {
-                            Task {
-                                await store.callService(
-                                    domain: "media_player",
-                                    service: "media_next_track",
-                                    entityIDs: [entity.entityID]
-                                )
-                            }
+                            Task { await store.callService(domain: "media_player", service: "media_next_track", entityIDs: [entity.entityID]) }
                         } label: {
                             Image(systemName: "forward.fill")
                         }
-                        .buttonStyle(.glass)
+                        .buttonStyle(HAPillButtonStyle())
 
-                        Spacer()
+                        Spacer(minLength: 4)
+
+                        Button {
+                            Task { await store.callService(domain: "media_player", service: "volume_down", entityIDs: [entity.entityID]) }
+                        } label: {
+                            Image(systemName: "speaker.wave.1.fill")
+                        }
+                        .buttonStyle(HAPillButtonStyle())
 
                         if let volume = entity.volumePercent {
-                            HATVStatusPill(title: "\(volume)%", symbolName: "speaker.wave.2.fill", tint: accent)
+                            Text("\(volume)%")
+                                .font(HATypography.captionBold.monospacedDigit())
+                                .foregroundStyle(Color.secondary)
                         }
+
+                        Button {
+                            Task { await store.callService(domain: "media_player", service: "volume_up", entityIDs: [entity.entityID]) }
+                        } label: {
+                            Image(systemName: "speaker.wave.3.fill")
+                        }
+                        .buttonStyle(HAPillButtonStyle())
                     }
                 }
             }
         }
+        .focusSection()
+    }
+
+    private func artworkFallback(accent: Color) -> some View {
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(accent.opacity(0.20))
+            .frame(width: 60, height: 60)
+            .overlay {
+                Image(systemName: "play.tv.fill")
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(accent)
+            }
     }
 }
 
@@ -120,8 +137,9 @@ struct MediaControlCardView: View {
     ZStack {
         HATVAmbientBackground()
         MediaControlCardView(
-            card: LovelaceCardConfig(json: ["type": .string("media-control"), "name": .string("Living Room Apple TV")], idPrefix: "m"),
+            card: LovelaceCardConfig(json: ["type": .string("media-control"), "name": .string("Salon Apple TV")], idPrefix: "m"),
             store: AppStore()
         )
+        .frame(width: 440)
     }
 }

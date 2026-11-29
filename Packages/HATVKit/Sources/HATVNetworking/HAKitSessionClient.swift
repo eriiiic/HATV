@@ -241,6 +241,95 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         return HAURLNormalizer.resolve(path: signedPath, relativeTo: baseURL)
     }
 
+    public func resolveMediaSourceURL(mediaContentID: String) async throws -> URL {
+        guard let baseURL else { throw HAKitSessionError.notConnected }
+        if mediaContentID.hasPrefix("media-source://image_upload/") {
+            let id = String(mediaContentID.dropFirst("media-source://image_upload/".count))
+            if !id.isEmpty {
+                return HAURLNormalizer.resolve(path: "/api/image/serve/\(id)/original", relativeTo: baseURL)
+            }
+        }
+        let data = try await send(HARequest(
+            type: .webSocket("media_source/resolve_media"),
+            data: ["media_content_id": mediaContentID]
+        ))
+        guard case .dictionary(let dict) = data,
+              let resolvedPath = dict["url"] as? String, !resolvedPath.isEmpty else {
+            throw HAKitSessionError.invalidResponse
+        }
+        return HAURLNormalizer.resolve(path: resolvedPath, relativeTo: baseURL)
+    }
+
+    public func fetchThemes() async throws -> HAThemesCatalog {
+        let data = try await send(HARequest(type: .webSocket("frontend/get_themes")))
+        guard case .dictionary(let dict) = data else {
+            return HAThemesCatalog()
+        }
+        let defaultTheme = (dict["default_theme"] as? String) ?? "default"
+        let defaultDark = dict["default_dark_theme"] as? String
+        let rawThemes = dict["themes"] as? [String: [String: Any]] ?? [:]
+
+        let parsedThemes: [HAServerTheme] = rawThemes.keys.sorted {
+            $0.localizedCaseInsensitiveCompare($1) == .orderedAscending
+        }.map { themeName in
+            let themeObj = rawThemes[themeName] ?? [:]
+            var mergedVars: [String: String] = [:]
+            for (k, v) in themeObj where k != "modes" {
+                if let s = v as? String { mergedVars[k] = s }
+            }
+            if let modes = themeObj["modes"] as? [String: Any] {
+                if let lightVars = modes["light"] as? [String: Any] {
+                    for (k, v) in lightVars {
+                        if let s = v as? String { mergedVars[k] = s }
+                    }
+                }
+                if let darkVars = modes["dark"] as? [String: Any] {
+                    for (k, v) in darkVars {
+                        if let s = v as? String { mergedVars[k] = s }
+                    }
+                }
+            }
+
+            func resolveVar(_ key: String) -> String? {
+                guard var val = mergedVars[key]?.trimmingCharacters(in: .whitespacesAndNewlines), !val.isEmpty else {
+                    return nil
+                }
+                for _ in 0..<3 {
+                    guard val.hasPrefix("var(--"), let close = val.firstIndex(of: ")") else { break }
+                    let inner = val[val.index(val.startIndex, offsetBy: 6)..<close]
+                    let refKey = inner.split(separator: ",").first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? ""
+                    if let next = mergedVars[refKey] {
+                        val = next.trimmingCharacters(in: .whitespacesAndNewlines)
+                    } else {
+                        break
+                    }
+                }
+                return val.hasPrefix("var(") ? nil : val
+            }
+
+            let radiusRaw = resolveVar("ha-card-border-radius")?
+                .replacingOccurrences(of: "px", with: "")
+                .trimmingCharacters(in: .whitespaces)
+            let radius = radiusRaw.flatMap(Double.init)
+
+            return HAServerTheme(
+                name: themeName,
+                primaryColor: resolveVar("primary-color"),
+                accentColor: resolveVar("accent-color"),
+                primaryBackgroundColor: resolveVar("primary-background-color"),
+                cardBackgroundColor: resolveVar("ha-card-background") ?? resolveVar("card-background-color"),
+                cardBorderRadius: radius,
+                lovelaceBackground: resolveVar("lovelace-background")
+            )
+        }
+
+        return HAThemesCatalog(
+            defaultTheme: defaultTheme,
+            defaultDarkTheme: defaultDark,
+            themes: parsedThemes
+        )
+    }
+
     public func signedCameraPreviewURL(entityID: String) async throws -> URL {
         try await signedURL(for: "/api/camera_proxy/\(entityID)")
     }
@@ -258,12 +347,76 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         return HAURLNormalizer.resolve(path: rawPath, relativeTo: baseURL)
     }
 
+    public func fetchSnapshotData(from url: URL) async throws -> Data {
+        var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = 12
+        if let token = currentToken, url.query?.contains("authSig=") != true {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), !data.isEmpty else {
+            throw HAKitSessionError.invalidResponse
+        }
+        return data
+    }
+
+    /// Fetches both numeric points and categorical state timeline segments over Home Assistant's
+    /// authenticated WebSocket (`history/history_during_period`), with `recorder/statistics_during_period`
+    /// and REST `/api/history/period` fallbacks so graphs always populate reliably.
+    public func fetchEntityHistory(
+        entityID: String,
+        hours: Int = 24
+    ) async throws -> (points: [HAHistoryPoint], segments: [HAStateHistorySegment]) {
+        let end = Date()
+        let start = end.addingTimeInterval(-Double(max(1, hours)) * 3600)
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime]
+
+        // 1. Primary path: Home Assistant WebSocket `history/history_during_period`
+        if let wsData = try? await send(HARequest(
+            type: .webSocket("history/history_during_period"),
+            data: [
+                "start_time": iso.string(from: start),
+                "end_time": iso.string(from: end),
+                "entity_ids": [entityID],
+                "include_start_time_state": true,
+                "significant_changes_only": false,
+                "minimal_response": true,
+                "no_attributes": true,
+            ]
+        )),
+           case .dictionary(let dict) = wsData,
+           let rawEntries = dict[entityID] as? [[String: Any]],
+           !rawEntries.isEmpty {
+            var parsed = Self.parseWebSocketHistoryEntries(rawEntries, start: start, end: end)
+            if parsed.points.count < 2,
+               let statPoints = try? await fetchStatistics(statisticIDs: [entityID], hours: hours)[entityID],
+               statPoints.count >= 2 {
+                parsed.points = statPoints
+            }
+            return parsed
+        }
+
+        // 2. Fallback: Long-term recorder statistics (`recorder/statistics_during_period`)
+        if let stats = try? await fetchStatistics(statisticIDs: [entityID], hours: hours)[entityID],
+           !stats.isEmpty {
+            return (stats, [])
+        }
+
+        // 3. Fallback: REST `/api/history/period`
+        let restPoints = try await fetchRESTHistory(entityID: entityID, start: start, end: end)
+        return (restPoints, [])
+    }
+
     public func fetchHistory(entityID: String, hours: Int = 24) async throws -> [HAHistoryPoint] {
+        try await fetchEntityHistory(entityID: entityID, hours: hours).points
+    }
+
+    private func fetchRESTHistory(entityID: String, start: Date, end: Date) async throws -> [HAHistoryPoint] {
         guard let baseURL, let token = currentToken else {
             throw HAKitSessionError.notConnected
         }
-        let end = Date()
-        let start = end.addingTimeInterval(-Double(max(1, hours)) * 3600)
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime]
 
@@ -293,13 +446,383 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         return Self.parseHistory(data: data)
     }
 
+    public func fetchStatistics(
+        statisticIDs: [String],
+        hours: Int = 24,
+        periodOverride: String? = nil,
+        preferChange: Bool = false
+    ) async throws -> [String: [HAHistoryPoint]] {
+        guard !statisticIDs.isEmpty else { return [:] }
+        let end = Date()
+        let start = end.addingTimeInterval(-Double(max(1, hours)) * 3600)
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime]
+        let period = periodOverride ?? (hours <= 24 ? "5minute" : (hours <= 168 ? "hour" : "day"))
+
+        var payload: [String: Any] = [
+            "start_time": iso.string(from: start),
+            "end_time": iso.string(from: end),
+            "statistic_ids": statisticIDs,
+            "period": period,
+        ]
+        if preferChange {
+            payload["types"] = ["change", "sum", "state", "mean"]
+        }
+
+        let data = try await send(HARequest(
+            type: .webSocket("recorder/statistics_during_period"),
+            data: payload
+        ))
+
+        guard case .dictionary(let dict) = data else { return [:] }
+        var output: [String: [HAHistoryPoint]] = [:]
+
+        for id in statisticIDs {
+            guard let buckets = dict[id] as? [[String: Any]] else { continue }
+            if preferChange {
+                // Prefer explicit `change` deltas; if absent and only cumulative `sum`/`state` exists, compute consecutive diffs!
+                let hasExplicitChange = buckets.contains { ($0["change"] as? NSNumber) != nil }
+                if hasExplicitChange {
+                    let points: [HAHistoryPoint] = buckets.compactMap { bucket in
+                        guard let ts = Self.bucketStartDate(bucket),
+                              let changeVal = (bucket["change"] as? NSNumber)?.doubleValue else { return nil }
+                        return HAHistoryPoint(timestamp: ts, value: changeVal)
+                    }
+                    if !points.isEmpty { output[id] = points }
+                } else {
+                    let rawCumulative: [(Date, Double)] = buckets.compactMap { bucket in
+                        guard let ts = Self.bucketStartDate(bucket),
+                              let val = (bucket["sum"] as? NSNumber)?.doubleValue ?? (bucket["state"] as? NSNumber)?.doubleValue else {
+                            return nil
+                        }
+                        return (ts, val)
+                    }
+                    if rawCumulative.count >= 2 {
+                        var deltas: [HAHistoryPoint] = []
+                        for (prev, curr) in zip(rawCumulative, rawCumulative.dropFirst()) {
+                            deltas.append(HAHistoryPoint(timestamp: curr.0, value: max(0, curr.1 - prev.1)))
+                        }
+                        output[id] = deltas
+                    }
+                }
+            } else {
+                let points: [HAHistoryPoint] = buckets.compactMap { bucket in
+                    guard let ts = Self.bucketStartDate(bucket),
+                          let value = (bucket["mean"] as? NSNumber)?.doubleValue
+                            ?? (bucket["state"] as? NSNumber)?.doubleValue
+                            ?? (bucket["change"] as? NSNumber)?.doubleValue
+                            ?? (bucket["sum"] as? NSNumber)?.doubleValue else {
+                        return nil
+                    }
+                    return HAHistoryPoint(timestamp: ts, value: value)
+                }
+                if !points.isEmpty { output[id] = points }
+            }
+        }
+        return output
+    }
+
+    nonisolated private static func bucketStartDate(_ bucket: [String: Any]) -> Date? {
+        if let millis = (bucket["start"] as? NSNumber)?.doubleValue {
+            return Date(timeIntervalSince1970: millis > 10_000_000_000 ? millis / 1000.0 : millis)
+        }
+        if let str = bucket["start"] as? String {
+            return parseISODate(str)
+        }
+        return nil
+    }
+
+    public func fetchEnergyPreferences() async throws -> HAEnergyPrefs {
+        let data = try await send(HARequest(type: .webSocket("energy/get_prefs")))
+        guard case .dictionary(let dict) = data else {
+            return HAEnergyPrefs()
+        }
+
+        let sources = dict["energy_sources"] as? [[String: Any]] ?? []
+        var gridIn: [String] = []
+        var gridOut: [String] = []
+        var solar: [String] = []
+        var batteryFrom: [String] = []
+        var batteryTo: [String] = []
+        var gas: [String] = []
+        var water: [String] = []
+
+        for source in sources {
+            let type = (source["type"] as? String)?.lowercased() ?? ""
+            switch type {
+            case "grid":
+                if let statIn = source["stat_energy_from"] as? String {
+                    gridIn.append(statIn)
+                }
+                if let statOut = source["stat_energy_to"] as? String {
+                    gridOut.append(statOut)
+                }
+                if let flowsFrom = source["flow_from"] as? [[String: Any]] {
+                    gridIn.append(contentsOf: flowsFrom.compactMap { $0["stat_energy_from"] as? String })
+                }
+                if let flowsTo = source["flow_to"] as? [[String: Any]] {
+                    gridOut.append(contentsOf: flowsTo.compactMap { $0["stat_energy_to"] as? String })
+                }
+            case "solar":
+                if let statSolar = source["stat_energy_from"] as? String {
+                    solar.append(statSolar)
+                }
+            case "battery":
+                if let statFrom = source["stat_energy_from"] as? String {
+                    batteryFrom.append(statFrom)
+                }
+                if let statTo = source["stat_energy_to"] as? String {
+                    batteryTo.append(statTo)
+                }
+            case "gas":
+                if let statGas = source["stat_energy_from"] as? String {
+                    gas.append(statGas)
+                }
+            case "water":
+                if let statWater = source["stat_energy_from"] as? String {
+                    water.append(statWater)
+                }
+            default:
+                break
+            }
+        }
+
+        let rawDevices = dict["device_consumption"] as? [[String: Any]] ?? []
+        let devices = rawDevices.compactMap { item -> HAEnergyDeviceSource? in
+            guard let stat = item["stat_consumption"] as? String, !stat.isEmpty else { return nil }
+            return HAEnergyDeviceSource(statConsumption: stat, name: item["name"] as? String)
+        }
+
+        return HAEnergyPrefs(
+            gridConsumptionIDs: gridIn,
+            gridReturnIDs: gridOut,
+            solarIDs: solar,
+            batteryFromIDs: batteryFrom,
+            batteryToIDs: batteryTo,
+            gasIDs: gas,
+            waterIDs: water,
+            deviceConsumption: devices
+        )
+    }
+
+    public func fetchCalendarEvents(entityID: String, days: Int = 14) async throws -> [HACalendarEvent] {
+        guard let baseURL, let token = currentToken else {
+            throw HAKitSessionError.notConnected
+        }
+        let start = Date()
+        let end = start.addingTimeInterval(Double(max(1, days)) * 86_400)
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime]
+
+        let endpoint = HAURLNormalizer.resolve(path: "/api/calendars/\(entityID)", relativeTo: baseURL)
+        var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)
+        components?.queryItems = [
+            URLQueryItem(name: "start", value: iso.string(from: start)),
+            URLQueryItem(name: "end", value: iso.string(from: end)),
+        ]
+        guard let url = components?.url else {
+            throw HAKitSessionError.invalidURL
+        }
+
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let rawArray = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            return []
+        }
+
+        let dayFormatter = DateFormatter()
+        dayFormatter.dateFormat = "yyyy-MM-dd"
+
+        return rawArray.compactMap { item in
+            guard let summary = item["summary"] as? String else { return nil }
+            let startObj = item["start"] as? [String: Any]
+            let endObj = item["end"] as? [String: Any]
+
+            var isAllDay = false
+            let startDate: Date? = {
+                if let dt = startObj?["dateTime"] as? String {
+                    return Self.parseISODate(dt)
+                }
+                if let d = startObj?["date"] as? String {
+                    isAllDay = true
+                    return dayFormatter.date(from: d)
+                }
+                return nil
+            }()
+            let endDate: Date? = {
+                if let dt = endObj?["dateTime"] as? String {
+                    return Self.parseISODate(dt)
+                }
+                if let d = endObj?["date"] as? String {
+                    return dayFormatter.date(from: d)
+                }
+                return nil
+            }()
+            guard let startDate else { return nil }
+            return HACalendarEvent(
+                id: item["uid"] as? String,
+                summary: summary,
+                start: startDate,
+                end: endDate ?? startDate.addingTimeInterval(3600),
+                location: item["location"] as? String,
+                isAllDay: isAllDay
+            )
+        }
+        .sorted { $0.start < $1.start }
+    }
+
+    public func fetchLogbook(entityIDs: [String], hours: Int = 24) async throws -> [HALogbookEntry] {
+        guard let baseURL, let token = currentToken else {
+            throw HAKitSessionError.notConnected
+        }
+        let start = Date().addingTimeInterval(-Double(max(1, hours)) * 3600)
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime]
+
+        let encodedStart = iso.string(from: start)
+            .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? iso.string(from: start)
+        let baseEndpoint = HAURLNormalizer.resolve(path: "/api/logbook/\(encodedStart)", relativeTo: baseURL)
+        var components = URLComponents(url: baseEndpoint, resolvingAgainstBaseURL: false)
+        if !entityIDs.isEmpty {
+            components?.queryItems = [URLQueryItem(name: "entity", value: entityIDs.joined(separator: ","))]
+        }
+        guard let url = components?.url else {
+            throw HAKitSessionError.invalidURL
+        }
+
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let rawArray = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            return []
+        }
+
+        return rawArray.compactMap { item in
+            guard let whenStr = item["when"] as? String,
+                  let when = Self.parseISODate(whenStr),
+                  let name = item["name"] as? String else {
+                return nil
+            }
+            return HALogbookEntry(
+                when: when,
+                name: name,
+                message: item["message"] as? String,
+                state: item["state"] as? String,
+                entityID: item["entity_id"] as? String
+            )
+        }
+        .sorted { $0.when > $1.when }
+    }
+
+    public func fetchTodoItems(entityID: String) async throws -> [HATodoItem] {
+        let data = try await send(HARequest(
+            type: .webSocket("todo/item/list"),
+            data: ["entity_id": entityID]
+        ))
+        guard case .dictionary(let dict) = data,
+              let rawItems = dict["items"] as? [[String: Any]] else {
+            return []
+        }
+        return rawItems.compactMap { item in
+            guard let uid = item["uid"] as? String,
+                  let summary = item["summary"] as? String else {
+                return nil
+            }
+            let status = (item["status"] as? String)?.lowercased() ?? "needs_action"
+            return HATodoItem(uid: uid, summary: summary, isCompleted: status == "completed")
+        }
+    }
+
+    public func setTodoItemCompleted(entityID: String, uid: String, completed: Bool) async throws {
+        try await callService(
+            domain: "todo",
+            service: "update_item",
+            entityIDs: [entityID],
+            data: [
+                "item": .string(uid),
+                "status": .string(completed ? "completed" : "needs_action"),
+            ]
+        )
+    }
+
+    /// Evaluates a Jinja2 template on Home Assistant via `HAKit`'s `HATypedSubscription.renderTemplate`
+    /// with timeout safety so a dropped WebSocket never leaks a continuation.
+    public func renderTemplate(_ template: String) async throws -> String {
+        guard let connection else { throw HAKitSessionError.notConnected }
+        return try await withCheckedThrowingContinuation { continuation in
+            var resumed = false
+            var activeToken: HACancellable?
+
+            activeToken = connection.subscribe(
+                to: .renderTemplate(template),
+                initiated: { result in
+                    if case .failure(let error) = result, !resumed {
+                        resumed = true
+                        continuation.resume(throwing: error)
+                    }
+                },
+                handler: { token, event in
+                    token.cancel()
+                    guard !resumed else { return }
+                    resumed = true
+                    continuation.resume(returning: String(describing: event.result))
+                }
+            )
+
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(12))
+                guard !resumed else { return }
+                resumed = true
+                activeToken?.cancel()
+                continuation.resume(throwing: HAKitSessionError.invalidResponse)
+            }
+        }
+    }
+
+    /// Fetches weather forecasts primarily over HAKit's authenticated WebSocket (`call_service` with `return_response: true`),
+    /// with automatic fallback to `weather/subscribe_forecast` and REST `/api/services/weather/get_forecasts?return_response`.
     public func fetchWeatherForecast(entityID: String, type: String = "daily") async throws -> [HAWeatherForecastEntry] {
+        // 1. Primary: WebSocket `call_service` with `return_response: true`
+        if let wsData = try? await send(HARequest(
+            type: .callService,
+            data: [
+                "domain": "weather",
+                "service": "get_forecasts",
+                "target": ["entity_id": entityID],
+                "service_data": ["type": type],
+                "return_response": true,
+            ]
+        )), case .dictionary(let dict) = wsData {
+            let responseDict = (dict["response"] as? [String: Any]) ?? dict
+            if let entityPayload = responseDict[entityID] as? [String: Any],
+               let rawArray = entityPayload["forecast"] as? [[String: Any]],
+               !rawArray.isEmpty {
+                let parsed = Self.parseForecastItems(rawArray)
+                if !parsed.isEmpty { return parsed }
+            }
+        }
+
+        // 2. Fallback: WebSocket `weather/subscribe_forecast` (one-shot)
+        if let subscribed = try? await fetchWeatherForecastViaSubscribe(entityID: entityID, forecastType: type),
+           !subscribed.isEmpty {
+            return subscribed
+        }
+
+        // 3. Fallback: REST `/api/services/weather/get_forecasts?return_response`
         guard let baseURL, let token = currentToken else {
             throw HAKitSessionError.notConnected
         }
         let url = HAURLNormalizer.resolve(path: "/api/services/weather/get_forecasts?return_response", relativeTo: baseURL)
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
+        request.timeoutInterval = 12
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: [
@@ -312,16 +835,63 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
             throw HAKitSessionError.invalidResponse
         }
 
-        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let serviceResponse = root["service_response"] as? [String: Any],
-              let entityPayload = serviceResponse[entityID] as? [String: Any],
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return []
+        }
+        let serviceResponse = (root["service_response"] as? [String: Any]) ?? root
+        guard let entityPayload = serviceResponse[entityID] as? [String: Any],
               let forecastArray = entityPayload["forecast"] as? [[String: Any]] else {
             return []
         }
 
-        return forecastArray.compactMap { item in
+        return Self.parseForecastItems(forecastArray)
+    }
+
+    private func fetchWeatherForecastViaSubscribe(entityID: String, forecastType: String) async throws -> [HAWeatherForecastEntry] {
+        guard let connection else { throw HAKitSessionError.notConnected }
+        let req = HARequest(
+            type: .webSocket("weather/subscribe_forecast"),
+            data: ["entity_id": entityID, "forecast_type": forecastType]
+        )
+        return try await withCheckedThrowingContinuation { continuation in
+            var resumed = false
+            var activeToken: HACancellable?
+
+            activeToken = connection.subscribe(
+                to: req,
+                initiated: { result in
+                    if case .failure(let error) = result, !resumed {
+                        resumed = true
+                        continuation.resume(throwing: error)
+                    }
+                },
+                handler: { token, data in
+                    token.cancel()
+                    guard !resumed else { return }
+                    resumed = true
+                    if case .dictionary(let dict) = data,
+                       let rawArray = dict["forecast"] as? [[String: Any]] {
+                        continuation.resume(returning: Self.parseForecastItems(rawArray))
+                    } else {
+                        continuation.resume(returning: [])
+                    }
+                }
+            )
+
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(8))
+                guard !resumed else { return }
+                resumed = true
+                activeToken?.cancel()
+                continuation.resume(returning: [])
+            }
+        }
+    }
+
+    nonisolated public static func parseForecastItems(_ forecastArray: [[String: Any]]) -> [HAWeatherForecastEntry] {
+        forecastArray.compactMap { item in
             guard let dateString = item["datetime"] as? String,
-                  let date = Self.parseISODate(dateString) else {
+                  let date = parseISODate(dateString) else {
                 return nil
             }
             return HAWeatherForecastEntry(
@@ -329,7 +899,11 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
                 condition: item["condition"] as? String,
                 temperature: (item["temperature"] as? NSNumber)?.doubleValue,
                 lowTemperature: (item["templow"] as? NSNumber)?.doubleValue,
-                precipitationProbability: (item["precipitation_probability"] as? NSNumber)?.intValue
+                precipitation: (item["precipitation"] as? NSNumber)?.doubleValue,
+                precipitationProbability: (item["precipitation_probability"] as? NSNumber)?.intValue,
+                windSpeed: (item["wind_speed"] as? NSNumber)?.doubleValue,
+                windBearing: (item["wind_bearing"] as? NSNumber)?.doubleValue,
+                isDaytime: item["is_daytime"] as? Bool
             )
         }
     }
@@ -376,8 +950,9 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
             var didResume = false
             var speechResult = "Done."
             var returnedConversationID = conversationID
+            var activeToken: HACancellable?
 
-            connection.subscribe(
+            activeToken = connection.subscribe(
                 to: request,
                 initiated: { result in
                     if case .failure(let error) = result, !didResume {
@@ -420,6 +995,14 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
                     }
                 }
             )
+
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(25))
+                guard !didResume else { return }
+                didResume = true
+                activeToken?.cancel()
+                continuation.resume(throwing: HAKitSessionError.serverError("Assist timed out waiting for Home Assistant."))
+            }
         }
     }
 
@@ -481,6 +1064,56 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         return result
     }
 
+    nonisolated public static func parseWebSocketHistoryEntries(
+        _ entries: [[String: Any]],
+        start: Date,
+        end: Date
+    ) -> (points: [HAHistoryPoint], segments: [HAStateHistorySegment]) {
+        var rawTimeline: [(date: Date, state: String)] = []
+        rawTimeline.reserveCapacity(entries.count)
+
+        for entry in entries {
+            guard let rawState = (entry["s"] as? String) ?? (entry["state"] as? String) else { continue }
+            let timestamp: Date? = {
+                if let epoch = (entry["lu"] as? NSNumber)?.doubleValue ?? (entry["lc"] as? NSNumber)?.doubleValue {
+                    return Date(timeIntervalSince1970: epoch > 10_000_000_000 ? epoch / 1000.0 : epoch)
+                }
+                if let dateStr = (entry["last_changed"] as? String) ?? (entry["last_updated"] as? String) {
+                    return parseISODate(dateStr)
+                }
+                return nil
+            }()
+            if let timestamp {
+                rawTimeline.append((max(start, timestamp), rawState))
+            }
+        }
+
+        rawTimeline.sort { $0.date < $1.date }
+
+        var points: [HAHistoryPoint] = []
+        for item in rawTimeline {
+            let normalized = item.state.replacingOccurrences(of: ",", with: ".")
+            if let value = Double(normalized) {
+                points.append(HAHistoryPoint(timestamp: item.date, value: value))
+            }
+        }
+
+        if let lastPoint = points.last, end.timeIntervalSince(lastPoint.timestamp) > 60 {
+            points.append(HAHistoryPoint(timestamp: end, value: lastPoint.value))
+        }
+
+        var segments: [HAStateHistorySegment] = []
+        for idx in rawTimeline.indices {
+            let current = rawTimeline[idx]
+            let nextStart = (idx + 1 < rawTimeline.count) ? rawTimeline[idx + 1].date : end
+            if nextStart > current.date {
+                segments.append(HAStateHistorySegment(state: current.state, start: current.date, end: nextStart))
+            }
+        }
+
+        return (points, segments)
+    }
+
     nonisolated public static func parseHistory(data: Data) -> [HAHistoryPoint] {
         guard let outer = try? JSONSerialization.jsonObject(with: data) as? [[[String: Any]]] else {
             return []
@@ -512,13 +1145,25 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         }
     }
 
-    nonisolated private static func parseISODate(_ string: String) -> Date? {
-        let withFractional = ISO8601DateFormatter()
-        withFractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = withFractional.date(from: string) { return date }
+    nonisolated private static let isoFractionalStyle = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    nonisolated private static let isoStandardStyle = Date.ISO8601FormatStyle(includingFractionalSeconds: false)
 
-        let standard = ISO8601DateFormatter()
-        standard.formatOptions = [.withInternetDateTime]
-        return standard.date(from: string)
+    nonisolated public static func parseISODate(_ string: String) -> Date? {
+        let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        if let d = try? isoFractionalStyle.parse(trimmed) { return d }
+        if let d = try? isoStandardStyle.parse(trimmed) { return d }
+
+        // Handle local ISO strings without timezone (e.g. "2026-11-29T14:00:00") and date-only ("2026-11-29")
+        if trimmed.count == 10, trimmed.contains("-") {
+            return try? isoStandardStyle.parse(trimmed + "T12:00:00Z")
+        }
+        if trimmed.count >= 16, trimmed.contains("T"), !trimmed.hasSuffix("Z"), !trimmed.dropFirst(10).contains("+"), !trimmed.dropFirst(10).contains("-") {
+            let padded = trimmed.count == 16 ? (trimmed + ":00Z") : (trimmed + "Z")
+            if let d = try? isoStandardStyle.parse(padded) { return d }
+            if let d = try? isoFractionalStyle.parse(padded) { return d }
+        }
+        return nil
     }
 }

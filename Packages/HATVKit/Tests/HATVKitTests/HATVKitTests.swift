@@ -1,4 +1,5 @@
 import Foundation
+@testable import HATVDesignSystem
 @testable import HATVIconic
 @testable import HATVLovelace
 @testable import HATVModels
@@ -7,14 +8,32 @@ import Testing
 
 @Suite("HATVKit Core Tests")
 struct HATVKitTests {
-    @Test("HAEntityDomain preserves unknown domains safely")
-    func domainUnknownFallback() throws {
-        let json = Data(#""future_ha_domain""#.utf8)
-        let decoded = try JSONDecoder().decode(HAEntityDomain.self, from: json)
-        #expect(decoded == .unknown("future_ha_domain"))
-        #expect(decoded.rawValue == "future_ha_domain")
+    @Test("HAEntityDomain, DashboardRenderStyle, and CameraMosaicLayout preserve unknown cases safely")
+    func enumUnknownFallbacks() throws {
+        let domainJSON = Data(#""future_ha_domain""#.utf8)
+        let decodedDomain = try JSONDecoder().decode(HAEntityDomain.self, from: domainJSON)
+        #expect(decodedDomain == .unknown("future_ha_domain"))
+        #expect(decodedDomain.rawValue == "future_ha_domain")
         #expect(HAEntityDomain(rawValue: "light").isToggleable)
         #expect(!HAEntityDomain(rawValue: "sensor").isToggleable)
+
+        let mosaicJSON = Data(#""future_grid""#.utf8)
+        let decodedMosaic = try JSONDecoder().decode(CameraMosaicLayout.self, from: mosaicJSON)
+        #expect(decodedMosaic == .unknown("future_grid"))
+        #expect(CameraMosaicLayout.quad2x2.capacityPerPage == 4)
+        #expect(CameraMosaicLayout.matrix3x3.capacityPerPage == 9)
+
+        let styleJSON = Data(#""future_style""#.utf8)
+        let decodedStyle = try JSONDecoder().decode(DashboardRenderStyle.self, from: styleJSON)
+        #expect(decodedStyle == .unknown("future_style"))
+
+        let bgJSON = Data(#""future_bg""#.utf8)
+        let decodedBG = try JSONDecoder().decode(HATVBackgroundPreset.self, from: bgJSON)
+        #expect(decodedBG == .unknown("future_bg"))
+
+        let themeJSON = Data(#""future_theme""#.utf8)
+        let decodedTheme = try JSONDecoder().decode(HATVColorThemePreset.self, from: themeJSON)
+        #expect(decodedTheme == .unknown("future_theme"))
     }
 
     @Test("HAEntitySnapshot formats domain states and attributes")
@@ -44,6 +63,14 @@ struct HATVKitTests {
         #expect(door.isActive)
     }
 
+    @Test("HAEntityColor resolves Lovelace named theme colors and hex strings")
+    func lovelaceColorResolution() {
+        #expect(HAEntityColor.resolveLovelaceColor("amber") != nil)
+        #expect(HAEntityColor.resolveLovelaceColor("deep-orange") != nil)
+        #expect(HAEntityColor.resolveLovelaceColor("#18BCF2") != nil)
+        #expect(HAEntityColor.resolveLovelaceColor("nonexistent_color") == nil)
+    }
+
     @Test("HAIconResolver maps MDI names and domains to SF Symbols")
     func iconResolution() {
         #expect(HAIconResolver.symbolName(forRawIcon: "mdi:sofa") == "sofa.fill")
@@ -65,31 +92,41 @@ struct HATVKitTests {
         #expect(resolved.absoluteString == "http://192.168.1.50:8123/api/camera_proxy/camera.front")
     }
 
-    @Test("Lovelace parser handles sections, actions, visibility, and unknown cards")
+    @Test("Lovelace parser handles subviews, room-summary-card, inline features, badges, and compound visibility")
     func lovelaceParsing() {
         let json: HAJSONObject = [
-            "title": .string("Home"),
+            "title": .string("Matemale"),
             "views": .array([
                 .object([
-                    "title": .string("Living"),
-                    "path": .string("living"),
+                    "title": .string("Home"),
+                    "path": .string("home"),
                     "type": .string("sections"),
+                    "max_columns": .number(3),
+                    "badges": .array([
+                        .string("sensor.outdoor_temp"),
+                    ]),
                     "sections": .array([
                         .object([
-                            "title": .string("Lights"),
+                            "title": .string("Gestion des pièces"),
                             "cards": .array([
                                 .object([
-                                    "type": .string("tile"),
+                                    "type": .string("custom:room-summary-card"),
+                                    "area": .string("salon"),
+                                    "navigate": .string("/lovelace/salon"),
+                                ]),
+                                .object([
+                                    "type": .string("custom:mushroom-light-card"),
                                     "entity": .string("light.sofa"),
-                                    "tap_action": .object(["action": .string("toggle")]),
+                                    "show_brightness_control": .bool(true),
                                 ]),
                                 .object([
                                     "type": .string("custom:future-card"),
                                     "entity": .string("sensor.power"),
                                     "visibility": .array([
                                         .object([
-                                            "entity": .string("input_boolean.show_power"),
-                                            "state": .string("on"),
+                                            "condition": .string("numeric_state"),
+                                            "entity": .string("sensor.power"),
+                                            "above": .number(10),
                                         ]),
                                     ]),
                                 ]),
@@ -97,26 +134,66 @@ struct HATVKitTests {
                         ]),
                     ]),
                 ]),
+                .object([
+                    "title": .string("Salon"),
+                    "path": .string("salon"),
+                    "subview": .bool(true),
+                    "cards": .array([]),
+                ]),
             ]),
         ]
 
         let dashboard = LovelaceDashboardConfig(json: json)
-        #expect(dashboard.views.count == 1)
-        #expect(dashboard.views[0].sections.count == 1)
+        #expect(dashboard.views.count == 2)
+        #expect(dashboard.primaryViews.count == 1)
+        #expect(dashboard.views[0].badges.count == 1)
         let cards = dashboard.views[0].sections[0].cards
-        #expect(cards.count == 2)
-        #expect(cards[0].kind == .tile)
-        #expect(cards[0].tapAction == .toggle(entityID: "light.sofa"))
-        #expect(cards[1].kind == .custom("future-card"))
+        #expect(cards.count == 3)
+        #expect(cards[0].kind == .roomSummary)
+        #expect(cards[0].sectionColumns == 6)
+        #expect(cards[0].tapAction == .navigate(path: "/lovelace/salon"))
+        #expect(cards[1].kind == .mushroomLight)
+        #expect(cards[1].features == [.lightBrightness])
+        #expect(cards[2].kind == .custom("future-card"))
 
-        let hidden = cards[1].isVisible { _ in
-            HAEntitySnapshot(entityID: "input_boolean.show_power", state: "off")
+        let hidden = cards[2].isVisible { _ in
+            HAEntitySnapshot(entityID: "sensor.power", state: "5.0")
         }
-        let shown = cards[1].isVisible { _ in
-            HAEntitySnapshot(entityID: "input_boolean.show_power", state: "on")
+        let shown = cards[2].isVisible { _ in
+            HAEntitySnapshot(entityID: "sensor.power", state: "42.0")
         }
         #expect(!hidden)
         #expect(shown)
+    }
+
+    @Test("LovelaceLayoutEngine packs 12-column section grids and height-balanced masonry columns accurately")
+    func lovelaceLayoutEnginePacking() {
+        let heading = LovelaceCardConfig(json: ["type": .string("heading"), "heading": .string("Rooms")], idPrefix: "c0")
+        let tileA = LovelaceCardConfig(json: ["type": .string("tile"), "entity": .string("light.a")], idPrefix: "c1")
+        let tileB = LovelaceCardConfig(json: ["type": .string("custom:room-summary-card"), "area": .string("salon")], idPrefix: "c2")
+        let entities = LovelaceCardConfig(json: ["type": .string("entities")], idPrefix: "c3")
+
+        let sectionRows = LovelaceLayoutEngine.packSectionCardRows(cards: [heading, tileA, tileB, entities])
+        #expect(sectionRows.count == 3)
+        #expect(sectionRows[0].map(\.columns) == [12])
+        #expect(sectionRows[1].map(\.columns) == [6, 6])
+        #expect(sectionRows[2].map(\.columns) == [12])
+
+        let sections = [
+            LovelaceSectionConfig(id: "s1", columnSpan: 2, cards: [tileA]),
+            LovelaceSectionConfig(id: "s2", columnSpan: 1, cards: [tileB]),
+            LovelaceSectionConfig(id: "s3", columnSpan: 2, cards: [entities]),
+        ]
+        let packedSections = LovelaceLayoutEngine.packSectionRows(sections: sections, maxColumns: 3)
+        #expect(packedSections.count == 2)
+        #expect(packedSections[0].map(\.span) == [2, 1])
+        #expect(packedSections[1].map(\.span) == [2])
+
+        let masonryCols = LovelaceLayoutEngine.distributeMasonryColumns(
+            cards: [entities, tileA, tileB],
+            columnCount: 2
+        )
+        #expect(masonryCols.count == 2)
     }
 
     @Test("LocalPairingServer parses HTTP POST form payloads")
@@ -136,6 +213,7 @@ struct HATVKitTests {
     func deepLinkRoundTrip() {
         let links: [HATVDeepLink] = [
             .dashboards,
+            .energy,
             .areas,
             .cameras,
             .assist,
@@ -147,7 +225,47 @@ struct HATVKitTests {
         }
     }
 
-    @Test("History parser extracts numeric and binary entity samples")
+    @Test("Lovelace background extractor and complete Mushroom/Native card catalog resolve accurately")
+    func mushroomAndBackgroundParsing() {
+        let cssBG = LovelaceViewConfig.extractBackgroundImagePath(from: .string("center / cover no-repeat url('/local/chalet.jpg')"))
+        #expect(cssBG == "/local/chalet.jpg")
+
+        let objBG = LovelaceViewConfig.extractBackgroundImagePath(from: .object(["image": .string("/api/image/serve/abc/original")]))
+        #expect(objBG == "/api/image/serve/abc/original")
+
+        let mushroomTypes = [
+            "custom:mushroom-entity-card",
+            "custom:mushroom-light-card",
+            "custom:mushroom-fan-card",
+            "custom:mushroom-cover-card",
+            "custom:mushroom-climate-card",
+            "custom:mushroom-media-player-card",
+            "custom:mushroom-lock-card",
+            "custom:mushroom-alarm-control-panel-card",
+            "custom:mushroom-person-card",
+            "custom:mushroom-humidifier-card",
+            "custom:mushroom-number-card",
+            "custom:mushroom-select-card",
+            "custom:mushroom-vacuum-card",
+            "custom:mushroom-update-card",
+            "custom:mushroom-template-card",
+            "custom:mushroom-chips-card",
+            "custom:mushroom-title-card",
+        ]
+        for raw in mushroomTypes {
+            let kind = LovelaceCardKind(rawType: raw)
+            if case .custom = kind {
+                Issue.record("Expected dedicated Mushroom kind for \(raw)")
+            }
+        }
+
+        #expect(LovelaceCardKind(rawType: "map") == .map)
+        #expect(LovelaceCardKind(rawType: "calendar") == .calendar)
+        #expect(LovelaceCardKind(rawType: "energy-distribution") == .energyDistribution)
+        #expect(LovelaceCardKind(rawType: "energy-devices-graph") == .energyDevicesGraph)
+    }
+
+    @Test("History parsers extract REST and WebSocket steady-state & categorical samples")
     func historyParsing() {
         let json = Data("""
         [[
@@ -160,5 +278,115 @@ struct HATVKitTests {
         #expect(points.count == 2)
         #expect(points[0].value == 21.5)
         #expect(points[1].value == 22.0)
+
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let end = start.addingTimeInterval(24 * 3600)
+        let wsSteady: [[String: Any]] = [
+            ["s": "6.7", "lu": NSNumber(value: 1_700_000_000)],
+        ]
+        let parsedWS = HAKitSessionClient.parseWebSocketHistoryEntries(wsSteady, start: start, end: end)
+        #expect(parsedWS.points.count == 2)
+        #expect(parsedWS.points.first?.value == 6.7)
+        #expect(parsedWS.points.last?.value == 6.7)
+        #expect(parsedWS.segments.count == 1)
+    }
+
+    @Test("HA server themes, media-source:// wallpapers, weather dates, and Advanced Camera Card resolve accurately")
+    func serverThemesWallpapersWeatherAndAdvancedCamera() {
+        // 1. CSS colors (#RGB, #RRGGBBAA, rgb, rgba) & HAThemeConfiguration
+        #expect(HAEntityColor.resolveLovelaceColor("#09F") != nil)
+        #expect(HAEntityColor.resolveLovelaceColor("#1C1C1CE6") != nil)
+        #expect(HAEntityColor.resolveLovelaceColor("rgb(28, 28, 30)") != nil)
+        #expect(HAEntityColor.resolveLovelaceColor("rgba(28, 28, 30, 0.72)") != nil)
+
+        let chaletTheme = HAServerTheme(
+            name: "Chalet Dark",
+            primaryColor: "#FF9800",
+            primaryBackgroundColor: "#0D1117",
+            cardBackgroundColor: "rgba(22, 27, 34, 0.85)",
+            cardBorderRadius: 20,
+            lovelaceBackground: #"center / cover no-repeat url("/local/wallpapers/chalet (winter).jpg")"#
+        )
+        let catalog = HAThemesCatalog(defaultTheme: "default", defaultDarkTheme: "Chalet Dark", themes: [chaletTheme])
+        #expect(catalog.activeDefaultTheme?.name == "Chalet Dark")
+        let themeConfig = HAThemeConfiguration(backgroundPreset: .haDefault, colorPreset: .haClassic, serverTheme: chaletTheme)
+        #expect(themeConfig.cardCornerRadius == 20)
+        #expect(themeConfig.primaryBackgroundColor != nil)
+
+        // 2. HA 2024.8+ media-source:// & metadata.thumbnail & parens CSS URL extraction
+        let uploadBG = LovelaceViewConfig.extractBackgroundImagePath(
+            from: .object([
+                "image": .object([
+                    "media_content_id": .string("media-source://image_upload/9f8e7d6c"),
+                    "metadata": .object(["thumbnail": .string("/api/image/serve/9f8e7d6c/256x256")]),
+                ]),
+            ])
+        )
+        #expect(uploadBG == "/api/image/serve/9f8e7d6c/original")
+        #expect(LovelaceViewConfig.cleanCSSURL(chaletTheme.lovelaceBackground ?? "") == "/local/wallpapers/chalet (winter).jpg")
+        #expect(LovelaceViewConfig.cleanCSSURL("hacsfiles/themes/bg.png") == "/hacsfiles/themes/bg.png")
+
+        // 3. Weather condition humanization, cardinal bearing, and flexible ISO / date-only forecast parsing
+        #expect(HAEntitySnapshot.humanizedWeatherCondition("partlycloudy") == "Partly Cloudy")
+        #expect(HAEntitySnapshot.cardinalDirection(forDegrees: 0) == "N")
+        #expect(HAEntitySnapshot.cardinalDirection(forDegrees: 225) == "SW")
+        #expect(HAKitSessionClient.parseISODate("2026-11-29") != nil)
+        #expect(HAKitSessionClient.parseISODate("2026-11-29T14:00:00") != nil)
+
+        let forecastEntries = HAKitSessionClient.parseForecastItems([
+            [
+                "datetime": "2026-11-29",
+                "condition": "snowy",
+                "temperature": NSNumber(value: 4.2),
+                "templow": NSNumber(value: -3.5),
+                "precipitation": NSNumber(value: 6.4),
+                "precipitation_probability": NSNumber(value: 80),
+            ],
+        ])
+        #expect(forecastEntries.count == 1)
+        #expect(forecastEntries[0].precipitation == 6.4)
+        #expect(forecastEntries[0].lowTemperature == -3.5)
+
+        // 4. Advanced Camera Card, Weather Cards, Layout Wrapper, Array Visibility & Bubble Pop-Up
+        #expect(LovelaceCardKind(rawType: "custom:advanced-camera-card") == .advancedCamera)
+        #expect(LovelaceCardKind(rawType: "custom:frigate-card") == .advancedCamera)
+        #expect(LovelaceCardKind(rawType: "custom:clock-weather-card") == .clockWeather)
+        #expect(LovelaceCardKind(rawType: "custom:meteofrance-weather-card") == .clockWeather)
+        #expect(LovelaceCardKind(rawType: "custom:windrose-card") == .windrose)
+        #expect(LovelaceCardKind(rawType: "custom:mod-card") == .layoutWrapper)
+        #expect(LovelaceCardKind(rawType: "webpage") == .webpage)
+
+        let arrayVisCard = LovelaceCardConfig(
+            json: [
+                "type": .string("tile"),
+                "entity": .string("alarm_control_panel.home"),
+                "visibility": .array([
+                    .object([
+                        "condition": .string("state"),
+                        "entity": .string("alarm_control_panel.home"),
+                        "state": .array([.string("armed_away"), .string("armed_home")]),
+                    ]),
+                ]),
+            ],
+            idPrefix: "vis"
+        )
+        #expect(arrayVisCard.isVisible { _ in HAEntitySnapshot(entityID: "alarm_control_panel.home", state: "armed_home") })
+        #expect(!arrayVisCard.isVisible { _ in HAEntitySnapshot(entityID: "alarm_control_panel.home", state: "disarmed") })
+
+        let bubblePopup = LovelaceCardConfig(
+            json: [
+                "type": .string("vertical-stack"),
+                "cards": .array([
+                    .object([
+                        "type": .string("custom:bubble-card"),
+                        "card_type": .string("pop-up"),
+                        "hash": .string("#salon"),
+                    ]),
+                ]),
+            ],
+            idPrefix: "popup"
+        )
+        #expect(bubblePopup.isHiddenBubblePopup)
+        #expect(bubblePopup.bubblePopupHash == "#salon")
     }
 }
