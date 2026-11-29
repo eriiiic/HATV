@@ -253,8 +253,13 @@ public struct HADashboardSummary: Codable, Identifiable, Equatable, Hashable, Se
         self.requireAdmin = try container.decodeIfPresent(Bool.self, forKey: .requireAdmin) ?? false
         self.showInSidebar = try container.decodeIfPresent(Bool.self, forKey: .showInSidebar) ?? true
         self.mode = try container.decodeIfPresent(String.self, forKey: .mode) ?? "storage"
-        self.id = try container.decodeIfPresent(String.self, forKey: .id)
-            ?? (urlPath.isEmpty ? "default-overview" : urlPath)
+        if let strID = try? container.decodeIfPresent(String.self, forKey: .id), !strID.isEmpty {
+            self.id = strID
+        } else if let intID = try? container.decodeIfPresent(Int.self, forKey: .id) {
+            self.id = String(intID)
+        } else {
+            self.id = urlPath.isEmpty ? "default-overview" : urlPath
+        }
     }
 
     public static let defaultOverview = HADashboardSummary(

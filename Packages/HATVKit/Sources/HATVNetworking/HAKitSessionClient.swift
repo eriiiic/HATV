@@ -267,25 +267,31 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         }
         let defaultTheme = (dict["default_theme"] as? String) ?? "default"
         let defaultDark = dict["default_dark_theme"] as? String
-        let rawThemes = dict["themes"] as? [String: [String: Any]] ?? [:]
+        let rawThemesDict = dict["themes"] as? [String: Any] ?? [:]
 
-        let parsedThemes: [HAServerTheme] = rawThemes.keys.sorted {
+        func stringified(_ anyVal: Any) -> String? {
+            if let s = anyVal as? String { return s }
+            if let n = anyVal as? NSNumber { return n.stringValue }
+            return nil
+        }
+
+        let parsedThemes: [HAServerTheme] = rawThemesDict.keys.sorted {
             $0.localizedCaseInsensitiveCompare($1) == .orderedAscending
-        }.map { themeName in
-            let themeObj = rawThemes[themeName] ?? [:]
+        }.compactMap { themeName in
+            guard let themeObj = rawThemesDict[themeName] as? [String: Any] else { return nil }
             var mergedVars: [String: String] = [:]
             for (k, v) in themeObj where k != "modes" {
-                if let s = v as? String { mergedVars[k] = s }
+                if let s = stringified(v) { mergedVars[k] = s }
             }
             if let modes = themeObj["modes"] as? [String: Any] {
                 if let lightVars = modes["light"] as? [String: Any] {
                     for (k, v) in lightVars {
-                        if let s = v as? String { mergedVars[k] = s }
+                        if let s = stringified(v) { mergedVars[k] = s }
                     }
                 }
                 if let darkVars = modes["dark"] as? [String: Any] {
                     for (k, v) in darkVars {
-                        if let s = v as? String { mergedVars[k] = s }
+                        if let s = stringified(v) { mergedVars[k] = s }
                     }
                 }
             }

@@ -95,10 +95,11 @@ struct DashboardsTabView: View {
                             .buttonStyle(HAPillButtonStyle())
                         }
 
-                        if store.dashboards.count > 1, store.dashboardRenderStyle != .tvCurated {
+                        if store.dashboards.count > 1 {
                             Menu {
                                 ForEach(store.dashboards) { dashboard in
                                     Button {
+                                        store.setDashboardRenderStyle(.haFaithful)
                                         Task { await store.selectDashboard(dashboard) }
                                     } label: {
                                         Label(
@@ -199,7 +200,29 @@ struct DashboardsTabView: View {
         } else if store.lovelaceConfig?.isStrategyGenerated == true {
             strategyGeneratedCanvas(strategyType: store.lovelaceConfig?.strategyType, viewTitle: store.selectedDashboard.title)
         } else {
-            TVSmartHomeView(store: store)
+            VStack(alignment: .leading, spacing: 16) {
+                let customDashboards = store.dashboards.filter { $0.normalizedURLPath != nil }
+                if !customDashboards.isEmpty {
+                    HACardSurface(padding: 14) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "rectangle.3.group.fill")
+                                .foregroundStyle(Color.haPrimary)
+                            Text("'\(store.selectedDashboard.title)' is Home Assistant's auto-generated overview. Pick a custom Lovelace dashboard:")
+                                .font(HATypography.caption)
+                                .foregroundStyle(Color.secondary)
+                            Spacer()
+                            ForEach(customDashboards.prefix(4)) { dash in
+                                Button(dash.title) {
+                                    Task { await store.selectDashboard(dash) }
+                                }
+                                .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
+                            }
+                        }
+                    }
+                    .focusSection()
+                }
+                TVSmartHomeView(store: store)
+            }
         }
     }
 
