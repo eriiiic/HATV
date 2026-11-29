@@ -93,7 +93,7 @@ struct GaugeCardView: View {
                 json: [
                     "type": .string("gauge"),
                     "name": .string("Humidity"),
-                    "severity": .object(["green": .double(30), "yellow": .double(60), "red": .double(80)]),
+                    "severity": .object(["green": .number(30), "yellow": .number(60), "red": .number(80)]),
                 ],
                 idPrefix: "g"
             ),
