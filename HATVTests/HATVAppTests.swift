@@ -1,4 +1,5 @@
 import Foundation
+import HATVDesignSystem
 import HATVIconic
 import HATVLovelace
 import HATVModels
