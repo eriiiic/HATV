@@ -114,14 +114,10 @@ struct QuickEntitySearchSheetView: View {
                                 ForEach(results) { entity in
                                     let area = store.areaName(for: entity.entityID)
                                     let subtitle = [area, entity.formattedState].compactMap { $0 }.joined(separator: " · ")
-                                    HAEntityTileButton(
-                                        title: entity.friendlyName,
-                                        subtitle: subtitle,
-                                        symbolName: HAIconResolver.symbolName(for: entity),
-                                        isActive: entity.isActive,
-                                        isUnavailable: entity.isUnavailable,
-                                        accentColor: HAEntityColor.accent(for: entity),
-                                        action: {
+                                    HATVEntityTile(
+                                        entity: entity,
+                                        customSubtitle: subtitle,
+                                        onTap: {
                                             let id = entity.entityID
                                             if [.sensor, .binarySensor, .weather, .climate, .mediaPlayer, .alarmControlPanel].contains(entity.domain) {
                                                 dismiss()

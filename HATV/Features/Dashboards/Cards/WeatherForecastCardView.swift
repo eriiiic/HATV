@@ -134,7 +134,7 @@ struct WeatherForecastCardView: View {
     private func currentConditionsHeader(entity: HAEntitySnapshot?) -> some View {
         let roundTemp = card.raw["round_temperature"]?.boolValue == true
         let tempText: String = {
-            if let temp = entity?.temperature {
+            if let temp = entity?.weatherTemperature {
                 let formatted = roundTemp
                     ? "\(Int(temp.rounded()))"
                     : temp.formatted(.number.precision(.fractionLength(0...1)))

@@ -136,12 +136,12 @@ struct ThemePickerSheetView: View {
                 ForEach(store.themesCatalog.themes) { serverTheme in
                     let isSelected = store.selectedServerThemeName.caseInsensitiveCompare(serverTheme.name) == .orderedSame
                     let accent = (serverTheme.primaryColor ?? serverTheme.accentColor)
-                        .flatMap(HAEntityColor.resolveLovelaceColor) ?? .haPrimary
+                        .flatMap { HAEntityColor.resolveLovelaceColor($0) } ?? .haPrimary
                     let bgSwatch = serverTheme.primaryBackgroundColor
-                        .flatMap(HAEntityColor.resolveLovelaceColor)
+                        .flatMap { HAEntityColor.resolveLovelaceColor($0) }
                         ?? Color(red: 0.08, green: 0.08, blue: 0.09)
                     let cardSwatch = serverTheme.cardBackgroundColor
-                        .flatMap(HAEntityColor.resolveLovelaceColor)
+                        .flatMap { HAEntityColor.resolveLovelaceColor($0) }
                         ?? Color(red: 0.14, green: 0.14, blue: 0.16)
                     let hasThemeWallpaper = serverTheme.lovelaceBackground.flatMap(LovelaceViewConfig.cleanCSSURL) != nil
 
