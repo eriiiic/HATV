@@ -132,16 +132,20 @@ struct CameraPreviewCardView: View {
         if let entityID, entity?.domain == .camera {
             LiveCameraSnapshotView(entityID: entityID, store: store, refreshInterval: 6.0)
         } else if let staticURL {
-            AsyncImage(url: staticURL) { phase in
-                switch phase {
-                case .success(let image):
-                    image
-                        .resizable()
-                        .scaledToFill()
-                default:
-                    placeholderBackdrop
+            Color(red: 0.07, green: 0.08, blue: 0.11)
+                .overlay {
+                    AsyncImage(url: staticURL) { phase in
+                        switch phase {
+                        case .success(let image):
+                            image
+                                .resizable()
+                                .scaledToFill()
+                        default:
+                            placeholderBackdrop
+                        }
+                    }
                 }
-            }
+                .clipped()
         } else if card.kind == .weatherRadar {
             ZStack {
                 LinearGradient(

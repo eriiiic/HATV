@@ -1,7 +1,8 @@
 import Foundation
 
-/// Standard Home Assistant Lovelace & popular HACS card types, with `.custom` and `.unknown` fallbacks.
+/// Comprehensive Home Assistant Lovelace & HACS Mushroom/community card types, with `.custom` and `.unknown` fallbacks.
 public enum LovelaceCardKind: Equatable, Hashable, Sendable {
+    // Core Native Home Assistant Cards
     case tile
     case button
     case entity
@@ -21,7 +22,6 @@ public enum LovelaceCardKind: Equatable, Hashable, Sendable {
     case statistic
     case historyGraph
     case statisticsGraph
-    case energyUsageGraph
     case gauge
     case area
     case grid
@@ -32,19 +32,49 @@ public enum LovelaceCardKind: Equatable, Hashable, Sendable {
     case alarmPanel
     case logbook
     case todoList
+    case calendar
+    case map
+    case plantStatus
     case clock
-    // Popular HACS cards
-    case mushroomLight
+    case emptyState
+
+    // Native Home Assistant Energy Cards (`hui-energy-*`)
+    case energyDistribution
+    case energyUsageGraph
+    case energySolarGraph
+    case energyGasGraph
+    case energyWaterGraph
+    case energyDevicesGraph
+    case energySourcesTable
+    case energyGauge
+    case energyDateSelection
+
+    // Complete HACS Mushroom Suite (`piitaya/lovelace-mushroom` — all 16 cards)
     case mushroomEntity
+    case mushroomLight
+    case mushroomFan
+    case mushroomCover
+    case mushroomClimate
+    case mushroomMediaPlayer
+    case mushroomLock
+    case mushroomAlarmPanel
+    case mushroomPerson
+    case mushroomHumidifier
+    case mushroomNumber
+    case mushroomSelect
+    case mushroomVacuum
+    case mushroomUpdate
     case mushroomTemplate
     case mushroomChips
-    case mushroomClimate
-    case mushroomCover
-    case mushroomFan
-    case mushroomMediaPlayer
     case mushroomTitle
+
+    // Popular HACS Community Cards
     case miniGraph
+    case apexCharts
+    case barCard
     case buttonCard
+    case bubbleCard
+    case stackInCard
     case betterThermostat
     case hourlyWeather
     case weatherChart
@@ -52,6 +82,7 @@ public enum LovelaceCardKind: Equatable, Hashable, Sendable {
     case horizonCard
     case meteoAlarm
     case weatherRadar
+
     case custom(String)
     case unknown(String)
 
@@ -61,7 +92,7 @@ public enum LovelaceCardKind: Equatable, Hashable, Sendable {
         case "tile": self = .tile
         case "button", "entity-button": self = .button
         case "entity": self = .entity
-        case "entities": self = .entities
+        case "entities", "custom:auto-entities": self = .entities
         case "entity-filter": self = .entityFilter
         case "glance": self = .glance
         case "heading": self = .heading
@@ -77,37 +108,77 @@ public enum LovelaceCardKind: Equatable, Hashable, Sendable {
         case "statistic": self = .statistic
         case "history-graph": self = .historyGraph
         case "statistics-graph": self = .statisticsGraph
-        case "energy-usage-graph", "energy-distribution": self = .energyUsageGraph
         case "gauge": self = .gauge
         case "area": self = .area
         case "grid": self = .grid
         case "horizontal-stack": self = .horizontalStack
         case "vertical-stack": self = .verticalStack
-        case "conditional": self = .conditional
-        case "markdown": self = .markdown
+        case "conditional", "state-switch", "custom:state-switch": self = .conditional
+        case "markdown", "webpage", "iframe": self = .markdown
         case "alarm-panel": self = .alarmPanel
         case "logbook": self = .logbook
         case "todo-list", "shopping-list": self = .todoList
+        case "calendar", "custom:atomic-calendar-revive": self = .calendar
+        case "map": self = .map
+        case "plant-status": self = .plantStatus
         case "clock": self = .clock
+        case "empty-state", "starting": self = .emptyState
+
+        // Energy cards
+        case "energy-distribution", "custom:power-flow-card-plus", "custom:energy-flow-card-plus":
+            self = .energyDistribution
+        case "energy-usage-graph":
+            self = .energyUsageGraph
+        case "energy-solar-graph":
+            self = .energySolarGraph
+        case "energy-gas-graph":
+            self = .energyGasGraph
+        case "energy-water-graph":
+            self = .energyWaterGraph
+        case "energy-devices-graph", "energy-devices-detail-graph":
+            self = .energyDevicesGraph
+        case "energy-sources-table", "energy-compare":
+            self = .energySourcesTable
+        case "energy-solar-consumed-gauge", "energy-grid-neutrality-gauge", "energy-self-sufficiency-gauge", "energy-carbon-consumed-gauge":
+            self = .energyGauge
+        case "energy-date-selection":
+            self = .energyDateSelection
+
+        // Mushroom suite (all 16 cards)
+        case "custom:mushroom-entity-card": self = .mushroomEntity
         case "custom:mushroom-light-card": self = .mushroomLight
-        case "custom:mushroom-entity-card", "custom:mushroom-Lock-card", "custom:mushroom-lock-card", "custom:mushroom-alarm-control-panel-card", "custom:mushroom-person-card", "custom:mushroom-select-card", "custom:mushroom-number-card":
-            self = .mushroomEntity
+        case "custom:mushroom-fan-card": self = .mushroomFan
+        case "custom:mushroom-cover-card": self = .mushroomCover
+        case "custom:mushroom-climate-card": self = .mushroomClimate
+        case "custom:mushroom-media-player-card": self = .mushroomMediaPlayer
+        case "custom:mushroom-lock-card": self = .mushroomLock
+        case "custom:mushroom-alarm-control-panel-card": self = .mushroomAlarmPanel
+        case "custom:mushroom-person-card": self = .mushroomPerson
+        case "custom:mushroom-humidifier-card": self = .mushroomHumidifier
+        case "custom:mushroom-number-card": self = .mushroomNumber
+        case "custom:mushroom-select-card": self = .mushroomSelect
+        case "custom:mushroom-vacuum-card": self = .mushroomVacuum
+        case "custom:mushroom-update-card": self = .mushroomUpdate
         case "custom:mushroom-template-card": self = .mushroomTemplate
         case "custom:mushroom-chips-card": self = .mushroomChips
-        case "custom:mushroom-climate-card": self = .mushroomClimate
-        case "custom:mushroom-cover-card": self = .mushroomCover
-        case "custom:mushroom-fan-card", "custom:mushroom-humidifier-card": self = .mushroomFan
-        case "custom:mushroom-media-player-card": self = .mushroomMediaPlayer
         case "custom:mushroom-title-card": self = .mushroomTitle
+
+        // Popular HACS community cards
         case "custom:mini-graph-card": self = .miniGraph
+        case "custom:apexcharts-card", "custom:plotly-graph": self = .apexCharts
+        case "custom:bar-card": self = .barCard
         case "custom:button-card": self = .buttonCard
-        case "custom:better-thermostat-ui-card": self = .betterThermostat
+        case "custom:bubble-card": self = .bubbleCard
+        case "custom:stack-in-card", "custom:vertical-stack-in-card", "custom:layout-card", "custom:mod-card":
+            self = .stackInCard
+        case "custom:better-thermostat-ui-card", "custom:simple-thermostat": self = .betterThermostat
         case "custom:hourly-weather": self = .hourlyWeather
         case "custom:weather-chart-card": self = .weatherChart
         case "custom:room-summary-card": self = .roomSummary
-        case "custom:horizon-card": self = .horizonCard
+        case "custom:horizon-card", "custom:sun-card": self = .horizonCard
         case "custom:meteoalarm-card": self = .meteoAlarm
         case "custom:weather-radar-card": self = .weatherRadar
+
         default:
             if normalized.hasPrefix("custom:") {
                 self = .custom(String(normalized.dropFirst("custom:".count)))
@@ -121,18 +192,13 @@ public enum LovelaceCardKind: Equatable, Hashable, Sendable {
     /// matching each card's `getGridOptions()` default in `home-assistant/frontend`.
     public var defaultSectionGridColumns: Int {
         switch self {
-        case .tile, .button, .entity, .statistic, .clock, .gauge, .light,
-             .mushroomLight, .mushroomEntity, .mushroomTemplate, .mushroomClimate,
-             .mushroomCover, .mushroomFan, .buttonCard, .roomSummary:
+        case .tile, .button, .entity, .statistic, .clock, .gauge, .energyGauge,
+             .mushroomEntity, .mushroomLight, .mushroomFan, .mushroomCover,
+             .mushroomLock, .mushroomPerson, .mushroomHumidifier,
+             .mushroomNumber, .mushroomSelect, .mushroomVacuum, .mushroomUpdate,
+             .mushroomTemplate, .buttonCard, .bubbleCard, .barCard, .roomSummary:
             return 6
-        case .heading, .mushroomTitle, .mushroomChips, .entities, .entityFilter,
-             .glance, .thermostat, .betterThermostat, .humidifier, .mediaControl,
-             .mushroomMediaPlayer, .weatherForecast, .hourlyWeather, .weatherChart,
-             .picture, .pictureEntity, .pictureGlance, .sensor, .historyGraph,
-             .statisticsGraph, .energyUsageGraph, .miniGraph, .area,
-             .horizonCard, .meteoAlarm, .weatherRadar,
-             .grid, .horizontalStack, .verticalStack, .conditional, .markdown,
-             .alarmPanel, .logbook, .todoList, .custom, .unknown:
+        default:
             return 12
         }
     }
@@ -141,20 +207,23 @@ public enum LovelaceCardKind: Equatable, Hashable, Sendable {
     /// greedy column-balancing algorithm.
     public var estimatedMasonrySize: Int {
         switch self {
-        case .heading, .mushroomTitle, .mushroomChips:
+        case .heading, .mushroomTitle, .mushroomChips, .energyDateSelection:
             return 1
-        case .tile, .button, .mushroomEntity, .mushroomTemplate, .buttonCard:
+        case .tile, .button, .mushroomEntity, .mushroomPerson, .mushroomUpdate, .mushroomTemplate, .buttonCard, .bubbleCard, .barCard:
             return 1
-        case .entity, .statistic, .clock, .mushroomLight, .mushroomClimate, .mushroomCover, .mushroomFan, .meteoAlarm:
+        case .entity, .statistic, .clock, .mushroomLight, .mushroomClimate, .mushroomCover, .mushroomFan,
+             .mushroomLock, .mushroomAlarmPanel, .mushroomHumidifier, .mushroomNumber, .mushroomSelect, .mushroomVacuum, .meteoAlarm:
             return 2
-        case .gauge, .light, .area, .roomSummary, .mediaControl, .mushroomMediaPlayer, .alarmPanel, .horizonCard:
+        case .gauge, .energyGauge, .light, .humidifier, .area, .roomSummary, .mediaControl, .mushroomMediaPlayer, .alarmPanel, .horizonCard, .plantStatus:
             return 3
-        case .sensor, .miniGraph, .weatherForecast, .hourlyWeather, .weatherChart, .glance, .markdown:
+        case .sensor, .miniGraph, .apexCharts, .weatherForecast, .hourlyWeather, .weatherChart, .glance, .markdown, .calendar:
             return 4
-        case .thermostat, .betterThermostat, .humidifier, .picture, .pictureEntity, .pictureGlance,
-             .weatherRadar, .entities, .entityFilter, .historyGraph, .statisticsGraph, .energyUsageGraph, .logbook, .todoList:
+        case .thermostat, .betterThermostat, .picture, .pictureEntity, .pictureGlance, .weatherRadar,
+             .entities, .entityFilter, .historyGraph, .statisticsGraph, .energyDistribution,
+             .energyUsageGraph, .energySolarGraph, .energyGasGraph, .energyWaterGraph,
+             .energyDevicesGraph, .energySourcesTable, .logbook, .todoList, .map:
             return 5
-        case .grid, .horizontalStack, .verticalStack, .conditional, .custom, .unknown:
+        case .grid, .horizontalStack, .verticalStack, .stackInCard, .conditional, .emptyState, .custom, .unknown:
             return 3
         }
     }

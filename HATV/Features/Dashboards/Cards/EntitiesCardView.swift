@@ -4,7 +4,8 @@ import HATVLovelace
 import HATVModels
 import SwiftUI
 
-/// Authentic Home Assistant `hui-entities-card` and `hui-entity-filter-card` (`HAEntitiesCard` in `home-assistant/iOS`).
+/// Authentic Home Assistant `hui-entities-card` and `hui-entity-filter-card` (`HAEntitiesCard` in `home-assistant/iOS`)
+/// supporting `divider`, `section`, `button`/`call-service` rows, toggle switches, and inline `-`/`+` climate/number steppers.
 struct EntitiesCardView: View {
     let card: LovelaceCardConfig
     @Bindable var store: AppStore
@@ -18,7 +19,7 @@ struct EntitiesCardView: View {
             HACardSurface {
                 VStack(alignment: .leading, spacing: 10) {
                     if let title = card.title, !title.isEmpty {
-                        Text(title)
+                        Text(store.resolveTemplateText(title) ?? title)
                             .font(HATypography.cardTitle)
                             .foregroundStyle(.primary)
                             .lineLimit(1)
@@ -27,11 +28,12 @@ struct EntitiesCardView: View {
 
                     VStack(spacing: 4) {
                         ForEach(rows) { row in
-                            entityRow(row)
+                            rowView(row)
                         }
                     }
                 }
             }
+            .focusSection()
         }
     }
 
@@ -46,7 +48,53 @@ struct EntitiesCardView: View {
         }
     }
 
-    private func entityRow(_ row: LovelaceEntityRowConfig) -> some View {
+    @ViewBuilder
+    private func rowView(_ row: LovelaceEntityRowConfig) -> some View {
+        switch row.rowType {
+        case "divider":
+            Divider()
+                .overlay(Color.white.opacity(0.09))
+                .padding(.vertical, 4)
+
+        case "section":
+            if let label = row.name, !label.isEmpty {
+                Text(label)
+                    .font(HATypography.captionBold)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 8)
+                    .padding(.horizontal, 8)
+            }
+
+        case "button":
+            HStack(spacing: 12) {
+                Image(systemName: row.icon.flatMap { HAIconResolver.symbolName(forRawIcon: $0) } ?? "play.circle.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.haPrimary)
+                    .frame(width: 28)
+
+                Text(row.name ?? row.entityID)
+                    .font(HATypography.tilePrimary)
+                    .lineLimit(1)
+
+                Spacer()
+
+                Button(row.actionName ?? "Run") {
+                    Task {
+                        await store.executeLovelaceAction(row.tapAction, fallbackEntityID: row.entityID.isEmpty ? nil : row.entityID)
+                    }
+                }
+                .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+
+        default:
+            standardEntityRow(row)
+        }
+    }
+
+    @ViewBuilder
+    private func standardEntityRow(_ row: LovelaceEntityRowConfig) -> some View {
         let entity = store.entity(for: row.entityID)
         let accent = entity.map(HAEntityColor.accent(for:)) ?? .secondary
         let symbol = row.icon.flatMap { HAIconResolver.symbolName(forRawIcon: $0) }
@@ -59,58 +107,119 @@ struct EntitiesCardView: View {
             return entity?.formattedState ?? "Unavailable"
         }()
 
-        return Button {
-            Task {
-                await store.executeLovelaceAction(row.tapAction, fallbackEntityID: row.entityID)
-            }
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: symbol)
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(entity?.isActive == true ? accent : .secondary)
-                    .frame(width: 28)
+        // Climate or Number rows inside an Entities card get direct inline -/+ controls right beside the row!
+        if let entity, entity.domain == .climate, let target = entity.targetTemperature {
+            HStack(spacing: 8) {
+                Button {
+                    store.moreInfoPresentation = .init(entityID: entity.entityID)
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: symbol)
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(entity.isActive ? accent : Color.secondary)
+                            .frame(width: 28)
 
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(row.name ?? entity?.friendlyName ?? row.entityID)
-                        .font(HATypography.tilePrimary)
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(row.name ?? entity.friendlyName)
+                                .font(HATypography.tilePrimary)
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Text(entity.secondaryStatus ?? "")
+                                .font(HATypography.overline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                }
+                .buttonStyle(HAFocusableSurfaceButtonStyle(accent: accent, cornerRadius: 10, fillOpacity: 0.01))
 
-                    if row.secondaryInfo == "last-changed", let updated = entity?.lastUpdated {
-                        Text("\(updated, style: .relative) ago")
-                            .font(HATypography.tileSecondary)
-                            .foregroundStyle(.secondary)
+                Button("-") {
+                    let next = max(entity.minTemperature, target - entity.temperatureStep)
+                    Task {
+                        await store.callService(
+                            domain: "climate",
+                            service: "set_temperature",
+                            entityIDs: [entity.entityID],
+                            data: ["temperature": .number(next)]
+                        )
                     }
                 }
+                .buttonStyle(HAPillButtonStyle(cornerRadius: 8))
 
-                Spacer(minLength: 8)
+                Text("\(target.formatted(.number.precision(.fractionLength(0...1))))\(entity.temperatureUnit)")
+                    .font(HATypography.captionBold.monospacedDigit())
+                    .frame(minWidth: 48)
 
-                if entity?.domain.isToggleable == true {
-                    ZStack(alignment: entity?.isActive == true ? .trailing : .leading) {
-                        Capsule()
-                            .fill(entity?.isActive == true ? accent : Color.white.opacity(0.16))
-                            .frame(width: 40, height: 22)
-                        Circle()
-                            .fill(Color.white)
-                            .frame(width: 18, height: 18)
-                            .padding(.horizontal, 2)
+                Button("+") {
+                    let next = min(entity.maxTemperature, target + entity.temperatureStep)
+                    Task {
+                        await store.callService(
+                            domain: "climate",
+                            service: "set_temperature",
+                            entityIDs: [entity.entityID],
+                            data: ["temperature": .number(next)]
+                        )
                     }
-                } else {
-                    Text(valueText)
-                        .font(HATypography.bodyMedium)
-                        .foregroundStyle(entity?.isActive == true ? accent : .secondary)
-                        .lineLimit(1)
                 }
+                .buttonStyle(HAPillButtonStyle(isSelected: entity.isActive, tint: accent, cornerRadius: 8))
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 9)
-        }
-        .buttonStyle(HAFocusableSurfaceButtonStyle(accent: accent, cornerRadius: 10, fillOpacity: 0.01))
-        .contextMenu {
+        } else {
             Button {
-                store.moreInfoPresentation = .init(entityID: row.entityID)
+                Task {
+                    await store.executeLovelaceAction(row.tapAction, fallbackEntityID: row.entityID)
+                }
             } label: {
-                Label("More Info & Graph", systemImage: "chart.xyaxis.line")
+                HStack(spacing: 12) {
+                    Image(systemName: symbol)
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(entity?.isActive == true ? accent : Color.secondary)
+                        .frame(width: 28)
+
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(row.name ?? entity?.friendlyName ?? row.entityID)
+                            .font(HATypography.tilePrimary)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+
+                        if row.secondaryInfo == "last-changed", let updated = entity?.lastUpdated {
+                            Text("\(updated, style: .relative) ago")
+                                .font(HATypography.tileSecondary)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    Spacer(minLength: 8)
+
+                    if entity?.domain.isToggleable == true {
+                        ZStack(alignment: entity?.isActive == true ? .trailing : .leading) {
+                            Capsule()
+                                .fill(entity?.isActive == true ? accent : Color.white.opacity(0.16))
+                                .frame(width: 40, height: 22)
+                            Circle()
+                                .fill(Color.white)
+                                .frame(width: 18, height: 18)
+                                .padding(.horizontal, 2)
+                        }
+                    } else {
+                        Text(valueText)
+                            .font(HATypography.bodyMedium)
+                            .foregroundStyle(entity?.isActive == true ? accent : Color.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 9)
+            }
+            .buttonStyle(HAFocusableSurfaceButtonStyle(accent: accent, cornerRadius: 10, fillOpacity: 0.01))
+            .contextMenu {
+                Button {
+                    store.moreInfoPresentation = .init(entityID: row.entityID)
+                } label: {
+                    Label("More Info & Graph", systemImage: "chart.xyaxis.line")
+                }
             }
         }
     }

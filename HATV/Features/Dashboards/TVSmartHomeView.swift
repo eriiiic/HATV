@@ -4,7 +4,8 @@ import HATVModels
 import SwiftUI
 
 /// Curated Apple TV-native Smart Home dashboard proposing cards automatically from Home Assistant state:
-/// Hero Weather & Active Media, Quick Scenes, Live Camera Previews + Mosaic launcher, Rooms, and Active Controls.
+/// Hero Weather & Active Media, Live Camera Previews + Mosaic launcher, Direct Climate & Thermostat Dials,
+/// Quick Scenes, Active Controls, and Rooms.
 struct TVSmartHomeView: View {
     @Bindable var store: AppStore
 
@@ -12,12 +13,19 @@ struct TVSmartHomeView: View {
         GridItem(.adaptive(minimum: 280, maximum: 380), spacing: 14),
     ]
 
+    private let climateColumns = [
+        GridItem(.adaptive(minimum: 380, maximum: 500), spacing: 16),
+    ]
+
     var body: some View {
         let scenes = store.entities.values
             .filter { $0.domain == .scene || $0.domain == .script }
             .sorted { $0.friendlyName.localizedCaseInsensitiveCompare($1.friendlyName) == .orderedAscending }
+        let climates = store.entities.values
+            .filter { $0.domain == .climate && !$0.isUnavailable }
+            .sorted { $0.friendlyName.localizedCaseInsensitiveCompare($1.friendlyName) == .orderedAscending }
         let activeDevices = store.entities.values
-            .filter { [.light, .climate, .cover, .lock, .fan, .switch].contains($0.domain) && $0.isActive }
+            .filter { [.light, .cover, .lock, .fan, .switch].contains($0.domain) && $0.isActive }
             .sorted { $0.friendlyName.localizedCaseInsensitiveCompare($1.friendlyName) == .orderedAscending }
         let weatherEntity = store.entities.values.first { $0.domain == .weather }
         let playingMedia = store.entities.values.first { $0.domain == .mediaPlayer && $0.isActive }
@@ -129,6 +137,7 @@ struct TVSmartHomeView: View {
                                             .padding(12)
                                     }
                                     .frame(width: 340, height: 192)
+                                    .clipped()
                                 }
                                 .buttonStyle(HAFocusableSurfaceButtonStyle(accent: .haPrimary))
                             }
@@ -139,7 +148,24 @@ struct TVSmartHomeView: View {
                 .focusSection()
             }
 
-            // 3. Quick Scenes & Automations
+            // 3. Direct Thermostats & Climate Control on Main Dashboard
+            if !climates.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    HATVSectionHeader(
+                        title: "Thermostats & Climate",
+                        subtitle: "\(climates.count)",
+                        symbolName: "thermometer.medium"
+                    )
+                    LazyVGrid(columns: climateColumns, spacing: 16) {
+                        ForEach(climates.prefix(8)) { climate in
+                            ThermostatCardView.forEntity(climate, store: store)
+                        }
+                    }
+                }
+                .focusSection()
+            }
+
+            // 4. Quick Scenes & Automations
             if !scenes.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     HATVSectionHeader(title: "Scenes & Actions", subtitle: "\(scenes.count)", symbolName: "sparkles")
@@ -160,7 +186,7 @@ struct TVSmartHomeView: View {
                 .focusSection()
             }
 
-            // 4. Currently Active Devices
+            // 5. Currently Active Devices
             if !activeDevices.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     HATVSectionHeader(title: "Active Right Now", subtitle: "\(activeDevices.count)", symbolName: "bolt.fill")
@@ -177,7 +203,7 @@ struct TVSmartHomeView: View {
                 .focusSection()
             }
 
-            // 5. Rooms Grid
+            // 6. Rooms Grid
             if !store.areas.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     HATVSectionHeader(title: "Rooms", subtitle: "\(store.areas.count)", symbolName: "house.fill")
@@ -194,14 +220,14 @@ struct TVSmartHomeView: View {
                     }
                 }
                 .focusSection()
-            } else if activeDevices.isEmpty {
+            } else if activeDevices.isEmpty && climates.isEmpty {
                 allDomainsFallback
             }
         }
     }
 
     private var allDomainsFallback: some View {
-        let domains: [HAEntityDomain] = [.light, .climate, .mediaPlayer, .switch, .cover, .sensor]
+        let domains: [HAEntityDomain] = [.light, .mediaPlayer, .switch, .cover, .sensor]
         let grouped = domains.compactMap { domain -> (HAEntityDomain, [HAEntitySnapshot])? in
             let items = store.entities.values
                 .filter { $0.domain == domain }

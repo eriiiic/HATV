@@ -95,6 +95,14 @@ struct HATVAppTests {
         store.handleIncomingURL(HATVDeepLink.assist.url)
         #expect(store.selectedTab == .assist)
 
+        store.handleIncomingURL(HATVDeepLink.energy.url)
+        #expect(store.selectedTab == .energy)
+
+        store.setBackgroundPreset(.mountainHearth)
+        store.setColorThemePreset(.mushroomSoft)
+        #expect(store.backgroundPreset == .mountainHearth)
+        #expect(store.colorThemePreset == .mushroomSoft)
+
         store.handleIncomingURL(HATVDeepLink.area(areaID: "living").url)
         #expect(store.selectedTab == .areas)
         #expect(store.selectedAreaID == "living")

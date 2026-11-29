@@ -4,8 +4,8 @@ import HATVLovelace
 import HATVModels
 import SwiftUI
 
-/// Renders Home Assistant's inline `hui-card-features` controls at the bottom of `tile`, `thermostat`,
-/// and `mushroom-*` cards (brightness bar, cover open/stop/close, HVAC modes, target temp, playback, etc.).
+/// Renders Home Assistant's inline `hui-card-features` controls and synthesized HACS `custom:mushroom-*`
+/// inline controls at the bottom of `tile`, `thermostat`, and `mushroom-*` cards.
 struct CardFeaturesBarView: View {
     let features: [LovelaceCardFeature]
     let entity: HAEntitySnapshot
@@ -111,7 +111,7 @@ struct CardFeaturesBarView: View {
 
         case .coverPosition:
             HStack(spacing: 6) {
-                ForEach([0, 50, 100], id: \.self) { pos in
+                ForEach([0, 25, 50, 75, 100], id: \.self) { pos in
                     Button("\(pos)%") {
                         Task {
                             await store.callService(
@@ -123,6 +123,24 @@ struct CardFeaturesBarView: View {
                         }
                     }
                     .buttonStyle(HAPillButtonStyle(isSelected: entity.currentPosition == pos, tint: .haInfo))
+                }
+            }
+
+        case .coverTiltPosition:
+            let currentTilt = entity.attributes["current_tilt_position"]?.intValue
+            HStack(spacing: 6) {
+                ForEach([0, 50, 100], id: \.self) { tilt in
+                    Button("Tilt \(tilt)%") {
+                        Task {
+                            await store.callService(
+                                domain: "cover",
+                                service: "set_cover_tilt_position",
+                                entityIDs: [entity.entityID],
+                                data: ["tilt_position": .number(Double(tilt))]
+                            )
+                        }
+                    }
+                    .buttonStyle(HAPillButtonStyle(isSelected: currentTilt == tilt, tint: .haInfo))
                 }
             }
 
@@ -145,7 +163,7 @@ struct CardFeaturesBarView: View {
                     .buttonStyle(HAPillButtonStyle())
 
                     Text("\(target.formatted(.number.precision(.fractionLength(0...1))))\(entity.temperatureUnit)")
-                        .font(HATypography.captionBold)
+                        .font(HATypography.captionBold.monospacedDigit())
                         .frame(maxWidth: .infinity)
 
                     Button {
@@ -163,6 +181,46 @@ struct CardFeaturesBarView: View {
                     }
                     .buttonStyle(HAPillButtonStyle(isSelected: true, tint: accent))
                 }
+            }
+
+        case .targetHumidity:
+            let currentTarget = entity.attributes["humidity"]?.intValue ?? 50
+            let minHum = entity.attributes["min_humidity"]?.intValue ?? 30
+            let maxHum = entity.attributes["max_humidity"]?.intValue ?? 80
+            HStack(spacing: 8) {
+                Button {
+                    let next = max(minHum, currentTarget - 5)
+                    Task {
+                        await store.callService(
+                            domain: "humidifier",
+                            service: "set_humidity",
+                            entityIDs: [entity.entityID],
+                            data: ["humidity": .number(Double(next))]
+                        )
+                    }
+                } label: {
+                    Image(systemName: "minus")
+                }
+                .buttonStyle(HAPillButtonStyle())
+
+                Text("\(currentTarget)%")
+                    .font(HATypography.captionBold.monospacedDigit())
+                    .frame(maxWidth: .infinity)
+
+                Button {
+                    let next = min(maxHum, currentTarget + 5)
+                    Task {
+                        await store.callService(
+                            domain: "humidifier",
+                            service: "set_humidity",
+                            entityIDs: [entity.entityID],
+                            data: ["humidity": .number(Double(next))]
+                        )
+                    }
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haInfo))
             }
 
         case .climateHvacModes(let configured):
@@ -213,6 +271,7 @@ struct CardFeaturesBarView: View {
             }
 
         case .fanSpeed:
+            let currentPct = entity.attributes["percentage"]?.intValue ?? (entity.isActive ? 100 : 0)
             HStack(spacing: 6) {
                 ForEach([0, 33, 66, 100], id: \.self) { pct in
                     Button("\(pct)%") {
@@ -225,9 +284,26 @@ struct CardFeaturesBarView: View {
                             )
                         }
                     }
-                    .buttonStyle(HAPillButtonStyle(tint: .haAccent))
+                    .buttonStyle(HAPillButtonStyle(isSelected: abs(currentPct - pct) <= 10 && (pct > 0 ? entity.isActive : !entity.isActive), tint: .haAccent))
                 }
             }
+
+        case .fanOscillate:
+            let oscillating = entity.attributes["oscillating"]?.boolValue ?? false
+            Button {
+                Task {
+                    await store.callService(
+                        domain: "fan",
+                        service: "oscillate",
+                        entityIDs: [entity.entityID],
+                        data: ["oscillating": .bool(!oscillating)]
+                    )
+                }
+            } label: {
+                Label(oscillating ? "Oscillating" : "Oscillate", systemImage: "arrow.left.and.right")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(HAPillButtonStyle(isSelected: oscillating, tint: .haAccent))
 
         case .mediaPlayerPlayback:
             let playing = entity.state.lowercased() == "playing"
@@ -274,11 +350,12 @@ struct CardFeaturesBarView: View {
         case .alarmModes(let configured):
             let modes = configured.isEmpty ? ["disarmed", "armed_home", "armed_away"] : configured
             HStack(spacing: 6) {
-                ForEach(modes.prefix(3), id: \.self) { mode in
+                ForEach(modes.prefix(4), id: \.self) { mode in
                     let svc: String = switch mode {
                     case "armed_home": "alarm_arm_home"
                     case "armed_away": "alarm_arm_away"
                     case "armed_night": "alarm_arm_night"
+                    case "armed_vacation": "alarm_arm_vacation"
                     default: "alarm_disarm"
                     }
                     Button(mode.replacingOccurrences(of: "armed_", with: "").capitalized) {
@@ -290,10 +367,63 @@ struct CardFeaturesBarView: View {
 
         case .lockCommands:
             let locked = entity.state.lowercased() == "locked"
-            Button(locked ? "Unlock" : "Lock") {
-                store.moreInfoPresentation = .init(entityID: entity.entityID)
+            let needsCode = entity.attributes["code_format"]?.stringValue != nil
+            HStack(spacing: 8) {
+                Button {
+                    if needsCode {
+                        store.moreInfoPresentation = .init(entityID: entity.entityID)
+                    } else {
+                        Task {
+                            await store.callService(
+                                domain: "lock",
+                                service: locked ? "unlock" : "lock",
+                                entityIDs: [entity.entityID]
+                            )
+                        }
+                    }
+                } label: {
+                    Label(locked ? "Unlock" : "Lock", systemImage: locked ? "lock.open.fill" : "lock.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(HAPillButtonStyle(isSelected: !locked, tint: locked ? .haSuccess : .haWarning))
             }
-            .buttonStyle(HAPillButtonStyle(isSelected: !locked, tint: locked ? .haSuccess : .haWarning))
+
+        case .vacuumCommands:
+            HStack(spacing: 6) {
+                Button {
+                    Task { await store.callService(domain: "vacuum", service: "start", entityIDs: [entity.entityID]) }
+                } label: {
+                    Image(systemName: "play.fill").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(HAPillButtonStyle(isSelected: entity.isActive, tint: .haSuccess))
+
+                Button {
+                    Task { await store.callService(domain: "vacuum", service: "pause", entityIDs: [entity.entityID]) }
+                } label: {
+                    Image(systemName: "pause.fill").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(HAPillButtonStyle())
+
+                Button {
+                    Task { await store.callService(domain: "vacuum", service: "return_to_base", entityIDs: [entity.entityID]) }
+                } label: {
+                    Image(systemName: "house.fill").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(HAPillButtonStyle())
+            }
+
+        case .updateActions:
+            if entity.isActive {
+                HStack(spacing: 6) {
+                    Button {
+                        Task { await store.callService(domain: "update", service: "install", entityIDs: [entity.entityID]) }
+                    } label: {
+                        Label("Install Update", systemImage: "arrow.down.circle.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haInfo))
+                }
+            }
 
         case .selectOptions(let configured):
             let opts = configured.isEmpty
@@ -320,28 +450,36 @@ struct CardFeaturesBarView: View {
 
         case .numericInput:
             let step = entity.attributes["step"]?.doubleValue ?? 1
+            let minVal = entity.attributes["min"]?.doubleValue ?? -100_000
+            let maxVal = entity.attributes["max"]?.doubleValue ?? 100_000
             let current = entity.numericState ?? 0
             let svcDomain = entity.domain == .number ? "number" : "input_number"
             HStack(spacing: 8) {
                 Button("-") {
+                    let next = max(minVal, current - step)
                     Task {
                         await store.callService(
                             domain: svcDomain,
                             service: "set_value",
                             entityIDs: [entity.entityID],
-                            data: ["value": .number(current - step)]
+                            data: ["value": .number(next)]
                         )
                     }
                 }
                 .buttonStyle(HAPillButtonStyle())
 
+                Text(entity.formattedState)
+                    .font(HATypography.captionBold.monospacedDigit())
+                    .frame(maxWidth: .infinity)
+
                 Button("+") {
+                    let next = min(maxVal, current + step)
                     Task {
                         await store.callService(
                             domain: svcDomain,
                             service: "set_value",
                             entityIDs: [entity.entityID],
-                            data: ["value": .number(current + step)]
+                            data: ["value": .number(next)]
                         )
                     }
                 }

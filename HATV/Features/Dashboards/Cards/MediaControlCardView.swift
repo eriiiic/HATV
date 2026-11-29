@@ -17,13 +17,16 @@ struct MediaControlCardView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 14) {
                     if let path = entity?.entityPicturePath, let url = store.resolvedMediaURL(for: path) {
-                        AsyncImage(url: url) { image in
-                            image.resizable().scaledToFill()
-                        } placeholder: {
-                            Color.white.opacity(0.08)
-                        }
-                        .frame(width: 60, height: 60)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        Color.white.opacity(0.08)
+                            .frame(width: 60, height: 60)
+                            .overlay {
+                                AsyncImage(url: url) { phase in
+                                    if case .success(let image) = phase {
+                                        image.resizable().scaledToFill()
+                                    }
+                                }
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     } else {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .fill(accent.opacity(0.20))

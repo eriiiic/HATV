@@ -53,6 +53,7 @@ public struct HATVTopShelfSnapshot: Codable, Equatable, Sendable {
 
 public enum HATVDeepLink: Equatable, Hashable, Sendable {
     case dashboards
+    case energy
     case areas
     case cameras
     case assist
@@ -73,6 +74,8 @@ public enum HATVDeepLink: Equatable, Hashable, Sendable {
         switch host {
         case "", "home", "dashboards", "dashboard":
             self = .dashboards
+        case "energy":
+            self = .energy
         case "areas":
             self = .areas
         case "area":
@@ -96,6 +99,8 @@ public enum HATVDeepLink: Equatable, Hashable, Sendable {
         switch self {
         case .dashboards:
             components.host = "dashboards"
+        case .energy:
+            components.host = "energy"
         case .areas:
             components.host = "areas"
         case .cameras:

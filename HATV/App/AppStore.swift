@@ -56,10 +56,12 @@ final class AppStore {
     var devices: [HADevice] = []
     var entityRegistry: [String: HAEntityRegistryEntry] = [:]
 
-    // Dashboards, Lovelace & Subviews
+    // Dashboards, Lovelace, Themes & Subviews
     var dashboards: [HADashboardSummary] = [.defaultOverview]
     var selectedDashboard: HADashboardSummary = .defaultOverview
     var dashboardRenderStyle: DashboardRenderStyle = .haFaithful
+    var backgroundPreset: HATVBackgroundPreset = .haDefault
+    var colorThemePreset: HATVColorThemePreset = .haClassic
     var lovelaceConfig: LovelaceDashboardConfig?
     var selectedViewIndex: Int = 0
     var subviewIndexStack: [Int] = []
@@ -73,8 +75,11 @@ final class AppStore {
     var weatherForecastCache: [String: [HAWeatherForecastEntry]] = [:]
     var logbookCache: [String: [HALogbookEntry]] = [:]
     var todoCache: [String: [HATodoItem]] = [:]
+    var calendarCache: [String: [HACalendarEvent]] = [:]
     var energyPrefs: HAEnergyPrefs?
     var energySeriesCache: [String: [HAHistoryPoint]] = [:]
+    var energyPeriodHours: Int = 24
+    var isLoadingEnergy = false
     var renderedTemplates: [String: String] = [:]
 
     // Camera preferences (persisted per server in UserDefaults)
@@ -180,6 +185,15 @@ final class AppStore {
             return views[idx]
         }
         return views.first
+    }
+
+    var activeLovelaceBackgroundURL: URL? {
+        guard selectedTab == .dashboards,
+              dashboardRenderStyle != .tvCurated,
+              let bgPath = currentLovelaceView?.backgroundImagePath ?? lovelaceConfig?.backgroundImagePath else {
+            return nil
+        }
+        return resolvedMediaURL(for: bgPath)
     }
 
     func entity(for id: String) -> HAEntitySnapshot? {
@@ -459,12 +473,36 @@ final class AppStore {
         if let styleRaw = defaults.string(forKey: "hatv.dashboard.style.\(serverID)") {
             dashboardRenderStyle = DashboardRenderStyle(rawValue: styleRaw)
         }
+        if let bgRaw = defaults.string(forKey: "hatv.theme.bg.\(serverID)") {
+            backgroundPreset = HATVBackgroundPreset(rawValue: bgRaw)
+        } else {
+            backgroundPreset = .haDefault
+        }
+        if let colorRaw = defaults.string(forKey: "hatv.theme.color.\(serverID)") {
+            colorThemePreset = HATVColorThemePreset(rawValue: colorRaw)
+        } else {
+            colorThemePreset = .haClassic
+        }
     }
 
     func setDashboardRenderStyle(_ style: DashboardRenderStyle) {
         dashboardRenderStyle = style
         if let serverID = activeServer?.id {
             defaults.set(style.rawValue, forKey: "hatv.dashboard.style.\(serverID)")
+        }
+    }
+
+    func setBackgroundPreset(_ preset: HATVBackgroundPreset) {
+        backgroundPreset = preset
+        if let serverID = activeServer?.id {
+            defaults.set(preset.rawValue, forKey: "hatv.theme.bg.\(serverID)")
+        }
+    }
+
+    func setColorThemePreset(_ preset: HATVColorThemePreset) {
+        colorThemePreset = preset
+        if let serverID = activeServer?.id {
+            defaults.set(preset.rawValue, forKey: "hatv.theme.color.\(serverID)")
         }
     }
 
@@ -851,15 +889,51 @@ final class AppStore {
         await loadTodoItemsIfNeeded(for: entityID, force: true)
     }
 
-    func loadEnergyIfNeeded(hours: Int = 24) async {
-        if energyPrefs == nil {
+    func energySeries(for statisticID: String, hours: Int) -> [HAHistoryPoint] {
+        energySeriesCache["\(statisticID)#\(hours)"] ?? energySeriesCache[statisticID] ?? []
+    }
+
+    func loadEnergyIfNeeded(hours: Int = 24, force: Bool = false) async {
+        isLoadingEnergy = true
+        defer { isLoadingEnergy = false }
+
+        if force || energyPrefs == nil {
             energyPrefs = try? await session.fetchEnergyPreferences()
         }
-        guard let ids = energyPrefs?.allStatisticIDs, !ids.isEmpty else { return }
-        if let stats = try? await session.fetchStatistics(statisticIDs: ids, hours: hours) {
+
+        var ids = energyPrefs?.allStatisticIDs ?? []
+        if ids.isEmpty {
+            // Auto-discover energy sensors when Energy Dashboard prefs are empty
+            ids = entities.values
+                .filter { $0.domain == .sensor && $0.deviceClass == "energy" && !$0.isUnavailable }
+                .map(\.entityID)
+                .sorted()
+        }
+        guard !ids.isEmpty else { return }
+
+        let allCached = !force && ids.allSatisfy { energySeriesCache["\($0)#\(hours)"] != nil }
+        if allCached { return }
+
+        let bucketPeriod = hours <= 48 ? "hour" : "day"
+        if let stats = try? await session.fetchStatistics(
+            statisticIDs: ids,
+            hours: hours,
+            periodOverride: bucketPeriod,
+            preferChange: true
+        ) {
             for (k, v) in stats {
-                energySeriesCache[k] = v
+                energySeriesCache["\(k)#\(hours)"] = v
+                if hours == 24 {
+                    energySeriesCache[k] = v
+                }
             }
+        }
+    }
+
+    func loadCalendarEventsIfNeeded(for entityID: String) async {
+        if calendarCache[entityID] != nil { return }
+        if let events = try? await session.fetchCalendarEvents(entityID: entityID) {
+            calendarCache[entityID] = events
         }
     }
 
@@ -928,6 +1002,8 @@ final class AppStore {
         switch link {
         case .dashboards:
             selectedTab = .dashboards
+        case .energy:
+            selectedTab = .energy
         case .areas:
             selectedTab = .areas
         case .area(let areaID):

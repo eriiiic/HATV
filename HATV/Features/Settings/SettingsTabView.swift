@@ -4,13 +4,14 @@ import HATVNetworking
 import SwiftData
 import SwiftUI
 
-/// Multi-server Settings & Diagnostics tab modeled after Home Assistant iOS Settings.
+/// Multi-server Settings, Theme/Background customization, & Diagnostics tab modeled after Home Assistant iOS Settings.
 struct SettingsTabView: View {
     @Environment(\.modelContext) private var modelContext
     @Bindable var store: AppStore
     let serverProfiles: [ServerProfile]
 
     @State private var isAddingServer = false
+    @State private var isShowingThemePicker = false
 
     var body: some View {
         NavigationStack {
@@ -20,7 +21,7 @@ struct SettingsTabView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Settings")
                                 .font(HATypography.pageTitle)
-                            Text("Home Assistant servers, dashboard layout mode, and connection diagnostics")
+                            Text("Home Assistant servers, appearance themes, dashboard layout mode, and diagnostics")
                                 .font(HATypography.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -67,35 +68,56 @@ struct SettingsTabView: View {
                     }
                     .focusSection()
 
-                    // Dashboard & Mosaic Preferences
+                    // Dashboard & Appearance Preferences
                     HACardSurface {
-                        HStack(spacing: 20) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("Dashboard Rendering Style")
-                                    .font(HATypography.cardTitle)
-                                Text("HA Lovelace reproduces your Home Assistant layout faithfully; TV Smart Home shows curated room & control summaries.")
-                                    .font(HATypography.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Button("HA Lovelace") {
-                                store.setDashboardRenderStyle(.haFaithful)
-                            }
-                            .buttonStyle(
-                                HAPillButtonStyle(
-                                    isSelected: store.dashboardRenderStyle != .tvCurated,
-                                    tint: .haPrimary
+                        VStack(alignment: .leading, spacing: 16) {
+                            HStack(spacing: 20) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("Dashboard Rendering Style")
+                                        .font(HATypography.cardTitle)
+                                    Text("HA Lovelace reproduces your Home Assistant layout faithfully; TV Smart Home shows curated room & control summaries.")
+                                        .font(HATypography.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button("HA Lovelace") {
+                                    store.setDashboardRenderStyle(.haFaithful)
+                                }
+                                .buttonStyle(
+                                    HAPillButtonStyle(
+                                        isSelected: store.dashboardRenderStyle != .tvCurated,
+                                        tint: .haPrimary
+                                    )
                                 )
-                            )
-                            Button("TV Smart Home") {
-                                store.setDashboardRenderStyle(.tvCurated)
-                            }
-                            .buttonStyle(
-                                HAPillButtonStyle(
-                                    isSelected: store.dashboardRenderStyle == .tvCurated,
-                                    tint: .haPrimary
+                                Button("TV Smart Home") {
+                                    store.setDashboardRenderStyle(.tvCurated)
+                                }
+                                .buttonStyle(
+                                    HAPillButtonStyle(
+                                        isSelected: store.dashboardRenderStyle == .tvCurated,
+                                        tint: .haPrimary
+                                    )
                                 )
-                            )
+                            }
+
+                            Divider().overlay(Color.white.opacity(0.08))
+
+                            HStack(spacing: 20) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("Background & Color Theme")
+                                        .font(HATypography.cardTitle)
+                                    Text("\(store.backgroundPreset.title) · \(store.colorThemePreset.title)")
+                                        .font(HATypography.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button {
+                                    isShowingThemePicker = true
+                                } label: {
+                                    Label("Customize Theme & Background", systemImage: "paintbrush.fill")
+                                }
+                                .buttonStyle(HAPillButtonStyle(isSelected: true))
+                            }
                         }
                     }
                     .focusSection()
@@ -185,6 +207,9 @@ struct SettingsTabView: View {
                     existingProfiles: serverProfiles,
                     prefilledServer: nil
                 )
+            }
+            .fullScreenCover(isPresented: $isShowingThemePicker) {
+                ThemePickerSheetView(store: store)
             }
         }
     }

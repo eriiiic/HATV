@@ -1,18 +1,24 @@
 import HATVDesignSystem
+import HATVModels
 import HATVNetworking
 import SwiftData
 import SwiftUI
 
-/// Root tvOS 26 view managing Launch, Onboarding, the native sidebar-adaptable TabView,
-/// full-screen Home Assistant More-Info dialogs, and Live Camera Mosaic.
+/// Root tvOS 26 view managing Launch, Onboarding, the native sidebar-adaptable TabView (including Energy),
+/// theme/background propagation, full-screen Home Assistant More-Info dialogs, and Live Camera Mosaic.
 struct RootView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \ServerProfile.createdAt) private var serverProfiles: [ServerProfile]
     @State private var store = AppStore()
 
     var body: some View {
+        let theme = HAThemeConfiguration(
+            backgroundPreset: store.backgroundPreset,
+            colorPreset: store.colorThemePreset
+        )
+
         ZStack {
-            HATVAmbientBackground()
+            HATVAmbientBackground(lovelaceBackgroundURL: store.activeLovelaceBackgroundURL)
 
             switch store.phase {
             case .launching:
@@ -38,6 +44,10 @@ struct RootView: View {
                         DashboardsTabView(store: store)
                     }
 
+                    Tab(AppTab.energy.title, systemImage: AppTab.energy.symbolName, value: .energy) {
+                        EnergyTabView(store: store)
+                    }
+
                     Tab(AppTab.areas.title, systemImage: AppTab.areas.symbolName, value: .areas) {
                         AreasTabView(store: store)
                     }
@@ -57,6 +67,7 @@ struct RootView: View {
                 .tabViewStyle(.sidebarAdaptable)
             }
         }
+        .environment(\.haTheme, theme)
         .task {
             await store.bootstrap(profiles: serverProfiles, modelContext: modelContext)
         }

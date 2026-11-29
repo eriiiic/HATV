@@ -4,7 +4,7 @@ import HATVModels
 import SwiftUI
 
 /// Detailed room view listing all visible entities in an Area grouped by Home Assistant domain,
-/// with room-level quick lighting controls.
+/// rendering full interactive Thermostat dial cards directly for climate entities + room-level lighting controls.
 struct AreaDetailView: View {
     let area: HAArea
     @Bindable var store: AppStore
@@ -13,10 +13,16 @@ struct AreaDetailView: View {
         GridItem(.adaptive(minimum: 320, maximum: 420), spacing: HATVMetrics.gridSpacing),
     ]
 
+    private let climateColumns = [
+        GridItem(.adaptive(minimum: 380, maximum: 520), spacing: 16),
+    ]
+
     var body: some View {
         let roomEntities = store.entities(in: area)
         let lights = roomEntities.filter { $0.domain == .light }
-        let grouped = groupByDomain(roomEntities)
+        let climates = roomEntities.filter { $0.domain == .climate }
+        let nonClimateEntities = roomEntities.filter { $0.domain != .climate }
+        let grouped = groupByDomain(nonClimateEntities)
 
         ScrollView {
             VStack(alignment: .leading, spacing: HATVMetrics.sectionSpacing) {
@@ -64,13 +70,31 @@ struct AreaDetailView: View {
                 .padding(.top, 8)
                 .focusSection()
 
-                if grouped.isEmpty {
+                if roomEntities.isEmpty {
                     HATVEmptyStateView(
                         symbolName: "tray",
                         title: "No Entities in \(area.name)",
                         message: "Assign devices or entities to this area in Home Assistant to control them here."
                     )
                 } else {
+                    // Render full interactive Thermostat cards directly in the room (not hidden behind a popup!)
+                    if !climates.isEmpty {
+                        VStack(alignment: .leading, spacing: 14) {
+                            HATVSectionHeader(
+                                title: "Climate & Thermostats",
+                                subtitle: "\(climates.count)",
+                                symbolName: "thermometer.medium"
+                            )
+
+                            LazyVGrid(columns: climateColumns, spacing: 16) {
+                                ForEach(climates) { climate in
+                                    ThermostatCardView.forEntity(climate, store: store)
+                                }
+                            }
+                        }
+                        .focusSection()
+                    }
+
                     ForEach(grouped, id: \.title) { group in
                         VStack(alignment: .leading, spacing: 14) {
                             HATVSectionHeader(
@@ -104,7 +128,7 @@ struct AreaDetailView: View {
 
     private func groupByDomain(_ entities: [HAEntitySnapshot]) -> [(title: String, symbol: String, entities: [HAEntitySnapshot])] {
         let preferredOrder: [HAEntityDomain] = [
-            .light, .climate, .mediaPlayer, .camera, .cover, .lock, .alarmControlPanel,
+            .light, .mediaPlayer, .camera, .cover, .lock, .alarmControlPanel,
             .switch, .fan, .scene, .script, .button, .binarySensor, .sensor,
         ]
         var buckets: [String: (symbol: String, items: [HAEntitySnapshot])] = [:]

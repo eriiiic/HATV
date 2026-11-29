@@ -3,7 +3,8 @@ import HATVLovelace
 import HATVModels
 import SwiftUI
 
-/// Routes every Home Assistant standard & HACS `LovelaceCardConfig` to its faithful native SwiftUI view.
+/// Routes every Home Assistant native Lovelace & HACS Mushroom/community `LovelaceCardConfig`
+/// to its faithful native SwiftUI view.
 struct LovelaceCardRouterView: View {
     let card: LovelaceCardConfig
     @Bindable var store: AppStore
@@ -14,7 +15,10 @@ struct LovelaceCardRouterView: View {
             HeadingCardView(card: card, store: store)
 
         case .tile, .button, .light, .humidifier,
-             .mushroomLight, .mushroomEntity, .mushroomCover, .mushroomFan, .buttonCard:
+             .mushroomEntity, .mushroomLight, .mushroomFan, .mushroomCover,
+             .mushroomLock, .mushroomAlarmPanel, .mushroomPerson, .mushroomHumidifier,
+             .mushroomNumber, .mushroomSelect, .mushroomVacuum, .mushroomUpdate,
+             .buttonCard, .bubbleCard, .barCard:
             TileCardView(card: card, store: store)
 
         case .entity, .statistic, .clock:
@@ -38,10 +42,11 @@ struct LovelaceCardRouterView: View {
         case .picture, .pictureEntity, .pictureGlance, .weatherRadar:
             CameraPreviewCardView(card: card, store: store)
 
-        case .sensor, .historyGraph, .statisticsGraph, .miniGraph:
+        case .sensor, .historyGraph, .statisticsGraph, .miniGraph, .apexCharts:
             SensorChartCardView(card: card, store: store)
 
-        case .energyUsageGraph:
+        case .energyDistribution, .energyUsageGraph, .energySolarGraph, .energyGasGraph,
+             .energyWaterGraph, .energyDevicesGraph, .energySourcesTable, .energyGauge, .energyDateSelection:
             EnergyUsageCardView(card: card, store: store)
 
         case .gauge:
@@ -59,7 +64,10 @@ struct LovelaceCardRouterView: View {
         case .alarmPanel, .logbook, .todoList, .horizonCard, .meteoAlarm:
             StatusAndListCardView(card: card, store: store)
 
-        case .grid, .horizontalStack, .verticalStack, .conditional:
+        case .map, .calendar, .plantStatus, .emptyState:
+            MapAndCalendarCardView(card: card, store: store)
+
+        case .grid, .horizontalStack, .verticalStack, .conditional, .stackInCard:
             StackCardView(card: card, store: store)
 
         case .markdown:

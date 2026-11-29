@@ -10,21 +10,30 @@ public enum LovelaceViewLayoutKind: Equatable, Hashable, Sendable {
 
 public struct LovelaceDashboardConfig: Equatable, Sendable {
     public let title: String?
+    public let backgroundImagePath: String?
     public let views: [LovelaceViewConfig]
     public let isStrategyGenerated: Bool
 
-    public init(title: String? = nil, views: [LovelaceViewConfig], isStrategyGenerated: Bool = false) {
+    public init(
+        title: String? = nil,
+        backgroundImagePath: String? = nil,
+        views: [LovelaceViewConfig],
+        isStrategyGenerated: Bool = false
+    ) {
         self.title = title
+        self.backgroundImagePath = backgroundImagePath
         self.views = views
         self.isStrategyGenerated = isStrategyGenerated
     }
 
     public init(json: HAJSONObject) {
         self.title = json["title"]?.stringValue
+        let rootBG = LovelaceViewConfig.extractBackgroundImagePath(from: json["background"])
         let rawViews = json["views"]?.arrayValue?.compactMap(\.objectValue) ?? []
         self.views = rawViews.enumerated().map { index, dict in
-            LovelaceViewConfig(json: dict, index: index)
+            LovelaceViewConfig(json: dict, index: index, fallbackBackgroundPath: rootBG)
         }
+        self.backgroundImagePath = rootBG
         self.isStrategyGenerated = json["strategy"] != nil && self.views.isEmpty
     }
 
@@ -41,6 +50,8 @@ public struct LovelaceViewConfig: Identifiable, Equatable, Sendable {
     public let title: String
     public let path: String?
     public let icon: String?
+    public let themeName: String?
+    public let backgroundImagePath: String?
     public let viewType: String
     public let layoutKind: LovelaceViewLayoutKind
     public let isSubview: Bool
@@ -56,6 +67,8 @@ public struct LovelaceViewConfig: Identifiable, Equatable, Sendable {
         title: String,
         path: String? = nil,
         icon: String? = nil,
+        themeName: String? = nil,
+        backgroundImagePath: String? = nil,
         viewType: String = "masonry",
         layoutKind: LovelaceViewLayoutKind = .masonry,
         isSubview: Bool = false,
@@ -70,6 +83,8 @@ public struct LovelaceViewConfig: Identifiable, Equatable, Sendable {
         self.title = title
         self.path = path
         self.icon = icon
+        self.themeName = themeName
+        self.backgroundImagePath = backgroundImagePath
         self.viewType = viewType
         self.layoutKind = layoutKind
         self.isSubview = isSubview
@@ -81,7 +96,7 @@ public struct LovelaceViewConfig: Identifiable, Equatable, Sendable {
         self.cards = cards
     }
 
-    public init(json: HAJSONObject, index: Int) {
+    public init(json: HAJSONObject, index: Int, fallbackBackgroundPath: String? = nil) {
         let path = json["path"]?.stringValue
         let title = json["title"]?.stringValue ?? "View \(index + 1)"
         let viewID = path ?? "view-\(index)-\(title)"
@@ -89,6 +104,8 @@ public struct LovelaceViewConfig: Identifiable, Equatable, Sendable {
         self.title = title.isEmpty ? "Overview" : title
         self.path = path
         self.icon = json["icon"]?.stringValue
+        self.themeName = json["theme"]?.stringValue
+        self.backgroundImagePath = Self.extractBackgroundImagePath(from: json["background"]) ?? fallbackBackgroundPath
         self.isSubview = json["subview"]?.boolValue ?? false
         self.backPath = json["back_path"]?.stringValue
 
@@ -118,7 +135,6 @@ public struct LovelaceViewConfig: Identifiable, Equatable, Sendable {
             self.layoutKind = .masonry
         }
 
-        // HA default max_columns for sections is 4 on wide viewports; clamp 1...4 for crisp 1080p TV readability.
         self.maxColumns = max(1, min(json["max_columns"]?.intValue ?? 3, 4))
 
         let rawBadges = json["badges"]?.arrayValue ?? []
@@ -135,6 +151,37 @@ public struct LovelaceViewConfig: Identifiable, Equatable, Sendable {
 
     public var hasContent: Bool {
         !cards.isEmpty || sections.contains(where: { !$0.cards.isEmpty }) || !badges.isEmpty || headerCard != nil
+    }
+
+    /// Extracts a Home Assistant background image path or URL from either CSS `url('...')` strings
+    /// or Home Assistant 2024.8+ `{ "image": "/api/image/serve/..." }` objects.
+    public static func extractBackgroundImagePath(from value: HAJSONValue?) -> String? {
+        guard let value else { return nil }
+        if let obj = value.objectValue {
+            if let imgStr = obj["image"]?.stringValue, !imgStr.isEmpty {
+                return cleanCSSURL(imgStr)
+            }
+            if let mediaID = obj["image"]?.objectValue?["media_content_id"]?.stringValue, !mediaID.isEmpty {
+                return mediaID
+            }
+        }
+        if let str = value.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !str.isEmpty {
+            return cleanCSSURL(str)
+        }
+        return nil
+    }
+
+    private static func cleanCSSURL(_ raw: String) -> String? {
+        if let regex = try? NSRegularExpression(pattern: #"url\(\s*['"]?([^'")]+)['"]?\s*\)"#, options: .caseInsensitive),
+           let match = regex.firstMatch(in: raw, range: NSRange(location: 0, length: (raw as NSString).length)),
+           match.numberOfRanges > 1 {
+            let extracted = (raw as NSString).substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
+            return extracted.isEmpty ? nil : extracted
+        }
+        if raw.hasPrefix("/") || raw.hasPrefix("http://") || raw.hasPrefix("https://") {
+            return raw
+        }
+        return nil
     }
 }
 
@@ -202,28 +249,34 @@ public struct LovelaceSectionConfig: Identifiable, Equatable, Sendable {
 
 public struct LovelaceEntityRowConfig: Identifiable, Equatable, Hashable, Sendable {
     public let id: String
+    public let rowType: String
     public let entityID: String
     public let name: String?
     public let icon: String?
     public let secondaryInfo: String?
     public let attribute: String?
+    public let actionName: String?
     public let tapAction: LovelaceAction?
 
     public init(
         id: String? = nil,
+        rowType: String = "entity",
         entityID: String,
         name: String? = nil,
         icon: String? = nil,
         secondaryInfo: String? = nil,
         attribute: String? = nil,
+        actionName: String? = nil,
         tapAction: LovelaceAction? = nil
     ) {
         self.id = id ?? entityID
+        self.rowType = rowType
         self.entityID = entityID
         self.name = name
         self.icon = icon
         self.secondaryInfo = secondaryInfo
         self.attribute = attribute
+        self.actionName = actionName
         self.tapAction = tapAction
     }
 
@@ -231,19 +284,58 @@ public struct LovelaceEntityRowConfig: Identifiable, Equatable, Hashable, Sendab
         if let entityID = value.stringValue, !entityID.isEmpty {
             return LovelaceEntityRowConfig(id: "\(index)-\(entityID)", entityID: entityID)
         }
-        guard let obj = value.objectValue,
-              let entityID = (obj["entity"]?.stringValue ?? obj["entity_id"]?.stringValue),
+        guard let obj = value.objectValue else { return nil }
+        let rowType = obj["type"]?.stringValue?.lowercased() ?? "entity"
+
+        if rowType == "divider" {
+            return LovelaceEntityRowConfig(id: "divider-\(index)", rowType: "divider", entityID: "")
+        }
+        if rowType == "section" {
+            return LovelaceEntityRowConfig(
+                id: "section-\(index)",
+                rowType: "section",
+                entityID: "",
+                name: obj["label"]?.stringValue ?? obj["name"]?.stringValue
+            )
+        }
+        if rowType == "button" || rowType == "call-service" {
+            let entityID = obj["entity"]?.stringValue ?? ""
+            let tap: LovelaceAction? = if let tapObj = obj["tap_action"]?.objectValue {
+                LovelaceAction(raw: tapObj, defaultEntityID: entityID.isEmpty ? nil : entityID)
+            } else if let service = obj["service"]?.stringValue {
+                .performAction(
+                    service: service,
+                    targetEntityIDs: entityID.isEmpty ? [] : [entityID],
+                    data: obj["service_data"]?.objectValue ?? obj["data"]?.objectValue ?? [:]
+                )
+            } else {
+                nil
+            }
+            return LovelaceEntityRowConfig(
+                id: "btn-\(index)-\(entityID)",
+                rowType: "button",
+                entityID: entityID,
+                name: obj["name"]?.stringValue,
+                icon: obj["icon"]?.stringValue,
+                actionName: obj["action_name"]?.stringValue,
+                tapAction: tap
+            )
+        }
+
+        guard let entityID = (obj["entity"]?.stringValue ?? obj["entity_id"]?.stringValue),
               !entityID.isEmpty else {
             return nil
         }
         let tap = obj["tap_action"]?.objectValue.flatMap { LovelaceAction(raw: $0, defaultEntityID: entityID) }
         return LovelaceEntityRowConfig(
             id: "\(index)-\(entityID)",
+            rowType: rowType,
             entityID: entityID,
             name: obj["name"]?.stringValue,
             icon: obj["icon"]?.stringValue,
             secondaryInfo: obj["secondary_info"]?.stringValue,
             attribute: obj["attribute"]?.stringValue,
+            actionName: obj["action_name"]?.stringValue,
             tapAction: tap
         )
     }
@@ -272,7 +364,6 @@ public struct LovelaceVisibilityCondition: Equatable, Hashable, Sendable {
             if let below = numericBelow, numeric >= below { return false }
             return true
         case "screen":
-            // TV always matches wide/desktop viewports (`min-width`), hides mobile-only (`max-width: 768px`).
             if let mediaQuery = expectedState?.lowercased(), mediaQuery.contains("max-width") {
                 return false
             }
@@ -336,9 +427,12 @@ public struct LovelaceCardConfig: Identifiable, Equatable, Sendable {
     public let secondaryTemplate: String?
     public let icon: String?
     public let color: String?
+    public let badgeIcon: String?
+    public let badgeColor: String?
     public let entityID: String?
     public let attribute: String?
     public let areaID: String?
+    public let showCamera: Bool
     public let vertical: Bool
     public let showCurrentAsPrimary: Bool
     public let headingStyle: String
@@ -378,22 +472,25 @@ public struct LovelaceCardConfig: Identifiable, Equatable, Sendable {
         self.title = json["title"]?.stringValue
             ?? json["name"]?.stringValue
             ?? json["heading"]?.stringValue
+            ?? json["header"]?.stringValue
             ?? json["primary"]?.stringValue
         self.subtitle = json["subtitle"]?.stringValue
             ?? json["secondary"]?.stringValue
             ?? json["label"]?.stringValue
         self.icon = json["icon"]?.stringValue
         self.color = json["color"]?.stringValue ?? json["icon_color"]?.stringValue
+        self.badgeIcon = json["badge_icon"]?.stringValue
+        self.badgeColor = json["badge_color"]?.stringValue
         self.entityID = json["entity"]?.stringValue
             ?? json["camera_image"]?.stringValue
         self.attribute = json["attribute"]?.stringValue
         self.areaID = json["area"]?.stringValue ?? json["area_name"]?.stringValue
+        self.showCamera = json["show_camera"]?.boolValue ?? false
         self.vertical = (json["vertical"]?.boolValue == true)
             || (json["layout"]?.stringValue?.lowercased() == "vertical")
         self.showCurrentAsPrimary = json["show_current_as_primary"]?.boolValue ?? false
         self.headingStyle = json["heading_style"]?.stringValue?.lowercased() ?? "title"
 
-        // Compute exact 1...12 column span inside a Home Assistant section (`hui-grid-section.ts`)
         if let gridOptions = json["grid_options"]?.objectValue {
             if gridOptions["columns"]?.stringValue?.lowercased() == "full" {
                 self.sectionColumns = 12
@@ -413,6 +510,12 @@ public struct LovelaceCardConfig: Identifiable, Equatable, Sendable {
         let rawEntities = json["entities"]?.arrayValue ?? []
         var parsedEntities = rawEntities.enumerated().compactMap { index, value in
             LovelaceEntityRowConfig.parse(from: value, index: index)
+        }
+        // Support `series` in `apexcharts-card` / `plotly-graph`
+        if parsedEntities.isEmpty, let seriesArr = json["series"]?.arrayValue {
+            parsedEntities = seriesArr.enumerated().compactMap { index, value in
+                LovelaceEntityRowConfig.parse(from: value, index: index)
+            }
         }
         // Support `target.entity_id` used by `logbook` cards
         if parsedEntities.isEmpty, let targetObj = json["target"]?.objectValue {
@@ -456,7 +559,7 @@ public struct LovelaceCardConfig: Identifiable, Equatable, Sendable {
         }
         self.childCards = children
 
-        let defaultEntity = self.entityID ?? self.entities.first?.entityID
+        let defaultEntity = self.entityID ?? self.entities.first(where: { !$0.entityID.isEmpty })?.entityID
         if let tapObj = json["tap_action"]?.objectValue {
             self.tapAction = LovelaceAction(raw: tapObj, defaultEntityID: defaultEntity)
         } else if let navPath = json["navigation_path"]?.stringValue ?? json["navigate"]?.stringValue {
@@ -475,7 +578,7 @@ public struct LovelaceCardConfig: Identifiable, Equatable, Sendable {
         let rawConditions = (json["visibility"]?.arrayValue ?? []) + (json["conditions"]?.arrayValue ?? [])
         self.visibilityConditions = rawConditions.compactMap(LovelaceVisibilityCondition.parse(from:))
 
-        self.content = json["content"]?.stringValue
+        self.content = json["content"]?.stringValue ?? json["url"]?.stringValue
         self.imagePath = json["image"]?.stringValue
             ?? json["image"]?.objectValue?["media_content_id"]?.stringValue
         self.columns = json["columns"]?.intValue
@@ -493,7 +596,7 @@ public struct LovelaceCardConfig: Identifiable, Equatable, Sendable {
         }
 
         self.unit = json["unit"]?.stringValue
-        self.hoursToShow = max(1, min(json["hours_to_show"]?.intValue ?? 24, 168))
+        self.hoursToShow = max(1, min(json["hours_to_show"]?.intValue ?? 24, 720))
         self.showForecast = json["show_forecast"]?.boolValue ?? true
         self.forecastType = json["forecast_type"]?.stringValue?.lowercased()
             ?? json["forecast"]?.objectValue?["type"]?.stringValue?.lowercased()

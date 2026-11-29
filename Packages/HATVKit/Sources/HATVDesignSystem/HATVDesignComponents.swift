@@ -1,3 +1,4 @@
+import HATVModels
 import SwiftUI
 
 /// Calibrated Home Assistant typography tokens for tvOS (`1920×1080` logical canvas).
@@ -38,44 +39,151 @@ public enum HATVMetrics {
     public static let largeCardMinHeight: CGFloat = 220
 }
 
-/// Calm living-room ambient backdrop inspired by Home Assistant's dark theme (`#111111` / `#141923`).
+/// Theme-reactive Home Assistant background supporting:
+/// - Home Assistant's authentic `#111111` dark canvas + live Lovelace view `background` wallpaper URL (`haDefault`)
+/// - OLED Pure Black, Liquid Cyan, Warm Chalet Amber, Northern Aurora, Alpine Dusk, and Graphite presets.
 public struct HATVAmbientBackground: View {
-    public init() {}
+    @Environment(\.haTheme) private var theme
+    private let lovelaceBackgroundURL: URL?
+
+    public init(lovelaceBackgroundURL: URL? = nil) {
+        self.lovelaceBackgroundURL = lovelaceBackgroundURL
+    }
 
     public var body: some View {
         ZStack {
-            Color(red: 0.065, green: 0.072, blue: 0.090)
+            presetBackdrop
 
+            if theme.backgroundPreset == .haDefault, let lovelaceBackgroundURL {
+                Color.clear
+                    .overlay {
+                        AsyncImage(url: lovelaceBackgroundURL) { phase in
+                            if case .success(let image) = phase {
+                                image
+                                    .resizable()
+                                    .scaledToFill()
+                            }
+                        }
+                    }
+                    .clipped()
+                    .overlay {
+                        Color.black.opacity(0.36)
+                    }
+            }
+        }
+        .ignoresSafeArea()
+    }
+
+    @ViewBuilder
+    private var presetBackdrop: some View {
+        switch theme.backgroundPreset {
+        case .haDefault, .unknown:
+            // Home Assistant official dark theme `--primary-background-color: #111111`
+            Color(red: 17.0 / 255.0, green: 17.0 / 255.0, blue: 17.0 / 255.0)
+
+        case .oledBlack:
+            Color.black
+
+        case .midnightCyan:
+            ZStack {
+                Color(red: 0.055, green: 0.068, blue: 0.092)
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.06, green: 0.09, blue: 0.14),
+                        Color(red: 0.04, green: 0.05, blue: 0.07),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                RadialGradient(
+                    colors: [theme.primaryAccent.opacity(0.16), .clear],
+                    center: .topTrailing,
+                    startRadius: 60,
+                    endRadius: 880
+                )
+            }
+
+        case .mountainHearth:
+            ZStack {
+                Color(red: 0.08, green: 0.065, blue: 0.058)
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.13, green: 0.09, blue: 0.07),
+                        Color(red: 0.06, green: 0.05, blue: 0.05),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                RadialGradient(
+                    colors: [Color.haClimateHeat.opacity(0.18), .clear],
+                    center: .topLeading,
+                    startRadius: 40,
+                    endRadius: 900
+                )
+            }
+
+        case .northernAurora:
+            ZStack {
+                Color(red: 0.04, green: 0.07, blue: 0.09)
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.04, green: 0.14, blue: 0.15),
+                        Color(red: 0.05, green: 0.06, blue: 0.13),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                RadialGradient(
+                    colors: [Color.haSuccess.opacity(0.16), Color.haMediaPurple.opacity(0.10), .clear],
+                    center: .top,
+                    startRadius: 50,
+                    endRadius: 920
+                )
+            }
+
+        case .alpineTwilight:
+            ZStack {
+                Color(red: 0.06, green: 0.065, blue: 0.11)
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.10, green: 0.11, blue: 0.21),
+                        Color(red: 0.05, green: 0.05, blue: 0.08),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                RadialGradient(
+                    colors: [Color.haMediaPurple.opacity(0.18), .clear],
+                    center: .topTrailing,
+                    startRadius: 60,
+                    endRadius: 860
+                )
+            }
+
+        case .frostedGraphite:
             LinearGradient(
                 colors: [
-                    Color(red: 0.06, green: 0.08, blue: 0.12),
-                    Color(red: 0.05, green: 0.06, blue: 0.08),
+                    Color(red: 0.125, green: 0.132, blue: 0.148),
+                    Color(red: 0.085, green: 0.090, blue: 0.102),
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
-
-            RadialGradient(
-                colors: [Color.haPrimary.opacity(0.10), .clear],
-                center: .topTrailing,
-                startRadius: 60,
-                endRadius: 820
-            )
         }
-        .ignoresSafeArea()
     }
 }
 
-/// Authentic Home Assistant `ha-card` container (`#1C1C1E` dark surface with crisp `1pt` divider border).
+/// Authentic Home Assistant `ha-card` container (`#1C1C1C` or active theme surface with crisp `1pt` divider border).
 public struct HACardSurface<Content: View>: View {
+    @Environment(\.haTheme) private var theme
     private let tint: Color?
-    private let cornerRadius: CGFloat
+    private let cornerRadius: CGFloat?
     private let padding: CGFloat
     private let content: Content
 
     public init(
         tint: Color? = nil,
-        cornerRadius: CGFloat = HATVMetrics.cardCornerRadius,
+        cornerRadius: CGFloat? = nil,
         padding: CGFloat = HATVMetrics.cardPadding,
         @ViewBuilder content: () -> Content
     ) {
@@ -86,13 +194,14 @@ public struct HACardSurface<Content: View>: View {
     }
 
     public var body: some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let resolvedRadius = cornerRadius ?? theme.cardCornerRadius
+        let shape = RoundedRectangle(cornerRadius: resolvedRadius, style: .continuous)
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 ZStack {
-                    shape.fill(Color(red: 0.11, green: 0.115, blue: 0.13))
+                    shape.fill(theme.cardSurfaceColor.opacity(theme.cardFillOpacity))
                     if let tint {
                         shape.fill(tint.opacity(0.08))
                     }
@@ -101,7 +210,7 @@ public struct HACardSurface<Content: View>: View {
             .clipShape(shape)
             .overlay {
                 shape.strokeBorder(
-                    tint?.opacity(0.28) ?? Color.white.opacity(0.09),
+                    tint?.opacity(0.30) ?? Color.white.opacity(theme.cardBorderOpacity),
                     lineWidth: 1
                 )
             }
@@ -111,13 +220,13 @@ public struct HACardSurface<Content: View>: View {
 /// Backwards-compatible Liquid Glass / HA card panel used across onboarding, dialogs, and overlays.
 public struct HATVGlassPanel<Content: View>: View {
     private let tint: Color?
-    private let cornerRadius: CGFloat
+    private let cornerRadius: CGFloat?
     private let padding: CGFloat
     private let content: Content
 
     public init(
         tint: Color? = nil,
-        cornerRadius: CGFloat = HATVMetrics.cardCornerRadius,
+        cornerRadius: CGFloat? = nil,
         padding: CGFloat = HATVMetrics.cardPadding,
         @ViewBuilder content: () -> Content
     ) {
@@ -137,14 +246,14 @@ public struct HATVGlassPanel<Content: View>: View {
 /// Focus-aware Home Assistant button style that highlights the card border in `--tile-color`
 /// and applies a gentle 1.02× lift without inverting text colors or adding tvOS `.card` chrome bloat.
 public struct HAFocusableSurfaceButtonStyle: ButtonStyle {
-    private let accent: Color
-    private let cornerRadius: CGFloat
-    private let fillOpacity: Double
+    private let accent: Color?
+    private let cornerRadius: CGFloat?
+    private let fillOpacity: Double?
 
     public init(
-        accent: Color = .haPrimary,
-        cornerRadius: CGFloat = HATVMetrics.cardCornerRadius,
-        fillOpacity: Double = 1.0
+        accent: Color? = nil,
+        cornerRadius: CGFloat? = nil,
+        fillOpacity: Double? = nil
     ) {
         self.accent = accent
         self.cornerRadius = cornerRadius
@@ -162,32 +271,35 @@ public struct HAFocusableSurfaceButtonStyle: ButtonStyle {
 
     private struct FocusableSurfaceBody: View {
         @Environment(\.isFocused) private var isFocused
+        @Environment(\.haTheme) private var theme
         let configuration: Configuration
-        let accent: Color
-        let cornerRadius: CGFloat
-        let fillOpacity: Double
+        let accent: Color?
+        let cornerRadius: CGFloat?
+        let fillOpacity: Double?
 
         var body: some View {
-            let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            let resolvedAccent = accent ?? theme.primaryAccent
+            let resolvedRadius = cornerRadius ?? theme.cardCornerRadius
+            let resolvedFillOpacity = fillOpacity ?? theme.cardFillOpacity
+            let shape = RoundedRectangle(cornerRadius: resolvedRadius, style: .continuous)
+
             configuration.label
                 .background {
-                    shape.fill(
-                        Color(red: 0.11, green: 0.115, blue: 0.13)
-                            .opacity(fillOpacity)
-                    )
+                    shape.fill(theme.cardSurfaceColor.opacity(resolvedFillOpacity))
                     if isFocused {
-                        shape.fill(accent.opacity(0.14))
+                        shape.fill(resolvedAccent.opacity(0.15))
                     }
                 }
                 .clipShape(shape)
+                .contentShape(shape)
                 .overlay {
                     shape.strokeBorder(
-                        isFocused ? accent : Color.white.opacity(0.10),
+                        isFocused ? resolvedAccent : Color.white.opacity(theme.cardBorderOpacity),
                         lineWidth: isFocused ? 2.5 : 1
                     )
                 }
                 .shadow(
-                    color: isFocused ? accent.opacity(0.32) : .black.opacity(0.22),
+                    color: isFocused ? resolvedAccent.opacity(0.32) : .black.opacity(0.22),
                     radius: isFocused ? 14 : 4,
                     y: isFocused ? 6 : 2
                 )
@@ -201,12 +313,12 @@ public struct HAFocusableSurfaceButtonStyle: ButtonStyle {
 /// Compact pill/button style for inline card features, chips, toolbar pills, and More-Info mode buttons.
 public struct HAPillButtonStyle: ButtonStyle {
     private let isSelected: Bool
-    private let tint: Color
+    private let tint: Color?
     private let cornerRadius: CGFloat
 
     public init(
         isSelected: Bool = false,
-        tint: Color = .haPrimary,
+        tint: Color? = nil,
         cornerRadius: CGFloat = 10
     ) {
         self.isSelected = isSelected
@@ -225,28 +337,32 @@ public struct HAPillButtonStyle: ButtonStyle {
 
     private struct PillBody: View {
         @Environment(\.isFocused) private var isFocused
+        @Environment(\.haTheme) private var theme
         let configuration: Configuration
         let isSelected: Bool
-        let tint: Color
+        let tint: Color?
         let cornerRadius: CGFloat
 
         var body: some View {
+            let resolvedTint = tint ?? theme.primaryAccent
             let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             configuration.label
                 .font(HATypography.captionBold)
-                .foregroundStyle(isSelected ? tint : .primary)
+                .foregroundStyle(isSelected ? resolvedTint : Color.primary)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
                 .background {
                     shape.fill(
                         isSelected
-                            ? tint.opacity(0.24)
+                            ? resolvedTint.opacity(0.24)
                             : (isFocused ? Color.white.opacity(0.16) : Color.white.opacity(0.07))
                     )
                 }
                 .overlay {
                     shape.strokeBorder(
-                        isFocused ? (isSelected ? tint : Color.white.opacity(0.85)) : (isSelected ? tint.opacity(0.55) : Color.white.opacity(0.08)),
+                        isFocused
+                            ? (isSelected ? resolvedTint : Color.white.opacity(0.85))
+                            : (isSelected ? resolvedTint.opacity(0.55) : Color.white.opacity(0.08)),
                         lineWidth: isFocused ? 2 : 1
                     )
                 }
@@ -305,6 +421,7 @@ public struct HATVSectionHeader: View {
 
 /// Compact Home Assistant badge / status pill (`hui-entity-badge` style).
 public struct HATVStatusPill: View {
+    @Environment(\.haTheme) private var theme
     private let title: String
     private let symbolName: String
     private let tint: Color
@@ -327,15 +444,16 @@ public struct HATVStatusPill: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
-        .background(Color(red: 0.11, green: 0.115, blue: 0.13), in: Capsule())
+        .background(theme.cardSurfaceColor.opacity(theme.cardFillOpacity), in: Capsule())
         .overlay {
-            Capsule().strokeBorder(Color.white.opacity(0.11), lineWidth: 1)
+            Capsule().strokeBorder(Color.white.opacity(theme.cardBorderOpacity), lineWidth: 1)
         }
     }
 }
 
 /// Reusable empty/placeholder state with calibrated Home Assistant typography.
 public struct HATVEmptyStateView: View {
+    @Environment(\.haTheme) private var theme
     private let symbolName: String
     private let title: String
     private let message: String
@@ -360,7 +478,7 @@ public struct HATVEmptyStateView: View {
         VStack(spacing: 16) {
             Image(systemName: symbolName)
                 .font(.system(size: 42, weight: .semibold))
-                .foregroundStyle(.haAccent)
+                .foregroundStyle(theme.primaryAccent)
                 .symbolRenderingMode(.hierarchical)
 
             VStack(spacing: 6) {
@@ -375,7 +493,7 @@ public struct HATVEmptyStateView: View {
 
             if let actionTitle, let action {
                 Button(actionTitle, action: action)
-                    .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
+                    .buttonStyle(HAPillButtonStyle(isSelected: true))
             }
         }
         .frame(maxWidth: .infinity, minHeight: 260)

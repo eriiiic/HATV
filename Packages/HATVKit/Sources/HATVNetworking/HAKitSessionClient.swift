@@ -359,23 +359,30 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
 
     public func fetchStatistics(
         statisticIDs: [String],
-        hours: Int = 24
+        hours: Int = 24,
+        periodOverride: String? = nil,
+        preferChange: Bool = false
     ) async throws -> [String: [HAHistoryPoint]] {
         guard !statisticIDs.isEmpty else { return [:] }
         let end = Date()
         let start = end.addingTimeInterval(-Double(max(1, hours)) * 3600)
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime]
-        let period = hours <= 24 ? "5minute" : "hour"
+        let period = periodOverride ?? (hours <= 24 ? "5minute" : (hours <= 168 ? "hour" : "day"))
+
+        var payload: [String: Any] = [
+            "start_time": iso.string(from: start),
+            "end_time": iso.string(from: end),
+            "statistic_ids": statisticIDs,
+            "period": period,
+        ]
+        if preferChange {
+            payload["types"] = ["change", "sum", "state", "mean"]
+        }
 
         let data = try await send(HARequest(
             type: .webSocket("recorder/statistics_during_period"),
-            data: [
-                "start_time": iso.string(from: start),
-                "end_time": iso.string(from: end),
-                "statistic_ids": statisticIDs,
-                "period": period,
-            ]
+            data: payload
         ))
 
         guard case .dictionary(let dict) = data else { return [:] }
@@ -393,10 +400,17 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
                     }
                     return nil
                 }()
-                let value = (bucket["mean"] as? NSNumber)?.doubleValue
-                    ?? (bucket["change"] as? NSNumber)?.doubleValue
-                    ?? (bucket["state"] as? NSNumber)?.doubleValue
-                    ?? (bucket["sum"] as? NSNumber)?.doubleValue
+                let value: Double? = if preferChange {
+                    (bucket["change"] as? NSNumber)?.doubleValue
+                        ?? (bucket["sum"] as? NSNumber)?.doubleValue
+                        ?? (bucket["state"] as? NSNumber)?.doubleValue
+                        ?? (bucket["mean"] as? NSNumber)?.doubleValue
+                } else {
+                    (bucket["mean"] as? NSNumber)?.doubleValue
+                        ?? (bucket["change"] as? NSNumber)?.doubleValue
+                        ?? (bucket["state"] as? NSNumber)?.doubleValue
+                        ?? (bucket["sum"] as? NSNumber)?.doubleValue
+                }
                 guard let ts, let value else { return nil }
                 return HAHistoryPoint(timestamp: ts, value: value)
             }
@@ -409,20 +423,28 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
 
     public func fetchEnergyPreferences() async throws -> HAEnergyPrefs {
         let data = try await send(HARequest(type: .webSocket("energy/get_prefs")))
-        guard case .dictionary(let dict) = data,
-              let sources = dict["energy_sources"] as? [[String: Any]] else {
+        guard case .dictionary(let dict) = data else {
             return HAEnergyPrefs()
         }
 
+        let sources = dict["energy_sources"] as? [[String: Any]] ?? []
         var gridIn: [String] = []
         var gridOut: [String] = []
         var solar: [String] = []
+        var batteryFrom: [String] = []
+        var batteryTo: [String] = []
+        var gas: [String] = []
+        var water: [String] = []
 
         for source in sources {
             let type = (source["type"] as? String)?.lowercased() ?? ""
-            if type == "grid" {
+            switch type {
+            case "grid":
                 if let statIn = source["stat_energy_from"] as? String {
                     gridIn.append(statIn)
+                }
+                if let statOut = source["stat_energy_to"] as? String {
+                    gridOut.append(statOut)
                 }
                 if let flowsFrom = source["flow_from"] as? [[String: Any]] {
                     gridIn.append(contentsOf: flowsFrom.compactMap { $0["stat_energy_from"] as? String })
@@ -430,12 +452,116 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
                 if let flowsTo = source["flow_to"] as? [[String: Any]] {
                     gridOut.append(contentsOf: flowsTo.compactMap { $0["stat_energy_to"] as? String })
                 }
-            } else if type == "solar", let statSolar = source["stat_energy_from"] as? String {
-                solar.append(statSolar)
+            case "solar":
+                if let statSolar = source["stat_energy_from"] as? String {
+                    solar.append(statSolar)
+                }
+            case "battery":
+                if let statFrom = source["stat_energy_from"] as? String {
+                    batteryFrom.append(statFrom)
+                }
+                if let statTo = source["stat_energy_to"] as? String {
+                    batteryTo.append(statTo)
+                }
+            case "gas":
+                if let statGas = source["stat_energy_from"] as? String {
+                    gas.append(statGas)
+                }
+            case "water":
+                if let statWater = source["stat_energy_from"] as? String {
+                    water.append(statWater)
+                }
+            default:
+                break
             }
         }
 
-        return HAEnergyPrefs(gridConsumptionIDs: gridIn, gridReturnIDs: gridOut, solarIDs: solar)
+        let rawDevices = dict["device_consumption"] as? [[String: Any]] ?? []
+        let devices = rawDevices.compactMap { item -> HAEnergyDeviceSource? in
+            guard let stat = item["stat_consumption"] as? String, !stat.isEmpty else { return nil }
+            return HAEnergyDeviceSource(statConsumption: stat, name: item["name"] as? String)
+        }
+
+        return HAEnergyPrefs(
+            gridConsumptionIDs: gridIn,
+            gridReturnIDs: gridOut,
+            solarIDs: solar,
+            batteryFromIDs: batteryFrom,
+            batteryToIDs: batteryTo,
+            gasIDs: gas,
+            waterIDs: water,
+            deviceConsumption: devices
+        )
+    }
+
+    public func fetchCalendarEvents(entityID: String, days: Int = 14) async throws -> [HACalendarEvent] {
+        guard let baseURL, let token = currentToken else {
+            throw HAKitSessionError.notConnected
+        }
+        let start = Date()
+        let end = start.addingTimeInterval(Double(max(1, days)) * 86_400)
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime]
+
+        let endpoint = HAURLNormalizer.resolve(path: "/api/calendars/\(entityID)", relativeTo: baseURL)
+        var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)
+        components?.queryItems = [
+            URLQueryItem(name: "start", value: iso.string(from: start)),
+            URLQueryItem(name: "end", value: iso.string(from: end)),
+        ]
+        guard let url = components?.url else {
+            throw HAKitSessionError.invalidURL
+        }
+
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let rawArray = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            return []
+        }
+
+        let dayFormatter = DateFormatter()
+        dayFormatter.dateFormat = "yyyy-MM-dd"
+
+        return rawArray.compactMap { item in
+            guard let summary = item["summary"] as? String else { return nil }
+            let startObj = item["start"] as? [String: Any]
+            let endObj = item["end"] as? [String: Any]
+
+            var isAllDay = false
+            let startDate: Date? = {
+                if let dt = startObj?["dateTime"] as? String {
+                    return Self.parseISODate(dt)
+                }
+                if let d = startObj?["date"] as? String {
+                    isAllDay = true
+                    return dayFormatter.date(from: d)
+                }
+                return nil
+            }()
+            let endDate: Date? = {
+                if let dt = endObj?["dateTime"] as? String {
+                    return Self.parseISODate(dt)
+                }
+                if let d = endObj?["date"] as? String {
+                    return dayFormatter.date(from: d)
+                }
+                return nil
+            }()
+            guard let startDate else { return nil }
+            return HACalendarEvent(
+                id: item["uid"] as? String,
+                summary: summary,
+                start: startDate,
+                end: endDate ?? startDate.addingTimeInterval(3600),
+                location: item["location"] as? String,
+                isAllDay: isAllDay
+            )
+        }
+        .sorted { $0.start < $1.start }
     }
 
     public func fetchLogbook(entityIDs: [String], hours: Int = 24) async throws -> [HALogbookEntry] {

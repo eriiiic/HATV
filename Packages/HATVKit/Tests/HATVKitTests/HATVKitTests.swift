@@ -26,6 +26,14 @@ struct HATVKitTests {
         let styleJSON = Data(#""future_style""#.utf8)
         let decodedStyle = try JSONDecoder().decode(DashboardRenderStyle.self, from: styleJSON)
         #expect(decodedStyle == .unknown("future_style"))
+
+        let bgJSON = Data(#""future_bg""#.utf8)
+        let decodedBG = try JSONDecoder().decode(HATVBackgroundPreset.self, from: bgJSON)
+        #expect(decodedBG == .unknown("future_bg"))
+
+        let themeJSON = Data(#""future_theme""#.utf8)
+        let decodedTheme = try JSONDecoder().decode(HATVColorThemePreset.self, from: themeJSON)
+        #expect(decodedTheme == .unknown("future_theme"))
     }
 
     @Test("HAEntitySnapshot formats domain states and attributes")
@@ -205,6 +213,7 @@ struct HATVKitTests {
     func deepLinkRoundTrip() {
         let links: [HATVDeepLink] = [
             .dashboards,
+            .energy,
             .areas,
             .cameras,
             .assist,
@@ -214,6 +223,46 @@ struct HATVKitTests {
         for link in links {
             #expect(HATVDeepLink(url: link.url) == link)
         }
+    }
+
+    @Test("Lovelace background extractor and complete Mushroom/Native card catalog resolve accurately")
+    func mushroomAndBackgroundParsing() {
+        let cssBG = LovelaceViewConfig.extractBackgroundImagePath(from: .string("center / cover no-repeat url('/local/chalet.jpg')"))
+        #expect(cssBG == "/local/chalet.jpg")
+
+        let objBG = LovelaceViewConfig.extractBackgroundImagePath(from: .object(["image": .string("/api/image/serve/abc/original")]))
+        #expect(objBG == "/api/image/serve/abc/original")
+
+        let mushroomTypes = [
+            "custom:mushroom-entity-card",
+            "custom:mushroom-light-card",
+            "custom:mushroom-fan-card",
+            "custom:mushroom-cover-card",
+            "custom:mushroom-climate-card",
+            "custom:mushroom-media-player-card",
+            "custom:mushroom-lock-card",
+            "custom:mushroom-alarm-control-panel-card",
+            "custom:mushroom-person-card",
+            "custom:mushroom-humidifier-card",
+            "custom:mushroom-number-card",
+            "custom:mushroom-select-card",
+            "custom:mushroom-vacuum-card",
+            "custom:mushroom-update-card",
+            "custom:mushroom-template-card",
+            "custom:mushroom-chips-card",
+            "custom:mushroom-title-card",
+        ]
+        for raw in mushroomTypes {
+            let kind = LovelaceCardKind(rawType: raw)
+            if case .custom = kind {
+                Issue.record("Expected dedicated Mushroom kind for \(raw)")
+            }
+        }
+
+        #expect(LovelaceCardKind(rawType: "map") == .map)
+        #expect(LovelaceCardKind(rawType: "calendar") == .calendar)
+        #expect(LovelaceCardKind(rawType: "energy-distribution") == .energyDistribution)
+        #expect(LovelaceCardKind(rawType: "energy-devices-graph") == .energyDevicesGraph)
     }
 
     @Test("History parsers extract REST and WebSocket steady-state & categorical samples")

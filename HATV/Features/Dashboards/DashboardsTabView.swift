@@ -9,6 +9,7 @@ import SwiftUI
 /// **TV Native Layout** (curated Apple TV smart-home overview).
 struct DashboardsTabView: View {
     @Bindable var store: AppStore
+    @State private var isShowingThemePicker = false
 
     var body: some View {
         NavigationStack {
@@ -76,6 +77,13 @@ struct DashboardsTabView: View {
                                     tint: .haAccent
                                 )
                             )
+
+                            Button {
+                                isShowingThemePicker = true
+                            } label: {
+                                Label(store.backgroundPreset.shortTitle, systemImage: "paintbrush.fill")
+                            }
+                            .buttonStyle(HAPillButtonStyle())
                         }
 
                         if store.dashboards.count > 1, store.dashboardRenderStyle != .tvCurated {
@@ -159,6 +167,9 @@ struct DashboardsTabView: View {
                 if store.isShowingSubview {
                     store.navigateBackFromSubview()
                 }
+            }
+            .fullScreenCover(isPresented: $isShowingThemePicker) {
+                ThemePickerSheetView(store: store)
             }
         }
     }
