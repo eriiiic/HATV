@@ -798,10 +798,27 @@ final class AppStore {
         }
 
         let preferredPath = activeServer?.selectedDashboardPath
-        let initialDashboard = dashboards.first(where: { $0.normalizedURLPath == preferredPath })
-            ?? dashboards.first
-            ?? .defaultOverview
+        let initialDashboard: HADashboardSummary = {
+            if let preferredPath {
+                if let match = dashboards.first(where: { $0.normalizedURLPath == preferredPath }) {
+                    return match
+                }
+            }
+            return dashboards.first ?? .defaultOverview
+        }()
         await selectDashboard(initialDashboard)
+
+        // If default "Overview" (`url_path: nil`) has no custom Lovelace config (`config_not_found`),
+        // automatically select the first custom Lovelace dashboard on the server so HA Lovelace renders immediately!
+        if lovelaceConfig == nil, initialDashboard.normalizedURLPath == nil {
+            for candidate in dashboards where candidate.normalizedURLPath != nil {
+                await selectDashboard(candidate)
+                if lovelaceConfig != nil {
+                    break
+                }
+            }
+        }
+
         syncTopShelfSnapshot()
     }
 
@@ -829,7 +846,17 @@ final class AppStore {
                 selectedViewIndex = firstPrimary.index
             }
         } catch {
-            lovelaceConfig = nil
+            // If default overview (`nil`) failed, also try explicit `"lovelace"` url_path before clearing
+            if dashboard.normalizedURLPath == nil,
+               let fallbackRaw = try? await session.fetchLovelaceConfig(urlPath: "lovelace") {
+                let parsed = LovelaceDashboardConfig(json: fallbackRaw)
+                lovelaceConfig = parsed
+                if let firstPrimary = parsed.primaryViews.first {
+                    selectedViewIndex = firstPrimary.index
+                }
+            } else {
+                lovelaceConfig = nil
+            }
         }
 
         syncTopShelfSnapshot()
