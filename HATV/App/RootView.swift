@@ -21,7 +21,10 @@ struct RootView: View {
         let bgSource = store.effectiveBackgroundImageSource
 
         ZStack {
-            HATVAmbientBackground(hasWallpaper: bgSource != nil) {
+            HATVAmbientBackground(
+                hasWallpaper: bgSource != nil,
+                wallpaperOpacity: store.effectiveBackgroundOpacity
+            ) {
                 HAAuthenticatedImageView(source: bgSource, store: store)
             }
 

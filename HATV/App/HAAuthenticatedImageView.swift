@@ -1,4 +1,5 @@
 import HATVDesignSystem
+import HATVNetworking
 import SwiftUI
 import UIKit
 
@@ -29,36 +30,40 @@ struct HAAuthenticatedImageView<Placeholder: View>: View {
     }
 
     var body: some View {
-        Color.clear
-            .overlay {
+        GeometryReader { proxy in
+            ZStack {
                 if let loadedImage {
                     Image(uiImage: loadedImage)
                         .resizable()
                         .aspectRatio(contentMode: contentMode)
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .clipped()
                         .transition(.opacity)
                 } else {
                     placeholder
+                        .frame(width: proxy.size.width, height: proxy.size.height)
                 }
             }
-            .clipped()
-            .task(id: source) {
-                guard let source, !source.isEmpty else {
-                    loadedImage = nil
-                    return
-                }
-                if let cached = store.cachedAuthenticatedImage(for: source) {
-                    loadedImage = cached
-                    return
-                }
-                isLoading = true
-                defer { isLoading = false }
-                let fetched = await store.fetchAuthenticatedImage(for: source)
-                if !Task.isCancelled {
-                    withAnimation(.easeOut(duration: 0.18)) {
-                        loadedImage = fetched
-                    }
+        }
+        .clipped()
+        .task(id: "\(source ?? "")|\(store.connectionStatus.isConnected)") {
+            guard let source, !source.isEmpty else {
+                loadedImage = nil
+                return
+            }
+            if let cached = store.cachedAuthenticatedImage(for: source) {
+                loadedImage = cached
+                return
+            }
+            isLoading = true
+            defer { isLoading = false }
+            let fetched = await store.fetchAuthenticatedImage(for: source)
+            if !Task.isCancelled {
+                withAnimation(.easeOut(duration: 0.18)) {
+                    loadedImage = fetched
                 }
             }
+        }
     }
 }
 

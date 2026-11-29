@@ -39,19 +39,107 @@ public enum HATVMetrics {
     public static let largeCardMinHeight: CGFloat = 220
 }
 
+/// Multi-row wrapping flex layout matching Home Assistant's `hui-view-badges` (`flex-wrap: wrap; justify-content: center; gap: 8px`)
+/// and `mushroom-chips-card` alignment (`start` / `center` / `end`).
+public struct HAFlowLayout: Layout {
+    public let alignment: HorizontalAlignment
+    public let horizontalSpacing: CGFloat
+    public let verticalSpacing: CGFloat
+
+    public init(
+        alignment: HorizontalAlignment = .center,
+        horizontalSpacing: CGFloat = 8,
+        verticalSpacing: CGFloat = 8
+    ) {
+        self.alignment = alignment
+        self.horizontalSpacing = horizontalSpacing
+        self.verticalSpacing = verticalSpacing
+    }
+
+    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = computeRows(maxWidth: proposal.width ?? .infinity, subviews: subviews)
+        guard !rows.isEmpty else { return .zero }
+        let totalHeight = rows.reduce(CGFloat.zero) { $0 + $1.height }
+            + CGFloat(max(0, rows.count - 1)) * verticalSpacing
+        let maxRowWidth = rows.map(\.width).max() ?? 0
+        return CGSize(width: proposal.width ?? maxRowWidth, height: totalHeight)
+    }
+
+    public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let rows = computeRows(maxWidth: bounds.width, subviews: subviews)
+        var currentY = bounds.minY
+        for row in rows {
+            let startX: CGFloat = switch alignment {
+            case .leading:
+                bounds.minX
+            case .trailing:
+                bounds.maxX - row.width
+            default:
+                bounds.minX + max(0, (bounds.width - row.width) / 2.0)
+            }
+            var currentX = startX
+            for item in row.items {
+                let yOffset = currentY + (row.height - item.size.height) / 2.0
+                item.subview.place(
+                    at: CGPoint(x: currentX, y: yOffset),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(item.size)
+                )
+                currentX += item.size.width + horizontalSpacing
+            }
+            currentY += row.height + verticalSpacing
+        }
+    }
+
+    private struct RowItem {
+        let subview: LayoutSubview
+        let size: CGSize
+    }
+
+    private struct Row {
+        var items: [RowItem] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func computeRows(maxWidth: CGFloat, subviews: Subviews) -> [Row] {
+        var rows: [Row] = []
+        var current = Row()
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            let nextWidth = current.items.isEmpty ? size.width : (current.width + horizontalSpacing + size.width)
+            if !current.items.isEmpty && nextWidth > maxWidth {
+                rows.append(current)
+                current = Row(items: [RowItem(subview: subview, size: size)], width: size.width, height: size.height)
+            } else {
+                current.items.append(RowItem(subview: subview, size: size))
+                current.width = nextWidth
+                current.height = max(current.height, size.height)
+            }
+        }
+        if !current.items.isEmpty {
+            rows.append(current)
+        }
+        return rows
+    }
+}
+
 /// Theme-reactive Home Assistant background supporting:
-/// - Home Assistant's `#111111` / server-theme `primary-background-color` + authenticated wallpaper view (`haDefault`)
+/// - Home Assistant's `#111111` / server-theme `primary-background-color` + CSS gradient + authenticated wallpaper view (`haDefault`)
 /// - OLED Pure Black, Liquid Cyan, Warm Chalet Amber, Northern Aurora, Alpine Dusk, and Graphite presets.
 public struct HATVAmbientBackground<Wallpaper: View>: View {
     @Environment(\.haTheme) private var theme
     private let hasWallpaper: Bool
+    private let wallpaperOpacity: Double
     private let wallpaper: Wallpaper
 
     public init(
         hasWallpaper: Bool = false,
+        wallpaperOpacity: Double = 1.0,
         @ViewBuilder wallpaper: () -> Wallpaper
     ) {
         self.hasWallpaper = hasWallpaper
+        self.wallpaperOpacity = wallpaperOpacity
         self.wallpaper = wallpaper()
     }
 
@@ -60,14 +148,15 @@ public struct HATVAmbientBackground<Wallpaper: View>: View {
             presetBackdrop
 
             if theme.backgroundPreset == .haDefault, hasWallpaper {
-                Color.clear
-                    .overlay {
-                        wallpaper
-                    }
-                    .clipped()
-                    .overlay {
-                        Color.black.opacity(0.32)
-                    }
+                GeometryReader { proxy in
+                    wallpaper
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .clipped()
+                        .opacity(wallpaperOpacity)
+                }
+                .overlay {
+                    Color.black.opacity(0.14)
+                }
             }
         }
         .ignoresSafeArea()
@@ -77,7 +166,15 @@ public struct HATVAmbientBackground<Wallpaper: View>: View {
     private var presetBackdrop: some View {
         switch theme.backgroundPreset {
         case .haDefault, .unknown:
-            theme.primaryBackgroundColor ?? Color(red: 17.0 / 255.0, green: 17.0 / 255.0, blue: 17.0 / 255.0)
+            if let gradientColors = theme.lovelaceGradientColors {
+                LinearGradient(
+                    colors: gradientColors,
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            } else {
+                theme.primaryBackgroundColor ?? Color(red: 17.0 / 255.0, green: 17.0 / 255.0, blue: 17.0 / 255.0)
+            }
 
         case .oledBlack:
             Color.black

@@ -4,10 +4,12 @@ import HATVLovelace
 import HATVModels
 import SwiftUI
 
-/// Primary Dashboards tab offering both **HA Faithful Layout** (rendering Lovelace views, sections,
-/// masonry columns, built-in HA strategies, badges, and cards just like Home Assistant on iPhone/Android/Web)
-/// and **TV Native Layout** (curated Apple TV smart-home overview), plus Quick Entity Search & Theme Picker.
+/// Primary Dashboards tab matching the official Home Assistant iPhone & Android Companion apps (`hui-root`):
+/// - **HA Lovelace (Default)**: Sleek single-row Home Assistant toolbar with Lovelace view tabs, centered wrapping
+///   badges (`hui-view-badges`), sections/masonry/panel/sidebar layouts, server themes, and authenticated wallpapers.
+/// - **TV View (Optional)**: Curated Apple TV smart-home summary when explicitly toggled.
 struct DashboardsTabView: View {
+    @Environment(\.haTheme) private var theme
     @Bindable var store: AppStore
     @State private var isShowingThemePicker = false
     @State private var isShowingQuickSearch = false
@@ -16,147 +18,16 @@ struct DashboardsTabView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    // Compact Top Bar
-                    HStack(alignment: .center, spacing: 14) {
-                        if store.isShowingSubview, store.dashboardRenderStyle != .tvCurated {
-                            Button {
-                                store.navigateBackFromSubview()
-                            } label: {
-                                Label("Back", systemImage: "chevron.left")
-                            }
-                            .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
-                        }
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(headerTitle)
-                                .font(HATypography.pageTitle)
-                                .lineLimit(1)
-
-                            HStack(spacing: 8) {
-                                HATVStatusPill(
-                                    title: "\(store.lightsOnCount) Lights",
-                                    symbolName: "lightbulb.fill",
-                                    tint: store.lightsOnCount > 0 ? .haActiveAmber : .secondary
-                                )
-                                HATVStatusPill(
-                                    title: "\(store.activeClimateCount) Climate",
-                                    symbolName: "thermometer.medium",
-                                    tint: store.activeClimateCount > 0 ? .haClimateHeat : .secondary
-                                )
-                                HATVStatusPill(
-                                    title: "\(store.activeMediaCount) Media",
-                                    symbolName: "play.tv.fill",
-                                    tint: store.activeMediaCount > 0 ? .haMediaPurple : .secondary
-                                )
-                            }
-                        }
-
-                        Spacer()
-
-                        // Mode Toggle + Quick Search + Theme Picker
-                        HStack(spacing: 8) {
-                            Button {
-                                isShowingQuickSearch = true
-                            } label: {
-                                Image(systemName: "magnifyingglass")
-                            }
-                            .buttonStyle(HAPillButtonStyle())
-
-                            Button {
-                                store.setDashboardRenderStyle(.haFaithful)
-                            } label: {
-                                Label("HA Lovelace", systemImage: "rectangle.3.group.fill")
-                            }
-                            .buttonStyle(
-                                HAPillButtonStyle(
-                                    isSelected: store.dashboardRenderStyle != .tvCurated,
-                                    tint: .haPrimary
-                                )
-                            )
-
-                            Button {
-                                store.setDashboardRenderStyle(.tvCurated)
-                            } label: {
-                                Label("TV Smart Home", systemImage: "appletv.fill")
-                            }
-                            .buttonStyle(
-                                HAPillButtonStyle(
-                                    isSelected: store.dashboardRenderStyle == .tvCurated,
-                                    tint: .haAccent
-                                )
-                            )
-
-                            Button {
-                                isShowingThemePicker = true
-                            } label: {
-                                Label(themeButtonLabel, systemImage: "paintbrush.fill")
-                                    .lineLimit(1)
-                            }
-                            .buttonStyle(HAPillButtonStyle())
-                        }
-
-                        if store.dashboards.count > 1 {
-                            Menu {
-                                ForEach(store.dashboards) { dashboard in
-                                    Button {
-                                        store.setDashboardRenderStyle(.haFaithful)
-                                        Task { await store.selectDashboard(dashboard) }
-                                    } label: {
-                                        Label(
-                                            dashboard.title,
-                                            systemImage: HAIconResolver.symbolName(forRawIcon: dashboard.icon)
-                                        )
-                                    }
-                                }
-                            } label: {
-                                Label(store.selectedDashboard.title, systemImage: "rectangle.stack.fill")
-                            }
-                            .buttonStyle(HAPillButtonStyle())
-                        }
-                    }
-                    .padding(.top, 8)
-                    .focusSection()
-
-                    // Primary Lovelace View Tabs (excludes `subview: true` views just like HA!)
-                    if store.dashboardRenderStyle != .tvCurated,
-                       !store.isShowingSubview,
-                       let primaryViews = store.lovelaceConfig?.primaryViews,
-                       primaryViews.count > 1 {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 10) {
-                                ForEach(primaryViews, id: \.view.id) { entry in
-                                    let isSelected = entry.index == store.selectedViewIndex
-                                    let labelText = viewTabLabel(for: entry.view)
-                                    Button {
-                                        store.selectPrimaryView(index: entry.index)
-                                    } label: {
-                                        HStack(spacing: 7) {
-                                            Image(
-                                                systemName: HAIconResolver.symbolName(
-                                                    forRawIcon: entry.view.icon,
-                                                    fallback: "square.grid.2x2"
-                                                )
-                                            )
-                                            .font(.system(size: 14, weight: .semibold))
-
-                                            if !labelText.isEmpty {
-                                                Text(labelText)
-                                            }
-                                        }
-                                    }
-                                    .buttonStyle(HAPillButtonStyle(isSelected: isSelected, tint: .haPrimary))
-                                }
-                            }
-                            .padding(.vertical, 4)
-                        }
-                        .focusSection()
+                    if store.dashboardRenderStyle == .tvCurated {
+                        tvCuratedTopBar
+                    } else {
+                        haLovelaceTopBar
                     }
 
-                    // Active Content
                     activeDashboardBody
                 }
                 .padding(.horizontal, HATVMetrics.screenHorizontalPadding)
-                .padding(.vertical, HATVMetrics.screenVerticalPadding)
+                .padding(.vertical, 22)
             }
             .onExitCommand {
                 if store.isShowingSubview {
@@ -171,6 +42,175 @@ struct DashboardsTabView: View {
             }
         }
     }
+
+    // MARK: - 1. Authentic Home Assistant `hui-root` Top App Bar
+
+    @ViewBuilder
+    private var haLovelaceTopBar: some View {
+        HStack(alignment: .center, spacing: 12) {
+            if store.isShowingSubview {
+                Button {
+                    store.navigateBackFromSubview()
+                } label: {
+                    Label("Back", systemImage: "chevron.left")
+                }
+                .buttonStyle(HAPillButtonStyle(isSelected: true, tint: theme.primaryAccent))
+
+                Text(store.currentLovelaceView?.title ?? store.displayTitle(for: store.selectedDashboard))
+                    .font(HATypography.sectionTitle)
+                    .lineLimit(1)
+            } else if let primaryViews = store.lovelaceConfig?.primaryViews, primaryViews.count > 1 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(primaryViews, id: \.view.id) { entry in
+                            let isSelected = entry.index == store.selectedViewIndex
+                            let labelText = viewTabLabel(for: entry.view)
+                            Button {
+                                store.selectPrimaryView(index: entry.index)
+                            } label: {
+                                HStack(spacing: 7) {
+                                    Image(
+                                        systemName: HAIconResolver.symbolName(
+                                            forRawIcon: entry.view.icon,
+                                            fallback: "square.grid.2x2"
+                                        )
+                                    )
+                                    .font(.system(size: 14, weight: .semibold))
+
+                                    if !labelText.isEmpty {
+                                        Text(labelText)
+                                            .lineLimit(1)
+                                    }
+                                }
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: isSelected, tint: theme.primaryAccent))
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            } else {
+                HStack(spacing: 10) {
+                    Image(systemName: HAIconResolver.symbolName(forRawIcon: store.selectedDashboard.icon, fallback: "house.fill"))
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(theme.primaryAccent)
+                    Text(store.displayTitle(for: store.selectedDashboard))
+                        .font(HATypography.pageTitle)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: 10)
+
+            HStack(spacing: 8) {
+                Button {
+                    isShowingQuickSearch = true
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                }
+                .buttonStyle(HAPillButtonStyle())
+
+                if store.dashboards.count > 1 {
+                    Menu {
+                        ForEach(store.dashboards) { dashboard in
+                            Button {
+                                store.setDashboardRenderStyle(.haFaithful)
+                                Task { await store.selectDashboard(dashboard, persistSelection: true) }
+                            } label: {
+                                Label(
+                                    store.displayTitle(for: dashboard),
+                                    systemImage: dashboard.id == store.selectedDashboard.id
+                                        ? "checkmark.circle.fill"
+                                        : HAIconResolver.symbolName(forRawIcon: dashboard.icon)
+                                )
+                            }
+                        }
+                    } label: {
+                        Label(store.displayTitle(for: store.selectedDashboard), systemImage: "rectangle.stack.fill")
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(HAPillButtonStyle(isSelected: true, tint: theme.primaryAccent))
+                }
+
+                Button {
+                    isShowingThemePicker = true
+                } label: {
+                    Label(themeButtonLabel, systemImage: "paintbrush.fill")
+                        .lineLimit(1)
+                }
+                .buttonStyle(HAPillButtonStyle())
+
+                Button {
+                    store.setDashboardRenderStyle(.tvCurated)
+                } label: {
+                    Label("TV View", systemImage: "appletv.fill")
+                }
+                .buttonStyle(HAPillButtonStyle())
+            }
+        }
+        .padding(.top, 4)
+        .focusSection()
+    }
+
+    // MARK: - 2. Optional Apple TV Curated Top Bar
+
+    @ViewBuilder
+    private var tvCuratedTopBar: some View {
+        HStack(alignment: .center, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(store.instanceConfig?.locationName ?? "Smart Home")
+                    .font(HATypography.pageTitle)
+                    .lineLimit(1)
+
+                HStack(spacing: 8) {
+                    HATVStatusPill(
+                        title: "\(store.lightsOnCount) Lights",
+                        symbolName: "lightbulb.fill",
+                        tint: store.lightsOnCount > 0 ? .haActiveAmber : .secondary
+                    )
+                    HATVStatusPill(
+                        title: "\(store.activeClimateCount) Climate",
+                        symbolName: "thermometer.medium",
+                        tint: store.activeClimateCount > 0 ? .haClimateHeat : .secondary
+                    )
+                    HATVStatusPill(
+                        title: "\(store.activeMediaCount) Media",
+                        symbolName: "play.tv.fill",
+                        tint: store.activeMediaCount > 0 ? .haMediaPurple : .secondary
+                    )
+                }
+            }
+
+            Spacer()
+
+            HStack(spacing: 8) {
+                Button {
+                    isShowingQuickSearch = true
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                }
+                .buttonStyle(HAPillButtonStyle())
+
+                Button {
+                    store.setDashboardRenderStyle(.haFaithful)
+                } label: {
+                    Label("HA Lovelace", systemImage: "rectangle.3.group.fill")
+                }
+                .buttonStyle(HAPillButtonStyle(isSelected: true, tint: theme.primaryAccent))
+
+                Button {
+                    isShowingThemePicker = true
+                } label: {
+                    Label(themeButtonLabel, systemImage: "paintbrush.fill")
+                        .lineLimit(1)
+                }
+                .buttonStyle(HAPillButtonStyle())
+            }
+        }
+        .padding(.top, 4)
+        .focusSection()
+    }
+
+    // MARK: - 3. Active Dashboard Body
 
     @ViewBuilder
     private var activeDashboardBody: some View {
@@ -200,33 +240,12 @@ struct DashboardsTabView: View {
         } else if store.lovelaceConfig?.isStrategyGenerated == true {
             strategyGeneratedCanvas(strategyType: store.lovelaceConfig?.strategyType, viewTitle: store.selectedDashboard.title)
         } else {
-            VStack(alignment: .leading, spacing: 16) {
-                let customDashboards = store.dashboards.filter { $0.normalizedURLPath != nil }
-                if !customDashboards.isEmpty {
-                    HACardSurface(padding: 14) {
-                        HStack(spacing: 12) {
-                            Image(systemName: "rectangle.3.group.fill")
-                                .foregroundStyle(Color.haPrimary)
-                            Text("'\(store.selectedDashboard.title)' is Home Assistant's auto-generated overview. Pick a custom Lovelace dashboard:")
-                                .font(HATypography.caption)
-                                .foregroundStyle(Color.secondary)
-                            Spacer()
-                            ForEach(customDashboards.prefix(4)) { dash in
-                                Button(dash.title) {
-                                    Task { await store.selectDashboard(dash) }
-                                }
-                                .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
-                            }
-                        }
-                    }
-                    .focusSection()
-                }
-                TVSmartHomeView(store: store)
-            }
+            haGeneratedStatesOverview
         }
     }
 
-    /// Synthesizes built-in Home Assistant `src/panels/lovelace/strategies` (`areas`, `map`, `energy`, `home`, `original-states`)!
+    /// Synthesizes built-in Home Assistant `src/panels/lovelace/strategies` (`areas`, `map`, `energy`, `home`, `original-states`)
+    /// just like the official Home Assistant iOS & Android apps!
     @ViewBuilder
     private func strategyGeneratedCanvas(strategyType: String?, viewTitle: String) -> some View {
         let lower = strategyType?.lowercased() ?? ""
@@ -260,8 +279,174 @@ struct DashboardsTabView: View {
                 )
             }
         } else {
-            TVSmartHomeView(store: store)
+            haGeneratedStatesOverview
         }
+    }
+
+    /// Faithful Home Assistant `generate-lovelace-config.ts` (`original-states` / `home`) fallback when a user manually selects
+    /// an unconfigured Overview: renders top `hui-view-badges` (`person.*`, `weather.*`, `sun.sun`, `alarm_control_panel.*`,
+    /// active `update.*`) + multi-column Lovelace `EntitiesCardView` cards per Area & Domain!
+    @ViewBuilder
+    private var haGeneratedStatesOverview: some View {
+        let customDashboards = store.dashboards.filter { $0.normalizedURLPath != nil }
+        let autoBadges = synthesizedOverviewBadges
+        let syntheticCards = synthesizedOverviewCards
+        let columns = LovelaceLayoutEngine.distributeMasonryColumns(cards: syntheticCards, columnCount: 3)
+
+        VStack(alignment: .leading, spacing: 18) {
+            if !customDashboards.isEmpty {
+                HACardSurface(padding: 12) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "rectangle.stack.fill")
+                            .foregroundStyle(theme.primaryAccent)
+                        Text("Switch to custom Lovelace dashboard:")
+                            .font(HATypography.caption)
+                            .foregroundStyle(Color.secondary)
+                        Spacer()
+                        ForEach(customDashboards.prefix(5)) { dash in
+                            Button(store.displayTitle(for: dash)) {
+                                Task { await store.selectDashboard(dash, persistSelection: true) }
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: true, tint: theme.primaryAccent))
+                        }
+                    }
+                }
+                .focusSection()
+            }
+
+            if !autoBadges.isEmpty {
+                LovelaceBadgeStripView(badges: autoBadges, store: store, alignment: .center)
+                    .focusSection()
+            }
+
+            if !syntheticCards.isEmpty {
+                HStack(alignment: .top, spacing: 16) {
+                    ForEach(Array(columns.enumerated()), id: \.offset) { _, colCards in
+                        VStack(alignment: .leading, spacing: 14) {
+                            ForEach(colCards) { card in
+                                LovelaceCardRouterView(card: card, store: store)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        .focusSection()
+                    }
+                }
+            }
+        }
+    }
+
+    private var synthesizedOverviewBadges: [LovelaceBadgeConfig] {
+        var list: [LovelaceBadgeConfig] = []
+        let persons = store.entities.values
+            .filter { $0.domain == .person && store.isPrimaryVisibleEntity($0.entityID) }
+            .sorted { $0.friendlyName.localizedCaseInsensitiveCompare($1.friendlyName) == .orderedAscending }
+        for p in persons {
+            list.append(
+                LovelaceBadgeConfig(
+                    id: "auto-badge-\(p.entityID)",
+                    entityID: p.entityID,
+                    showName: true,
+                    showState: true,
+                    showIcon: true,
+                    showEntityPicture: true
+                )
+            )
+        }
+
+        let weathers = store.entities.values
+            .filter { $0.domain == .weather && store.isPrimaryVisibleEntity($0.entityID) }
+            .sorted { $0.friendlyName.localizedCaseInsensitiveCompare($1.friendlyName) == .orderedAscending }
+        for w in weathers.prefix(2) {
+            list.append(
+                LovelaceBadgeConfig(
+                    id: "auto-badge-\(w.entityID)",
+                    entityID: w.entityID,
+                    showName: true,
+                    showState: true,
+                    showIcon: true
+                )
+            )
+        }
+
+        if let sun = store.entities["sun.sun"] {
+            list.append(
+                LovelaceBadgeConfig(
+                    id: "auto-badge-\(sun.entityID)",
+                    entityID: sun.entityID,
+                    showName: false,
+                    showState: true,
+                    showIcon: true
+                )
+            )
+        }
+
+        let updates = store.entities.values
+            .filter { $0.domain == .update && $0.isActive }
+            .sorted { $0.friendlyName.localizedCaseInsensitiveCompare($1.friendlyName) == .orderedAscending }
+        for u in updates.prefix(4) {
+            list.append(
+                LovelaceBadgeConfig(
+                    id: "auto-badge-\(u.entityID)",
+                    entityID: u.entityID,
+                    showName: true,
+                    showState: true,
+                    showIcon: true
+                )
+            )
+        }
+        return list
+    }
+
+    private var synthesizedOverviewCards: [LovelaceCardConfig] {
+        var cards: [LovelaceCardConfig] = []
+
+        if let weather = store.entities.values.first(where: { $0.domain == .weather && store.isPrimaryVisibleEntity($0.entityID) }) {
+            cards.append(
+                LovelaceCardConfig(
+                    json: ["type": .string("weather-forecast"), "entity": .string(weather.entityID), "show_forecast": .bool(true)],
+                    idPrefix: "auto-weather"
+                )
+            )
+        }
+
+        for cam in store.visibleCameras.prefix(6) {
+            cards.append(
+                LovelaceCardConfig(
+                    json: ["type": .string("picture-entity"), "entity": .string(cam.entityID)],
+                    idPrefix: "auto-cam-\(cam.entityID)"
+                )
+            )
+        }
+
+        let climates = store.entities.values
+            .filter { $0.domain == .climate && !$0.isUnavailable && store.isPrimaryVisibleEntity($0.entityID) }
+            .sorted { $0.friendlyName.localizedCaseInsensitiveCompare($1.friendlyName) == .orderedAscending }
+        for climate in climates {
+            cards.append(
+                LovelaceCardConfig(
+                    json: ["type": .string("thermostat"), "entity": .string(climate.entityID)],
+                    idPrefix: "auto-clim-\(climate.entityID)"
+                )
+            )
+        }
+
+        for area in store.areas {
+            let areaEntities = store.entities(in: area)
+                .filter { ![.camera, .climate, .weather].contains($0.domain) }
+                .prefix(10)
+            guard !areaEntities.isEmpty else { continue }
+            cards.append(
+                LovelaceCardConfig(
+                    json: [
+                        "type": .string("entities"),
+                        "title": .string(area.name),
+                        "entities": .array(areaEntities.map { .string($0.entityID) }),
+                    ],
+                    idPrefix: "auto-area-\(area.areaID)"
+                )
+            )
+        }
+        return cards
     }
 
     private var themeButtonLabel: String {
@@ -269,16 +454,6 @@ struct DashboardsTabView: View {
             return serverTheme.name
         }
         return store.backgroundPreset.shortTitle
-    }
-
-    private var headerTitle: String {
-        if store.dashboardRenderStyle == .tvCurated {
-            return store.instanceConfig?.locationName ?? "Smart Home"
-        }
-        if store.isShowingSubview, let viewTitle = store.currentLovelaceView?.title, !viewTitle.isEmpty {
-            return viewTitle
-        }
-        return store.selectedDashboard.title
     }
 
     private func viewTabLabel(for view: LovelaceViewConfig) -> String {

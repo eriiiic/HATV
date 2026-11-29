@@ -90,6 +90,15 @@ struct StackCardView: View {
         if card.kind == .stackInCard, card.raw["mode"]?.stringValue?.lowercased() == "horizontal" {
             return .horizontal
         }
+        if card.kind == .layoutWrapper {
+            let layoutType = card.raw["layout_type"]?.stringValue?.lowercased() ?? ""
+            if layoutType.contains("horizontal") {
+                return .horizontal
+            }
+            if layoutType.contains("grid") || layoutType.contains("masonry") || card.childCards.count > 1 {
+                return .grid
+            }
+        }
         return .vertical
     }
 }

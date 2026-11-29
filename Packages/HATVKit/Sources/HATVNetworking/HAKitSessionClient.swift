@@ -175,6 +175,22 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         return [HADashboardSummary.defaultOverview] + list
     }
 
+    /// Queries Home Assistant's user & system frontend preferences (`frontend/get_user_data` and
+    /// `frontend/get_system_data` with `key: "core"`) to resolve the exact `default_panel` dashboard
+    /// configured on Home Assistant (matching `getDefaultPanelUrlPath` in `home-assistant/frontend`).
+    public func fetchDefaultPanelURLPath() async -> String? {
+        for wsType in ["frontend/get_user_data", "frontend/get_system_data"] {
+            if let data = try? await send(HARequest(type: .webSocket(wsType), data: ["key": "core"])),
+               case .dictionary(let dict) = data,
+               let valueObj = dict["value"] as? [String: Any],
+               let panel = (valueObj["default_panel"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !panel.isEmpty {
+                return panel
+            }
+        }
+        return nil
+    }
+
     public func fetchLovelaceConfig(urlPath: String?) async throws -> HAJSONObject {
         var payload: [String: Any] = ["force": false]
         if let urlPath, !urlPath.isEmpty {
@@ -275,6 +291,8 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
             return nil
         }
 
+        let cssVarRegex = try? NSRegularExpression(pattern: #"var\(\s*--([a-zA-Z0-9_-]+)(?:\s*,\s*([^)]+))?\)"#)
+
         let parsedThemes: [HAServerTheme] = rawThemesDict.keys.sorted {
             $0.localizedCaseInsensitiveCompare($1) == .orderedAscending
         }.compactMap { themeName in
@@ -283,14 +301,15 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
             for (k, v) in themeObj where k != "modes" {
                 if let s = stringified(v) { mergedVars[k] = s }
             }
+            // Match `apply_themes_on_element.ts` in dark mode: merge `modes.dark` directly over top-level vars
+            // without polluting dark mode with `modes.light` variables!
             if let modes = themeObj["modes"] as? [String: Any] {
-                if let lightVars = modes["light"] as? [String: Any] {
-                    for (k, v) in lightVars {
-                        if let s = stringified(v) { mergedVars[k] = s }
-                    }
-                }
                 if let darkVars = modes["dark"] as? [String: Any] {
                     for (k, v) in darkVars {
+                        if let s = stringified(v) { mergedVars[k] = s }
+                    }
+                } else if let lightVars = modes["light"] as? [String: Any] {
+                    for (k, v) in lightVars where mergedVars[k] == nil {
                         if let s = stringified(v) { mergedVars[k] = s }
                     }
                 }
@@ -300,17 +319,30 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
                 guard var val = mergedVars[key]?.trimmingCharacters(in: .whitespacesAndNewlines), !val.isEmpty else {
                     return nil
                 }
-                for _ in 0..<3 {
-                    guard val.hasPrefix("var(--"), let close = val.firstIndex(of: ")") else { break }
-                    let inner = val[val.index(val.startIndex, offsetBy: 6)..<close]
-                    let refKey = inner.split(separator: ",").first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? ""
-                    if let next = mergedVars[refKey] {
-                        val = next.trimmingCharacters(in: .whitespacesAndNewlines)
-                    } else {
-                        break
+                if let cssVarRegex {
+                    for _ in 0..<4 {
+                        guard val.contains("var(--") else { break }
+                        let ns = val as NSString
+                        let matches = cssVarRegex.matches(in: val, range: NSRange(location: 0, length: ns.length))
+                        guard !matches.isEmpty else { break }
+                        var updated = val
+                        var changed = false
+                        for match in matches.reversed() {
+                            let refKey = ns.substring(with: match.range(at: 1))
+                            let fallback: String? = match.range(at: 2).location != NSNotFound
+                                ? ns.substring(with: match.range(at: 2)).trimmingCharacters(in: .whitespacesAndNewlines)
+                                : nil
+                            if let replacement = mergedVars[refKey]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? fallback,
+                               let swiftRange = Range(match.range, in: updated) {
+                                updated.replaceSubrange(swiftRange, with: replacement)
+                                changed = true
+                            }
+                        }
+                        val = updated
+                        if !changed { break }
                     }
                 }
-                return val.hasPrefix("var(") ? nil : val
+                return val.contains("var(--") ? nil : val
             }
 
             let radiusRaw = resolveVar("ha-card-border-radius")?
@@ -325,7 +357,7 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
                 primaryBackgroundColor: resolveVar("primary-background-color"),
                 cardBackgroundColor: resolveVar("ha-card-background") ?? resolveVar("card-background-color"),
                 cardBorderRadius: radius,
-                lovelaceBackground: resolveVar("lovelace-background")
+                lovelaceBackground: resolveVar("lovelace-background") ?? resolveVar("ha-panel-background")
             )
         }
 

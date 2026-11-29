@@ -51,6 +51,7 @@ struct TileCardView: View {
         if let entityID = card.entityID, let entity = store.entity(for: entityID) {
             let customColor = HAEntityColor.resolveLovelaceColor(card.color, fallbackEntity: entity)
             let isVertical = card.vertical || card.kind == .button
+            let hasBottomRow = !card.features.isEmpty || !card.headingBadges.isEmpty
 
             HATVEntityTile(
                 entity: entity,
@@ -59,7 +60,7 @@ struct TileCardView: View {
                 customIcon: card.icon,
                 customColor: customColor,
                 vertical: isVertical,
-                hasFeatures: !card.features.isEmpty,
+                hasFeatures: hasBottomRow,
                 onTap: {
                     Task {
                         if let tap = card.tapAction {
@@ -77,6 +78,9 @@ struct TileCardView: View {
                 features: {
                     if !card.features.isEmpty {
                         CardFeaturesBarView(features: card.features, entity: entity, store: store)
+                    }
+                    if !card.headingBadges.isEmpty {
+                        LovelaceBadgeStripView(badges: card.headingBadges, store: store, alignment: .leading)
                     }
                 }
             )

@@ -1,4 +1,5 @@
 import Foundation
+import HATVDesignSystem
 import HATVIconic
 import HATVLovelace
 import HATVModels
@@ -208,5 +209,68 @@ struct HATVAppTests {
             entityCategory: "diagnostic"
         )
         #expect(!store.isPrimaryVisibleEntity("sensor.rssi"))
+    }
+
+    @Test("AppStore scores custom Lovelace dashboards (selecting rich Matemale over Map/stubs) and resolves media-source://image/ entity wallpapers")
+    func candidateDashboardScoringAndEntityWallpapers() {
+        let mapDash = HADashboardSummary(id: "map", urlPath: "map", title: "Map")
+        let statusDash = HADashboardSummary(id: "status", urlPath: "status", title: "Status")
+        let stubMatemale = HADashboardSummary(id: "mat-1", urlPath: "matemale-empty", title: "Matemale")
+        let richMatemale = HADashboardSummary(id: "mat-2", urlPath: "lovelace-matemale", title: "Matemale")
+
+        let emptyConfig = LovelaceDashboardConfig(views: [])
+        let mapConfig = LovelaceDashboardConfig(views: [], isStrategyGenerated: true, strategyType: "map")
+        let statusConfig = LovelaceDashboardConfig(
+            views: [
+                LovelaceViewConfig(
+                    id: "v1",
+                    title: "Status",
+                    cards: [LovelaceCardConfig(json: ["type": .string("entities")], idPrefix: "c1")]
+                ),
+            ]
+        )
+        let richMatemaleConfig = LovelaceDashboardConfig(
+            title: "Matemale",
+            backgroundImagePath: "/local/matemale-bg.jpg",
+            views: [
+                LovelaceViewConfig(
+                    id: "home",
+                    title: "Accueil",
+                    badges: [LovelaceBadgeConfig(id: "b1", entityID: "person.eric")],
+                    cards: [LovelaceCardConfig(json: ["type": .string("thermostat")], idPrefix: "t1")]
+                ),
+                LovelaceViewConfig(
+                    id: "cams",
+                    title: "Caméras",
+                    cards: [LovelaceCardConfig(json: ["type": .string("picture-entity")], idPrefix: "p1")]
+                ),
+            ]
+        )
+
+        let mapScore = AppStore.scoreCandidateDashboard(mapDash, config: mapConfig, locationName: "Matemale")
+        let statusScore = AppStore.scoreCandidateDashboard(statusDash, config: statusConfig, locationName: "Matemale")
+        let stubScore = AppStore.scoreCandidateDashboard(stubMatemale, config: emptyConfig, locationName: "Matemale")
+        let richScore = AppStore.scoreCandidateDashboard(richMatemale, config: richMatemaleConfig, locationName: "Matemale")
+
+        #expect(richScore > statusScore)
+        #expect(richScore > stubScore)
+        #expect(statusScore > mapScore)
+
+        let store = AppStore()
+        store.dashboards = [.defaultOverview, mapDash, statusDash, stubMatemale, richMatemale]
+        #expect(store.displayTitle(for: stubMatemale) == "Matemale (matemale-empty)")
+        #expect(store.displayTitle(for: richMatemale) == "Matemale (lovelace-matemale)")
+        #expect(store.displayTitle(for: statusDash) == "Status")
+
+        store.entities["image.chalet_bg"] = HAEntitySnapshot(
+            entityID: "image.chalet_bg",
+            state: "2026-11-29",
+            attributes: ["entity_picture": .string("/api/image_proxy/image.chalet_bg?token=abc")]
+        )
+        store.lovelaceConfig = LovelaceDashboardConfig(
+            backgroundImagePath: "media-source://image/image.chalet_bg",
+            views: [LovelaceViewConfig(id: "v", title: "Home")]
+        )
+        #expect(store.effectiveBackgroundImageSource == "/api/image_proxy/image.chalet_bg?token=abc")
     }
 }

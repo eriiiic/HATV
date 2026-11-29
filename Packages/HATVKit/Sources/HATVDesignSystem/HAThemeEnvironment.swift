@@ -2,7 +2,8 @@ import HATVModels
 import SwiftUI
 
 /// Active theme configuration propagated through SwiftUI `EnvironmentValues`.
-/// Supports **real Home Assistant server themes** (`frontend/get_themes`) alongside Apple TV presets!
+/// Supports **real Home Assistant server themes** (`frontend/get_themes`) alongside Apple TV presets,
+/// including CSS gradient backgrounds and automatic dark-mode contrast protection for light-only HA themes.
 public struct HAThemeConfiguration: Equatable, Sendable {
     public let backgroundPreset: HATVBackgroundPreset
     public let colorPreset: HATVColorThemePreset
@@ -20,12 +21,27 @@ public struct HAThemeConfiguration: Equatable, Sendable {
 
     public var primaryBackgroundColor: Color? {
         guard backgroundPreset == .haDefault else { return nil }
-        return serverTheme?.primaryBackgroundColor.flatMap { HAEntityColor.resolveLovelaceColor($0) }
+        guard let rawBG = serverTheme?.primaryBackgroundColor,
+              let parsed = HAEntityColor.resolveLovelaceColor(rawBG) else {
+            return nil
+        }
+        if let lum = HAEntityColor.relativeLuminance(of: rawBG), lum > 0.55 {
+            return Color(red: 0.08, green: 0.085, blue: 0.095)
+        }
+        return parsed
+    }
+
+    public var lovelaceGradientColors: [Color]? {
+        guard backgroundPreset == .haDefault else { return nil }
+        return HAEntityColor.extractCSSGradientColors(from: serverTheme?.lovelaceBackground)
     }
 
     public var cardSurfaceColor: Color {
         if let rawCard = serverTheme?.cardBackgroundColor,
            let parsed = HAEntityColor.resolveLovelaceColor(rawCard) {
+            if let lum = HAEntityColor.relativeLuminance(of: rawCard), lum > 0.55 {
+                return Color(red: 0.13, green: 0.135, blue: 0.148)
+            }
             return parsed
         }
 
@@ -50,16 +66,16 @@ public struct HAThemeConfiguration: Equatable, Sendable {
             return 1.0
         }
         switch colorPreset {
-        case .liquidGlass: return 0.72
-        default: return 0.96
+        case .liquidGlass: return 0.74
+        default: return 0.90
         }
     }
 
     public var cardBorderOpacity: Double {
         switch colorPreset {
         case .liquidGlass: return 0.20
-        case .mushroomSoft: return 0.06
-        default: return 0.10
+        case .mushroomSoft: return 0.08
+        default: return 0.11
         }
     }
 
