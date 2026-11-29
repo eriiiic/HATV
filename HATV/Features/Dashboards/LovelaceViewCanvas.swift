@@ -42,7 +42,8 @@ struct LovelaceViewCanvas: View {
     private var sectionsCanvas: some View {
         let visibleSections = viewConfig.sections.filter { section in
             section.isVisible(using: store.entity(for:))
-                && section.cards.contains(where: { $0.isVisible(using: store.entity(for:)) })
+                && (section.cards.contains(where: { $0.isVisible(using: store.entity(for:)) })
+                    || section.badges.contains(where: { $0.isVisible(using: store.entity(for:)) }))
         }
         let sectionRows = LovelaceLayoutEngine.packSectionRows(
             sections: visibleSections,
@@ -79,7 +80,7 @@ struct LovelaceViewCanvas: View {
                 HATVSectionHeader(title: title)
             }
             if !section.badges.isEmpty {
-                LovelaceBadgeStripView(badges: section.badges, store: store)
+                LovelaceBadgeStripView(badges: section.badges, store: store, alignment: .leading)
             }
 
             ForEach(Array(cardRows.enumerated()), id: \.offset) { _, cardRow in

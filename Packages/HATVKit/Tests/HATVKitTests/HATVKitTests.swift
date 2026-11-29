@@ -389,4 +389,133 @@ struct HATVKitTests {
         #expect(bubblePopup.isHiddenBubblePopup)
         #expect(bubblePopup.bubblePopupHash == "#salon")
     }
+
+    @Test("Badges, UI-Lovelace-Minimalist button_card_templates, decluttering_templates, and theme luminance guards")
+    func badgesTemplatesAndThemeLuminance() {
+        // 1. `display_type: complete`, `display_type: minimal`, `entity-filter`, `state-label`, & `custom:mushroom-template-badge`
+        let completeBadge = LovelaceBadgeConfig.parse(
+            from: .object([
+                "type": .string("entity"),
+                "entity": .string("sensor.outdoor_temp"),
+                "display_type": .string("complete"),
+                "state_content": .array([.string("state"), .string("humidity")]),
+            ]),
+            index: 0
+        )
+        #expect(completeBadge?.showName == true)
+        #expect(completeBadge?.showState == true)
+        #expect(completeBadge?.stateContent == ["state", "humidity"])
+
+        let minimalBadge = LovelaceBadgeConfig.parse(
+            from: .object([
+                "type": .string("entity"),
+                "entity": .string("person.eric"),
+                "display_type": .string("minimal"),
+                "show_entity_picture": .bool(true),
+            ]),
+            index: 1
+        )
+        #expect(minimalBadge?.showState == false)
+        #expect(minimalBadge?.showEntityPicture == true)
+
+        let filterBadge = LovelaceBadgeConfig.parse(
+            from: .object([
+                "type": .string("entity-filter"),
+                "entities": .array([.string("light.salon"), .string("light.cuisine")]),
+                "state_filter": .array([.string("on")]),
+            ]),
+            index: 2
+        )
+        #expect(filterBadge?.filterEntities.count == 2)
+        #expect(filterBadge?.stateFilter == ["on"])
+
+        let mushroomBadge = LovelaceBadgeConfig.parse(
+            from: .object([
+                "type": .string("custom:mushroom-template-badge"),
+                "content": .string("{{ states('sensor.temp') }}"),
+                "label": .string("Salon"),
+                "icon": .string("mdi:thermometer"),
+                "color": .string("orange"),
+            ]),
+            index: 3
+        )
+        #expect(mushroomBadge?.contentTemplate == "{{ states('sensor.temp') }}")
+        #expect(mushroomBadge?.labelTemplate == "Salon")
+
+        // 2. `button_card_templates`, `variables:`, `decluttering_templates`, and badge-only section `hasContent`
+        let dash = LovelaceDashboardConfig(json: [
+            "title": .string("Matemale"),
+            "background": .object([
+                "image": .string("/local/chalet.jpg"),
+                "opacity": .number(85),
+            ]),
+            "button_card_templates": .object([
+                "card_thermostat": .object([
+                    "icon": .string("mdi:thermostat"),
+                ]),
+            ]),
+            "decluttering_templates": .object([
+                "light_tile": .object([
+                    "card": .object([
+                        "type": .string("tile"),
+                        "entity": .string("[[entity]]"),
+                        "name": .string("[[title]]"),
+                    ]),
+                ]),
+            ]),
+            "views": .array([
+                .object([
+                    "title": .string("Accueil"),
+                    "type": .string("sections"),
+                    "sections": .array([
+                        .object([
+                            "badges": .array([.string("person.eric")]),
+                            "cards": .array([]),
+                        ]),
+                        .object([
+                            "cards": .array([
+                                .object([
+                                    "type": .string("custom:button-card"),
+                                    "template": .string("card_thermostat"),
+                                    "variables": .object([
+                                        "ulm_card_thermostat_entity": .string("climate.salon"),
+                                        "ulm_card_thermostat_name": .string("Salon"),
+                                        "entity_1": .object(["entity_id": .string("light.salon")]),
+                                    ]),
+                                ]),
+                                .object([
+                                    "type": .string("custom:decluttering-card"),
+                                    "template": .string("light_tile"),
+                                    "variables": .array([
+                                        .object(["entity": .string("light.cuisine")]),
+                                        .object(["title": .string("Cuisine")]),
+                                    ]),
+                                ]),
+                            ]),
+                        ]),
+                    ]),
+                ]),
+            ]),
+        ])
+
+        #expect(dash.backgroundOpacity == 0.85)
+        #expect(dash.views.first?.hasContent == true)
+        let cards = dash.views.first?.sections.last?.cards ?? []
+        #expect(cards.count == 2)
+        #expect(cards.first?.entityID == "climate.salon")
+        #expect(cards.first?.kind == .mushroomClimate)
+        #expect(cards.first?.title == "Salon")
+        #expect(cards.first?.headingBadges.count == 1)
+        #expect(cards.last?.kind == .tile)
+        #expect(cards.last?.entityID == "light.cuisine")
+        #expect(cards.last?.title == "Cuisine")
+
+        // 3. Light-only server theme luminance protection & CSS gradient stops
+        #expect((HAEntityColor.relativeLuminance(of: "#fafafa") ?? 0) > 0.9)
+        #expect((HAEntityColor.relativeLuminance(of: "#111111") ?? 1) < 0.1)
+        let gradientStops = HAEntityColor.extractCSSGradientColors(
+            from: "linear-gradient(135deg, #0d1117 0%, rgba(24, 188, 242, 0.45) 100%)"
+        )
+        #expect(gradientStops?.count == 2)
+    }
 }

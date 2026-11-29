@@ -51,7 +51,7 @@ struct SettingsTabView: View {
                             }
 
                             HStack(spacing: 28) {
-                                diagnosticMetric(title: "HATV Build", value: "2026.11 (v2.2)")
+                                diagnosticMetric(title: "HATV Build", value: "2026.11 (v2.3)")
                                 diagnosticMetric(title: "Home Assistant", value: store.instanceConfig?.version ?? "—")
                                 diagnosticMetric(title: "Entities", value: "\(store.entities.count)")
                                 diagnosticMetric(title: "Areas", value: "\(store.areas.count)")

@@ -4,24 +4,36 @@ import HATVLovelace
 import HATVModels
 import SwiftUI
 
-/// Renders HACS `custom:mushroom-chips-card` horizontal pill rows (`back`, `weather`, `template`,
-/// `conditional`, `action`, `light`, and `entity` chips) with live Jinja2 evaluation.
+/// Renders HACS `custom:mushroom-chips-card` multi-row wrapping pill rows (`back`, `weather`, `template`,
+/// `conditional`, `action`, `light`, `alarm-control-panel`, and `entity` chips) with live Jinja2 evaluation and avatars.
 struct MushroomChipsCardView: View {
     let card: LovelaceCardConfig
     @Bindable var store: AppStore
+
+    private var chipAlignment: HorizontalAlignment {
+        switch card.raw["alignment"]?.stringValue?.lowercased() {
+        case "center": .center
+        case "end", "right": .trailing
+        default: .leading
+        }
+    }
 
     var body: some View {
         let resolvedChips = card.chips.compactMap(unwrapChip(_:))
 
         if !resolvedChips.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(resolvedChips) { chip in
+            HAFlowLayout(alignment: chipAlignment, horizontalSpacing: 8, verticalSpacing: 8) {
+                ForEach(resolvedChips) { chip in
+                    if chip.type == "spacer" {
+                        Spacer(minLength: 16)
+                            .frame(width: 24, height: 1)
+                    } else {
                         chipButton(for: chip)
                     }
                 }
-                .padding(.vertical, 2)
             }
+            .frame(maxWidth: .infinity, alignment: Alignment(horizontal: chipAlignment, vertical: .center))
+            .padding(.vertical, 2)
         }
     }
 
@@ -47,6 +59,7 @@ struct MushroomChipsCardView: View {
         let accent = HAEntityColor.resolveLovelaceColor(resolvedColorRaw, fallbackEntity: entity)
             ?? entity.map(HAEntityColor.accent(for:))
             ?? .haPrimary
+        let avatarSource = resolveChipAvatar(chip: chip, entity: entity)
 
         Button {
             Task {
@@ -54,7 +67,15 @@ struct MushroomChipsCardView: View {
             }
         } label: {
             HStack(spacing: 6) {
-                if let symbol = chipSymbol(chip: chip, entity: entity, resolvedIconRaw: resolvedIconRaw) {
+                if let avatarSource, !avatarSource.isEmpty {
+                    HAAuthenticatedImageView(source: avatarSource, store: store) {
+                        Image(systemName: "person.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(accent)
+                    }
+                    .frame(width: 22, height: 22)
+                    .clipShape(Circle())
+                } else if let symbol = chipSymbol(chip: chip, entity: entity, resolvedIconRaw: resolvedIconRaw) {
                     Image(systemName: symbol)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(accent)
@@ -63,7 +84,7 @@ struct MushroomChipsCardView: View {
                 if let label = chipText(chip: chip, entity: entity), !label.isEmpty {
                     Text(label)
                         .font(HATypography.captionBold)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.primary)
                         .lineLimit(1)
                 }
             }
@@ -75,6 +96,19 @@ struct MushroomChipsCardView: View {
                 cornerRadius: 18
             )
         )
+    }
+
+    private func resolveChipAvatar(chip: LovelaceChipConfig, entity: HAEntitySnapshot?) -> String? {
+        if let pic = chip.pictureTemplate {
+            let resolved = store.resolveTemplateText(pic) ?? pic
+            if !resolved.isEmpty && !resolved.contains("{{") {
+                return resolved
+            }
+        }
+        if chip.useEntityPicture, let entityPic = entity?.entityPicturePath, !entityPic.isEmpty {
+            return entityPic
+        }
+        return nil
     }
 
     private func handleChipTap(_ chip: LovelaceChipConfig, entity: HAEntitySnapshot?) async {
@@ -109,6 +143,12 @@ struct MushroomChipsCardView: View {
         if chip.type == "back" {
             return store.isShowingSubview ? "Back" : nil
         }
+        if chip.contentInfo == "none" {
+            return nil
+        }
+        if chip.contentInfo == "name" {
+            return entity?.friendlyName
+        }
         if chip.type == "weather", let entity {
             var parts: [String] = []
             if chip.showTemperature { parts.append(entity.formattedState) }
@@ -135,6 +175,7 @@ struct MushroomChipsCardView: View {
             card: LovelaceCardConfig(
                 json: [
                     "type": .string("custom:mushroom-chips-card"),
+                    "alignment": .string("center"),
                     "chips": .array([
                         .object(["type": .string("template"), "icon": .string("mdi:home"), "content": .string("21.5 °C")]),
                     ]),

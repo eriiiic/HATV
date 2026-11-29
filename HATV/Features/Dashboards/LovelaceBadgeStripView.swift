@@ -4,41 +4,81 @@ import HATVLovelace
 import HATVModels
 import SwiftUI
 
-/// Renders top-of-view or heading Home Assistant Lovelace badges (`hui-entity-badge`).
+/// Renders Home Assistant Lovelace badges (`hui-view-badges`, `hui-entity-badge`, `hui-state-label-badge`,
+/// `hui-entity-filter-badge`, `hui-alert-badge`, `hui-shortcut-badge`, `energy/*-total`, and `custom:mushroom-template-badge`)
+/// with multi-row centered flow wrapping and authentic `ha-badge` styling matching iPhone & Android Companion apps.
 struct LovelaceBadgeStripView: View {
+    @Environment(\.haTheme) private var theme
     let badges: [LovelaceBadgeConfig]
     @Bindable var store: AppStore
+    var alignment: HorizontalAlignment = .center
 
     var body: some View {
-        let visible = badges.filter { $0.isVisible(using: store.entity(for:)) }
-        if !visible.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(visible) { badge in
-                        badgeItem(badge)
-                    }
+        let expanded = expandBadges(badges)
+        if !expanded.isEmpty {
+            HAFlowLayout(alignment: alignment, horizontalSpacing: 8, verticalSpacing: 8) {
+                ForEach(expanded) { badge in
+                    badgeItem(badge)
                 }
-                .padding(.vertical, 2)
             }
+            .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment, vertical: .center))
+            .padding(.vertical, 2)
         }
     }
 
+    private func expandBadges(_ input: [LovelaceBadgeConfig]) -> [LovelaceBadgeConfig] {
+        var output: [LovelaceBadgeConfig] = []
+        let allowedFilterStates: (LovelaceBadgeConfig) -> Set<String> = { badge in
+            Set(badge.stateFilter.map { $0.lowercased() })
+        }
+
+        for badge in input {
+            guard badge.isVisible(using: store.entity(for:)) else { continue }
+
+            if badge.type == "entity-filter" {
+                let allowed = allowedFilterStates(badge)
+                for (idx, row) in badge.filterEntities.enumerated() where !row.entityID.isEmpty {
+                    guard let snap = store.entity(for: row.entityID) else { continue }
+                    if !allowed.isEmpty && !allowed.contains(snap.state.lowercased()) {
+                        continue
+                    }
+                    if !badge.filterConditions.isEmpty,
+                       !badge.filterConditions.allSatisfy({ $0.isSatisfied(using: store.entity(for:)) }) {
+                        continue
+                    }
+                    output.append(
+                        LovelaceBadgeConfig(
+                            id: "\(badge.id)-ef-\(idx)-\(row.entityID)",
+                            type: "entity",
+                            entityID: row.entityID,
+                            name: row.name ?? badge.name,
+                            icon: row.icon ?? badge.icon,
+                            color: badge.color,
+                            showName: row.name != nil || badge.showName,
+                            showState: badge.showState,
+                            showIcon: badge.showIcon,
+                            tapAction: row.tapAction ?? badge.tapAction
+                        )
+                    )
+                }
+            } else {
+                output.append(badge)
+            }
+        }
+        return output
+    }
+
+    @ViewBuilder
     private func badgeItem(_ badge: LovelaceBadgeConfig) -> some View {
         let entity = badge.entityID.flatMap(store.entity(for:))
-        let tint = HAEntityColor.resolveLovelaceColor(badge.color, fallbackEntity: entity)
-            ?? entity.map(HAEntityColor.accent(for:))
-            ?? .haAccent
-        let symbol = badge.icon.flatMap { HAIconResolver.symbolName(forRawIcon: $0) }
-            ?? entity.map(HAIconResolver.symbolName(for:))
-            ?? "circle.fill"
+        let resolvedColorRaw = badge.color.flatMap { store.resolveTemplateText($0) ?? $0 }
+        let tint = resolveBadgeTint(badge: badge, entity: entity, resolvedColorRaw: resolvedColorRaw)
+        let resolvedIconRaw = badge.icon.flatMap { store.resolveTemplateText($0) ?? $0 }
+        let symbol = resolveBadgeSymbol(badge: badge, entity: entity, resolvedIconRaw: resolvedIconRaw)
+        let avatarSource = resolveAvatarSource(badge: badge, entity: entity)
+        let texts = resolveBadgeTexts(badge: badge, entity: entity)
 
-        let textParts: [String] = [
-            badge.showName ? (badge.name ?? entity?.friendlyName) : nil,
-            badge.showState ? entity?.formattedState : nil,
-        ].compactMap { $0 }.filter { !$0.isEmpty }
-        let labelText = textParts.isEmpty ? (badge.name ?? entity?.formattedState ?? "") : textParts.joined(separator: " · ")
-
-        return Button {
+        Button {
             Task {
                 if let tap = badge.tapAction {
                     await store.executeLovelaceAction(tap, fallbackEntityID: badge.entityID)
@@ -47,24 +87,227 @@ struct LovelaceBadgeStripView: View {
                 }
             }
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: symbol)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(tint)
-                if !labelText.isEmpty {
-                    Text(labelText)
-                        .font(HATypography.captionBold)
-                        .lineLimit(1)
+            HStack(spacing: 8) {
+                if badge.showIcon {
+                    if let avatarSource, !avatarSource.isEmpty {
+                        HAAuthenticatedImageView(source: avatarSource, store: store) {
+                            Image(systemName: symbol)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(tint)
+                        }
+                        .frame(width: 28, height: 28)
+                        .clipShape(Circle())
+                    } else {
+                        Image(systemName: symbol)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(tint)
+                    }
+                }
+
+                if texts.label != nil || texts.content != nil {
+                    VStack(alignment: .leading, spacing: 1) {
+                        if let topLabel = texts.label, !topLabel.isEmpty {
+                            Text(topLabel)
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(Color.secondary)
+                                .lineLimit(1)
+                        }
+                        if let mainContent = texts.content, !mainContent.isEmpty {
+                            Text(mainContent)
+                                .font(HATypography.captionBold)
+                                .foregroundStyle(Color.primary)
+                                .lineLimit(1)
+                        }
+                    }
                 }
             }
+            .padding(.leading, (badge.showIcon && avatarSource != nil) ? 5 : 12)
+            .padding(.trailing, (texts.label == nil && texts.content == nil) ? 10 : 12)
+            .padding(.vertical, texts.label != nil ? 5 : 7)
+            .frame(minHeight: 36)
         }
-        .buttonStyle(HAPillButtonStyle(tint: tint, cornerRadius: 999))
+        .buttonStyle(HABadgeCapsuleButtonStyle(tint: tint))
+    }
+
+    private func resolveBadgeTint(
+        badge: LovelaceBadgeConfig,
+        entity: HAEntitySnapshot?,
+        resolvedColorRaw: String?
+    ) -> Color {
+        if badge.type == "alert" {
+            return HAEntityColor.resolveLovelaceColor(resolvedColorRaw, fallbackEntity: entity) ?? .haError
+        }
+        if badge.type.contains("mushroom-template") || badge.type == "shortcut" {
+            return HAEntityColor.resolveLovelaceColor(resolvedColorRaw, fallbackEntity: entity)
+                ?? entity.map(HAEntityColor.accent(for:))
+                ?? theme.primaryAccent
+        }
+        if let customColor = resolvedColorRaw, !customColor.isEmpty {
+            if let entity {
+                return entity.isActive
+                    ? (HAEntityColor.resolveLovelaceColor(customColor, fallbackEntity: entity) ?? theme.primaryAccent)
+                    : Color.secondary
+            }
+            return HAEntityColor.resolveLovelaceColor(customColor) ?? theme.primaryAccent
+        }
+        if let entity {
+            return HAEntityColor.accent(for: entity)
+        }
+        return theme.primaryAccent
+    }
+
+    private func resolveBadgeSymbol(
+        badge: LovelaceBadgeConfig,
+        entity: HAEntitySnapshot?,
+        resolvedIconRaw: String?
+    ) -> String {
+        if let resolvedIconRaw, !resolvedIconRaw.isEmpty, !resolvedIconRaw.contains("{{") {
+            return HAIconResolver.symbolName(forRawIcon: resolvedIconRaw)
+        }
+        if let entity {
+            return HAIconResolver.symbolName(for: entity)
+        }
+        switch badge.type {
+        case "power-total": return "bolt.fill"
+        case "gas-total": return "flame.fill"
+        case "water-total": return "drop.fill"
+        case "alert": return "exclamationmark.triangle.fill"
+        case "shortcut": return "arrow.up.forward.circle.fill"
+        default: return "circle.fill"
+        }
+    }
+
+    private func resolveAvatarSource(badge: LovelaceBadgeConfig, entity: HAEntitySnapshot?) -> String? {
+        if let rawPic = badge.imagePath {
+            let resolved = store.resolveTemplateText(rawPic) ?? rawPic
+            if !resolved.isEmpty && !resolved.contains("{{") {
+                return resolved
+            }
+        }
+        if badge.showEntityPicture || entity?.domain == .person {
+            if let entityPic = entity?.entityPicturePath, !entityPic.isEmpty {
+                return entityPic
+            }
+        }
+        return nil
+    }
+
+    private func resolveBadgeTexts(badge: LovelaceBadgeConfig, entity: HAEntitySnapshot?) -> (label: String?, content: String?) {
+        // 1. `custom:mushroom-template-badge` or `shortcut`
+        if badge.type.contains("mushroom-template") || badge.type == "shortcut" {
+            let top = badge.labelTemplate.flatMap { store.resolveTemplateText($0) }
+            let main = badge.contentTemplate.flatMap { store.resolveTemplateText($0) }
+                ?? badge.name
+                ?? entity?.formattedState
+            return (top?.isEmpty == true ? nil : top, main?.isEmpty == true ? nil : main)
+        }
+
+        // 2. Energy total badges (`power-total`, `gas-total`, `water-total`)
+        if badge.type == "power-total" || badge.type == "gas-total" || badge.type == "water-total" {
+            let ids: [String] = switch badge.type {
+            case "gas-total": store.energyPrefs?.gasIDs ?? []
+            case "water-total": store.energyPrefs?.waterIDs ?? []
+            default: store.energyPrefs?.gridConsumptionIDs ?? []
+            }
+            let firstSnap = ids.compactMap(store.entity(for:)).first
+            return (badge.name, firstSnap?.formattedState ?? badge.type.replacingOccurrences(of: "-total", with: "").capitalized)
+        }
+
+        // 3. Standard `entity`, `state-label`, & `alert` badges (`ha-badge` label + content layout)
+        let resolvedName = badge.name.flatMap { store.resolveTemplateText($0) ?? $0 } ?? entity?.friendlyName
+        let stateText = formatStateContent(badge: badge, entity: entity)
+
+        if badge.showState && badge.showName {
+            return (resolvedName, stateText)
+        }
+        if badge.showState {
+            return (nil, stateText)
+        }
+        if badge.showName {
+            return (nil, resolvedName)
+        }
+        return (nil, nil)
+    }
+
+    private func formatStateContent(badge: LovelaceBadgeConfig, entity: HAEntitySnapshot?) -> String? {
+        guard let entity else { return badge.name }
+        guard !badge.stateContent.isEmpty else {
+            return entity.formattedState
+        }
+
+        let parts: [String] = badge.stateContent.compactMap { token in
+            switch token {
+            case "state":
+                return entity.formattedState
+            case "name":
+                return badge.name ?? entity.friendlyName
+            case "last_changed", "last_updated":
+                return entity.secondaryStatus ?? entity.formattedState
+            default:
+                guard let attr = entity.attributes[token] else { return nil }
+                if let s = attr.stringValue, !s.isEmpty { return s }
+                if let d = attr.doubleValue {
+                    return d.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(d))" : String(format: "%.1f", d)
+                }
+                if let b = attr.boolValue { return b ? "On" : "Off" }
+                return nil
+            }
+        }
+        return parts.isEmpty ? entity.formattedState : parts.joined(separator: " · ")
+    }
+}
+
+/// Capsule button style matching Home Assistant's `ha-badge` (`var(--ha-card-background)`, 1pt divider border, `--badge-color` focus ring).
+private struct HABadgeCapsuleButtonStyle: ButtonStyle {
+    let tint: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        BodyView(configuration: configuration, tint: tint)
+    }
+
+    private struct BodyView: View {
+        @Environment(\.isFocused) private var isFocused
+        @Environment(\.haTheme) private var theme
+        let configuration: Configuration
+        let tint: Color
+
+        var body: some View {
+            configuration.label
+                .background {
+                    Capsule()
+                        .fill(theme.cardSurfaceColor.opacity(theme.cardFillOpacity))
+                    if isFocused {
+                        Capsule()
+                            .fill(tint.opacity(0.18))
+                    }
+                }
+                .overlay {
+                    Capsule()
+                        .strokeBorder(
+                            isFocused ? tint : Color.white.opacity(max(theme.cardBorderOpacity, 0.14)),
+                            lineWidth: isFocused ? 2 : 1
+                        )
+                }
+                .shadow(
+                    color: isFocused ? tint.opacity(0.30) : .black.opacity(0.18),
+                    radius: isFocused ? 10 : 3,
+                    y: isFocused ? 4 : 1
+                )
+                .scaleEffect(configuration.isPressed ? 0.96 : (isFocused ? 1.04 : 1.0))
+                .animation(.easeOut(duration: 0.14), value: isFocused)
+        }
     }
 }
 
 #Preview {
     ZStack {
         HATVAmbientBackground()
-        LovelaceBadgeStripView(badges: [], store: AppStore())
+        LovelaceBadgeStripView(
+            badges: [
+                LovelaceBadgeConfig(id: "b1", entityID: "sensor.salon", name: "Salon", showName: true, showState: true),
+                LovelaceBadgeConfig(id: "b2", type: "shortcut", contentTemplate: "Cameras", icon: "mdi:cctv", color: "cyan"),
+            ],
+            store: AppStore()
+        )
     }
 }

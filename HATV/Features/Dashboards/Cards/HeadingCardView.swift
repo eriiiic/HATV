@@ -44,7 +44,7 @@ struct HeadingCardView: View {
 
             if !card.headingBadges.isEmpty {
                 Spacer(minLength: 8)
-                LovelaceBadgeStripView(badges: card.headingBadges, store: store)
+                LovelaceBadgeStripView(badges: card.headingBadges, store: store, alignment: .trailing)
             }
         }
         .padding(.top, isSubtitle ? 2 : 6)

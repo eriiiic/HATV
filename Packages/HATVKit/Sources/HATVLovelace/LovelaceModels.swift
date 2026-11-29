@@ -8,10 +8,25 @@ public enum LovelaceViewLayoutKind: Equatable, Hashable, Sendable {
     case sidebar
 }
 
+public struct LovelaceTemplateContext: Equatable, Sendable {
+    public static let empty = LovelaceTemplateContext()
+    public let buttonCardTemplates: HAJSONObject
+    public let declutteringTemplates: HAJSONObject
+
+    public init(
+        buttonCardTemplates: HAJSONObject = [:],
+        declutteringTemplates: HAJSONObject = [:]
+    ) {
+        self.buttonCardTemplates = buttonCardTemplates
+        self.declutteringTemplates = declutteringTemplates
+    }
+}
+
 public struct LovelaceDashboardConfig: Equatable, Sendable {
     public let title: String?
     public let themeName: String?
     public let backgroundImagePath: String?
+    public let backgroundOpacity: Double?
     public let views: [LovelaceViewConfig]
     public let isStrategyGenerated: Bool
     public let strategyType: String?
@@ -20,6 +35,7 @@ public struct LovelaceDashboardConfig: Equatable, Sendable {
         title: String? = nil,
         themeName: String? = nil,
         backgroundImagePath: String? = nil,
+        backgroundOpacity: Double? = nil,
         views: [LovelaceViewConfig],
         isStrategyGenerated: Bool = false,
         strategyType: String? = nil
@@ -27,6 +43,7 @@ public struct LovelaceDashboardConfig: Equatable, Sendable {
         self.title = title
         self.themeName = themeName
         self.backgroundImagePath = backgroundImagePath
+        self.backgroundOpacity = backgroundOpacity
         self.views = views
         self.isStrategyGenerated = isStrategyGenerated
         self.strategyType = strategyType
@@ -36,17 +53,25 @@ public struct LovelaceDashboardConfig: Equatable, Sendable {
         self.title = json["title"]?.stringValue
         let rootTheme = json["theme"]?.stringValue
         let rootBG = LovelaceViewConfig.extractBackgroundImagePath(from: json["background"])
+        let rootBGOpacity = LovelaceViewConfig.extractBackgroundOpacity(from: json["background"])
+        let templateContext = LovelaceTemplateContext(
+            buttonCardTemplates: json["button_card_templates"]?.objectValue ?? [:],
+            declutteringTemplates: json["decluttering_templates"]?.objectValue ?? [:]
+        )
         let rawViews = json["views"]?.arrayValue?.compactMap(\.objectValue) ?? []
         self.views = rawViews.enumerated().map { index, dict in
             LovelaceViewConfig(
                 json: dict,
                 index: index,
                 fallbackThemeName: rootTheme,
-                fallbackBackgroundPath: rootBG
+                fallbackBackgroundPath: rootBG,
+                fallbackBackgroundOpacity: rootBGOpacity,
+                templateContext: templateContext
             )
         }
         self.themeName = rootTheme
         self.backgroundImagePath = rootBG
+        self.backgroundOpacity = rootBGOpacity
         self.strategyType = json["strategy"]?.objectValue?["type"]?.stringValue
         self.isStrategyGenerated = json["strategy"] != nil && self.views.isEmpty
     }
@@ -66,6 +91,7 @@ public struct LovelaceViewConfig: Identifiable, Equatable, Sendable {
     public let icon: String?
     public let themeName: String?
     public let backgroundImagePath: String?
+    public let backgroundOpacity: Double?
     public let viewType: String
     public let layoutKind: LovelaceViewLayoutKind
     public let isSubview: Bool
@@ -85,6 +111,7 @@ public struct LovelaceViewConfig: Identifiable, Equatable, Sendable {
         icon: String? = nil,
         themeName: String? = nil,
         backgroundImagePath: String? = nil,
+        backgroundOpacity: Double? = nil,
         viewType: String = "masonry",
         layoutKind: LovelaceViewLayoutKind = .masonry,
         isSubview: Bool = false,
@@ -103,6 +130,7 @@ public struct LovelaceViewConfig: Identifiable, Equatable, Sendable {
         self.icon = icon
         self.themeName = themeName
         self.backgroundImagePath = backgroundImagePath
+        self.backgroundOpacity = backgroundOpacity
         self.viewType = viewType
         self.layoutKind = layoutKind
         self.isSubview = isSubview
@@ -120,7 +148,9 @@ public struct LovelaceViewConfig: Identifiable, Equatable, Sendable {
         json: HAJSONObject,
         index: Int,
         fallbackThemeName: String? = nil,
-        fallbackBackgroundPath: String? = nil
+        fallbackBackgroundPath: String? = nil,
+        fallbackBackgroundOpacity: Double? = nil,
+        templateContext: LovelaceTemplateContext = .empty
     ) {
         let path = json["path"]?.stringValue
         let title = json["title"]?.stringValue ?? "View \(index + 1)"
@@ -131,6 +161,7 @@ public struct LovelaceViewConfig: Identifiable, Equatable, Sendable {
         self.icon = json["icon"]?.stringValue
         self.themeName = json["theme"]?.stringValue ?? fallbackThemeName
         self.backgroundImagePath = Self.extractBackgroundImagePath(from: json["background"]) ?? fallbackBackgroundPath
+        self.backgroundOpacity = Self.extractBackgroundOpacity(from: json["background"]) ?? fallbackBackgroundOpacity
         self.isSubview = json["subview"]?.boolValue ?? false
         self.strategyType = json["strategy"]?.objectValue?["type"]?.stringValue
         self.isStrategyGenerated = json["strategy"] != nil
@@ -138,12 +169,12 @@ public struct LovelaceViewConfig: Identifiable, Equatable, Sendable {
 
         let rawSections = json["sections"]?.arrayValue?.compactMap(\.objectValue) ?? []
         self.sections = rawSections.enumerated().map { secIndex, dict in
-            LovelaceSectionConfig(json: dict, index: secIndex)
+            LovelaceSectionConfig(json: dict, index: secIndex, templateContext: templateContext)
         }
 
         let rawCards = json["cards"]?.arrayValue?.compactMap(\.objectValue) ?? []
         self.cards = rawCards.enumerated().map { cardIndex, dict in
-            LovelaceCardConfig(json: dict, idPrefix: "\(viewID)-card-\(cardIndex)")
+            LovelaceCardConfig(json: dict, idPrefix: "\(viewID)-card-\(cardIndex)", templateContext: templateContext)
         }
 
         let explicitType = json["type"]?.stringValue?.lowercased()
@@ -173,14 +204,23 @@ public struct LovelaceViewConfig: Identifiable, Equatable, Sendable {
         }
 
         if let headerObj = json["header"]?.objectValue?["card"]?.objectValue {
-            self.headerCard = LovelaceCardConfig(json: headerObj, idPrefix: "\(viewID)-header")
+            self.headerCard = LovelaceCardConfig(json: headerObj, idPrefix: "\(viewID)-header", templateContext: templateContext)
         } else {
             self.headerCard = nil
         }
     }
 
     public var hasContent: Bool {
-        !cards.isEmpty || sections.contains(where: { !$0.cards.isEmpty }) || !badges.isEmpty || headerCard != nil
+        !cards.isEmpty
+            || sections.contains(where: { !$0.cards.isEmpty || !$0.badges.isEmpty })
+            || !badges.isEmpty
+            || headerCard != nil
+    }
+
+    public static func extractBackgroundOpacity(from value: HAJSONValue?) -> Double? {
+        guard let rawOpacity = value?.objectValue?["opacity"]?.doubleValue else { return nil }
+        let normalized = rawOpacity > 1.0 ? (rawOpacity / 100.0) : rawOpacity
+        return min(max(normalized, 0.05), 1.0)
     }
 
     /// Extracts a Home Assistant background image path or `media-source://` URI from:
@@ -245,7 +285,7 @@ public struct LovelaceViewConfig: Identifiable, Equatable, Sendable {
             return candidate
         }
         let lower = candidate.lowercased()
-        if lower.hasPrefix("local/") || lower.hasPrefix("hacsfiles/") || lower.hasPrefix("api/") {
+        if lower.hasPrefix("local/") || lower.hasPrefix("hacsfiles/") || lower.hasPrefix("api/") || lower.hasPrefix("media/") {
             return "/" + candidate
         }
         return nil
@@ -279,7 +319,11 @@ public struct LovelaceSectionConfig: Identifiable, Equatable, Sendable {
         self.cards = cards
     }
 
-    public init(json: HAJSONObject, index: Int) {
+    public init(
+        json: HAJSONObject,
+        index: Int,
+        templateContext: LovelaceTemplateContext = .empty
+    ) {
         let title = json["title"]?.stringValue
         let sectionID = "section-\(index)-\(title ?? "untitled")"
         self.id = sectionID
@@ -304,7 +348,7 @@ public struct LovelaceSectionConfig: Identifiable, Equatable, Sendable {
 
         let rawCards = json["cards"]?.arrayValue?.compactMap(\.objectValue) ?? []
         self.cards = rawCards.enumerated().map { cardIndex, dict in
-            LovelaceCardConfig(json: dict, idPrefix: "\(sectionID)-card-\(cardIndex)")
+            LovelaceCardConfig(json: dict, idPrefix: "\(sectionID)-card-\(cardIndex)", templateContext: templateContext)
         }
     }
 
@@ -555,10 +599,31 @@ public struct LovelaceCardConfig: Identifiable, Equatable, Sendable {
     public let forecastType: String
     public let raw: HAJSONObject
 
-    public init(json: HAJSONObject, idPrefix: String) {
+    public init(
+        json rawJSON: HAJSONObject,
+        idPrefix: String,
+        templateContext: LovelaceTemplateContext = .empty
+    ) {
+        let json = Self.expandCardJSON(rawJSON, templateContext: templateContext)
         self.id = idPrefix
         let rawType = json["type"]?.stringValue ?? "unknown"
-        let resolvedKind = LovelaceCardKind(rawType: rawType)
+        var resolvedKind = LovelaceCardKind(rawType: rawType)
+
+        let varsObj = json["variables"]?.objectValue
+        let extractedVarEntity = Self.extractVariableEntityID(from: varsObj)
+        let resolvedEntityID = json["entity"]?.stringValue
+            ?? json["camera_image"]?.stringValue
+            ?? extractedVarEntity
+
+        // Upgrade `custom:button-card` thermostat/person templates (e.g. UI-Lovelace-Minimalist `card_thermostat`, `card_person`)
+        if resolvedKind == .buttonCard, let resolvedEntityID {
+            if resolvedEntityID.hasPrefix("climate.") {
+                resolvedKind = .mushroomClimate
+            } else if resolvedEntityID.hasPrefix("person.") {
+                resolvedKind = .mushroomPerson
+            }
+        }
+
         self.rawType = rawType
         self.kind = resolvedKind
 
@@ -569,15 +634,16 @@ public struct LovelaceCardConfig: Identifiable, Equatable, Sendable {
             ?? json["heading"]?.stringValue
             ?? json["header"]?.stringValue
             ?? json["primary"]?.stringValue
+            ?? Self.extractVariableString(from: varsObj, suffixes: ["name", "title", "label"])
         self.subtitle = json["subtitle"]?.stringValue
             ?? json["secondary"]?.stringValue
             ?? json["label"]?.stringValue
         self.icon = json["icon"]?.stringValue
+            ?? Self.extractVariableString(from: varsObj, suffixes: ["icon"])
         self.color = json["color"]?.stringValue ?? json["icon_color"]?.stringValue
         self.badgeIcon = json["badge_icon"]?.stringValue
         self.badgeColor = json["badge_color"]?.stringValue
-        self.entityID = json["entity"]?.stringValue
-            ?? json["camera_image"]?.stringValue
+        self.entityID = resolvedEntityID
         self.attribute = json["attribute"]?.stringValue
         self.areaID = json["area"]?.stringValue ?? json["area_name"]?.stringValue
         self.showCamera = (json["show_camera"]?.boolValue == true)
@@ -639,17 +705,21 @@ public struct LovelaceCardConfig: Identifiable, Equatable, Sendable {
         }
 
         let rawHeadingBadges = json["badges"]?.arrayValue ?? []
-        self.headingBadges = rawHeadingBadges.enumerated().compactMap { idx, val in
+        var parsedBadges = rawHeadingBadges.enumerated().compactMap { idx, val in
             LovelaceBadgeConfig.parse(from: val, index: idx)
         }
+        if parsedBadges.isEmpty, let varsObj {
+            parsedBadges = Self.extractVariableSubBadges(from: varsObj)
+        }
+        self.headingBadges = parsedBadges
 
         var children: [LovelaceCardConfig] = []
         if let nestedCards = json["cards"]?.arrayValue?.compactMap(\.objectValue) {
             children = nestedCards.enumerated().map { index, dict in
-                LovelaceCardConfig(json: dict, idPrefix: "\(idPrefix)-child-\(index)")
+                LovelaceCardConfig(json: dict, idPrefix: "\(idPrefix)-child-\(index)", templateContext: templateContext)
             }
         } else if let singleCard = json["card"]?.objectValue {
-            children = [LovelaceCardConfig(json: singleCard, idPrefix: "\(idPrefix)-card")]
+            children = [LovelaceCardConfig(json: singleCard, idPrefix: "\(idPrefix)-card", templateContext: templateContext)]
         }
         self.childCards = children
 
@@ -658,7 +728,11 @@ public struct LovelaceCardConfig: Identifiable, Equatable, Sendable {
         if let statesObj = json["states"]?.objectValue {
             for (stateKey, stateVal) in statesObj {
                 if let cardObj = stateVal.objectValue {
-                    switchMap[stateKey] = LovelaceCardConfig(json: cardObj, idPrefix: "\(idPrefix)-state-\(stateKey)")
+                    switchMap[stateKey] = LovelaceCardConfig(
+                        json: cardObj,
+                        idPrefix: "\(idPrefix)-state-\(stateKey)",
+                        templateContext: templateContext
+                    )
                 }
             }
         }
@@ -669,6 +743,8 @@ public struct LovelaceCardConfig: Identifiable, Equatable, Sendable {
             self.tapAction = LovelaceAction(raw: tapObj, defaultEntityID: defaultEntity)
         } else if let navPath = json["navigation_path"]?.stringValue ?? json["navigate"]?.stringValue {
             self.tapAction = .navigate(path: navPath)
+        } else if let varNav = Self.extractVariableString(from: varsObj, suffixes: ["navigate_path", "navigation_path"]) {
+            self.tapAction = .navigate(path: varNav)
         } else {
             self.tapAction = nil
         }
@@ -712,6 +788,166 @@ public struct LovelaceCardConfig: Identifiable, Equatable, Sendable {
             ?? json["mode"]?.stringValue?.lowercased()
             ?? (resolvedKind == .hourlyWeather ? "hourly" : "daily")
         self.raw = json
+    }
+
+    private static func expandCardJSON(_ json: HAJSONObject, templateContext: LovelaceTemplateContext) -> HAJSONObject {
+        let lowerType = json["type"]?.stringValue?.lowercased() ?? ""
+
+        // 1. Expand `custom:decluttering-card`
+        if lowerType == "custom:decluttering-card",
+           let tplName = json["template"]?.stringValue,
+           let tplDef = templateContext.declutteringTemplates[tplName]?.objectValue,
+           let tplCard = tplDef["card"]?.objectValue {
+            var varsMap: [String: HAJSONValue] = [:]
+            if let defaultsArr = tplDef["default"]?.arrayValue {
+                for item in defaultsArr {
+                    if let obj = item.objectValue {
+                        for (k, v) in obj { varsMap[k] = v }
+                    }
+                }
+            }
+            if let cardVarsArr = json["variables"]?.arrayValue {
+                for item in cardVarsArr {
+                    if let obj = item.objectValue {
+                        for (k, v) in obj { varsMap[k] = v }
+                    }
+                }
+            }
+            if case .object(let substituted) = substituteDeclutteringVars(.object(tplCard), vars: varsMap) {
+                return substituted
+            }
+            return tplCard
+        }
+
+        // 2. Merge `button_card_templates` for `custom:button-card`
+        if lowerType == "custom:button-card", !templateContext.buttonCardTemplates.isEmpty {
+            return mergeButtonCardTemplates(into: json, templates: templateContext.buttonCardTemplates, depth: 0)
+        }
+
+        return json
+    }
+
+    private static func substituteDeclutteringVars(_ value: HAJSONValue, vars: [String: HAJSONValue]) -> HAJSONValue {
+        switch value {
+        case .string(let str):
+            let trimmed = str.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("[["), trimmed.hasSuffix("]]"), !trimmed.dropFirst(2).dropLast(2).contains("[[") {
+                let key = String(trimmed.dropFirst(2).dropLast(2)).trimmingCharacters(in: .whitespaces)
+                if let direct = vars[key] { return direct }
+            }
+            var updated = str
+            for (k, v) in vars {
+                if let replacement = v.stringValue ?? v.doubleValue.map({ String($0) }) {
+                    updated = updated.replacingOccurrences(of: "[[\(k)]]", with: replacement)
+                }
+            }
+            return .string(updated)
+        case .array(let arr):
+            return .array(arr.map { substituteDeclutteringVars($0, vars: vars) })
+        case .object(let obj):
+            return .object(obj.mapValues { substituteDeclutteringVars($0, vars: vars) })
+        default:
+            return value
+        }
+    }
+
+    private static func mergeButtonCardTemplates(into cardJSON: HAJSONObject, templates: HAJSONObject, depth: Int) -> HAJSONObject {
+        guard depth < 4 else { return cardJSON }
+        let tplNames: [String] = {
+            if let single = cardJSON["template"]?.stringValue { return [single] }
+            if let arr = cardJSON["template"]?.arrayValue { return arr.compactMap(\.stringValue) }
+            return []
+        }()
+        guard !tplNames.isEmpty else { return cardJSON }
+
+        var mergedBase: HAJSONObject = [:]
+        for name in tplNames {
+            guard let rawTpl = templates[name]?.objectValue else { continue }
+            let resolvedTpl = mergeButtonCardTemplates(into: rawTpl, templates: templates, depth: depth + 1)
+            for (k, v) in resolvedTpl where k != "template" {
+                if k == "variables",
+                   let baseVars = mergedBase["variables"]?.objectValue,
+                   let nextVars = v.objectValue {
+                    mergedBase["variables"] = .object(baseVars.merging(nextVars) { _, new in new })
+                } else {
+                    mergedBase[k] = v
+                }
+            }
+        }
+
+        for (k, v) in cardJSON {
+            if k == "variables",
+               let baseVars = mergedBase["variables"]?.objectValue,
+               let cardVars = v.objectValue {
+                mergedBase["variables"] = .object(baseVars.merging(cardVars) { _, new in new })
+            } else {
+                mergedBase[k] = v
+            }
+        }
+        return mergedBase
+    }
+
+    private static func extractVariableEntityID(from varsObj: HAJSONObject?) -> String? {
+        guard let varsObj else { return nil }
+        if let direct = varsObj["entity"]?.stringValue, looksLikeEntityID(direct) {
+            return direct
+        }
+        for key in varsObj.keys.sorted() {
+            let lower = key.lowercased()
+            guard lower.hasSuffix("_entity") || lower.hasSuffix("entity_id") else { continue }
+            if let val = varsObj[key]?.stringValue, looksLikeEntityID(val) {
+                return val
+            }
+        }
+        return nil
+    }
+
+    private static func extractVariableString(from varsObj: HAJSONObject?, suffixes: [String]) -> String? {
+        guard let varsObj else { return nil }
+        for suffix in suffixes {
+            if let direct = varsObj[suffix]?.stringValue, !direct.isEmpty, !direct.contains("[[[") {
+                return direct
+            }
+            for key in varsObj.keys.sorted() where key.lowercased().hasSuffix("_\(suffix)") {
+                if let val = varsObj[key]?.stringValue, !val.isEmpty, !val.contains("[[[") {
+                    return val
+                }
+            }
+        }
+        return nil
+    }
+
+    private static func extractVariableSubBadges(from varsObj: HAJSONObject) -> [LovelaceBadgeConfig] {
+        var badges: [LovelaceBadgeConfig] = []
+        for idx in 1...6 {
+            guard let subObj = varsObj["entity_\(idx)"]?.objectValue,
+                  let eid = subObj["entity_id"]?.stringValue ?? subObj["entity"]?.stringValue,
+                  looksLikeEntityID(eid) else { continue }
+            badges.append(
+                LovelaceBadgeConfig(
+                    id: "var-badge-\(idx)-\(eid)",
+                    type: "entity",
+                    entityID: eid,
+                    icon: subObj["icon"]?.stringValue,
+                    showName: false,
+                    showState: false,
+                    showIcon: true
+                )
+            )
+        }
+        return badges
+    }
+
+    private static func looksLikeEntityID(_ candidate: String) -> Bool {
+        let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let dot = trimmed.firstIndex(of: "."),
+              dot > trimmed.startIndex,
+              trimmed.index(after: dot) < trimmed.endIndex,
+              !trimmed.contains(" "),
+              !trimmed.contains("/") else {
+            return false
+        }
+        return true
     }
 
     private static func resolveHoursToShow(json: HAJSONObject, kind: LovelaceCardKind) -> Int {

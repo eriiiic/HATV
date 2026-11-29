@@ -230,4 +230,68 @@ public enum HAEntityColor {
             opacity: min(max(alpha, 0), 1)
         )
     }
+
+    /// Estimates WCAG relative luminance (`0.0` black ... `1.0` white) for a CSS `#hex` or `rgb()/rgba()` color string.
+    public static func relativeLuminance(of raw: String?) -> Double? {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !raw.isEmpty else {
+            return nil
+        }
+        if raw == "white" { return 1.0 }
+        if raw == "black" { return 0.0 }
+
+        var rgb: (Double, Double, Double)?
+        if raw.hasPrefix("#") {
+            let cleaned = String(raw.dropFirst())
+            if cleaned.count == 3 {
+                let expanded = cleaned.map { "\($0)\($0)" }.joined()
+                if let val = UInt64(expanded, radix: 16) {
+                    rgb = (Double((val >> 16) & 0xFF) / 255.0, Double((val >> 8) & 0xFF) / 255.0, Double(val & 0xFF) / 255.0)
+                }
+            } else if cleaned.count == 6 || cleaned.count == 8 {
+                let six = String(cleaned.prefix(6))
+                if let val = UInt64(six, radix: 16) {
+                    rgb = (Double((val >> 16) & 0xFF) / 255.0, Double((val >> 8) & 0xFF) / 255.0, Double(val & 0xFF) / 255.0)
+                }
+            }
+        } else if raw.hasPrefix("rgb"),
+                  let open = raw.firstIndex(of: "("),
+                  let close = raw.lastIndex(of: ")"),
+                  open < close {
+            let inner = raw[raw.index(after: open)..<close].replacingOccurrences(of: "/", with: ",")
+            let parts = inner
+                .split(whereSeparator: { $0 == "," || $0.isWhitespace })
+                .map { String($0).trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+            if parts.count >= 3, let r = Double(parts[0]), let g = Double(parts[1]), let b = Double(parts[2]) {
+                if parts.count >= 4, let alpha = Double(parts[3]), alpha < 0.25 {
+                    return 0.08
+                }
+                rgb = (min(max(r / 255.0, 0), 1), min(max(g / 255.0, 0), 1), min(max(b / 255.0, 0), 1))
+            }
+        }
+
+        guard let (r, g, b) = rgb else { return nil }
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+
+    /// Extracts CSS `linear-gradient(...)` or `radial-gradient(...)` color stops from Home Assistant theme `lovelace-background`.
+    public static func extractCSSGradientColors(from raw: String?) -> [Color]? {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              raw.lowercased().contains("gradient(") else {
+            return nil
+        }
+        guard let regex = try? NSRegularExpression(
+            pattern: #"#[0-9a-fA-F]{3,8}\b|rgba?\([^)]+\)"#,
+            options: .caseInsensitive
+        ) else {
+            return nil
+        }
+        let ns = raw as NSString
+        let matches = regex.matches(in: raw, range: NSRange(location: 0, length: ns.length))
+        let colors = matches.compactMap { match -> Color? in
+            let token = ns.substring(with: match.range)
+            return resolveLovelaceColor(token)
+        }
+        return colors.count >= 2 ? colors : nil
+    }
 }

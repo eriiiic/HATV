@@ -283,19 +283,50 @@ final class AppStore {
         return themesCatalog.theme(named: selectedServerThemeName)
     }
 
+    /// Disambiguates duplicate dashboard titles (e.g. multiple `"Matemale"` dashboards) by appending `(<urlPath>)`.
+    func displayTitle(for dashboard: HADashboardSummary) -> String {
+        guard let urlPath = dashboard.normalizedURLPath else {
+            return dashboard.title
+        }
+        let sameTitleCount = dashboards.filter {
+            $0.title.caseInsensitiveCompare(dashboard.title) == .orderedSame
+        }.count
+        return sameTitleCount > 1 ? "\(dashboard.title) (\(urlPath))" : dashboard.title
+    }
+
     /// Raw background image path or `media-source://` URI from the current Lovelace view, dashboard, or active HA server theme.
     var effectiveBackgroundImageSource: String? {
         if let viewBG = currentLovelaceView?.backgroundImagePath, !viewBG.isEmpty {
-            return viewBG
+            return resolveEntityMediaSourceIfNeeded(viewBG)
         }
         if let dashBG = lovelaceConfig?.backgroundImagePath, !dashBG.isEmpty {
-            return dashBG
+            return resolveEntityMediaSourceIfNeeded(dashBG)
         }
         if let themeBG = effectiveServerTheme?.lovelaceBackground,
            let cleaned = LovelaceViewConfig.cleanCSSURL(themeBG) {
-            return cleaned
+            return resolveEntityMediaSourceIfNeeded(cleaned)
         }
         return nil
+    }
+
+    var effectiveBackgroundOpacity: Double {
+        currentLovelaceView?.backgroundOpacity ?? lovelaceConfig?.backgroundOpacity ?? 1.0
+    }
+
+    private func resolveEntityMediaSourceIfNeeded(_ raw: String) -> String {
+        let lower = raw.lowercased()
+        if lower.hasPrefix("media-source://image/") {
+            let entityID = String(raw.dropFirst("media-source://image/".count))
+            if let pic = entities[entityID]?.entityPicturePath, !pic.isEmpty {
+                return pic
+            }
+        } else if lower.hasPrefix("media-source://camera/") {
+            let entityID = String(raw.dropFirst("media-source://camera/".count))
+            if let pic = entities[entityID]?.entityPicturePath, !pic.isEmpty {
+                return pic
+            }
+        }
+        return raw
     }
 
     func cachedAuthenticatedImage(for rawSource: String) -> UIImage? {
@@ -332,7 +363,8 @@ final class AppStore {
     }
 
     private func loadImageData(for rawSource: String) async -> Data? {
-        let cleaned = LovelaceViewConfig.cleanCSSURL(rawSource) ?? rawSource
+        let entityResolved = resolveEntityMediaSourceIfNeeded(rawSource)
+        let cleaned = LovelaceViewConfig.cleanCSSURL(entityResolved) ?? entityResolved
 
         // 1. External http(s) URL: only send HA Bearer token if it matches our active HA host
         if cleaned.lowercased().hasPrefix("http://") || cleaned.lowercased().hasPrefix("https://") {
@@ -361,14 +393,16 @@ final class AppStore {
             return nil
         }
 
-        // 3. Server-relative path (`/api/image/serve/...`, `/local/...`, `/hacsfiles/...`, `/media/...`)
+        // 3. Server-relative path (`/api/image/serve/...`, `/local/...`, `/hacsfiles/...`, `/media/...`, `/api/image_proxy/...`)
+        // Try direct Bearer-authenticated fetch first (since `auth/sign_path` is only needed for browser `<img>` tags),
+        // then fall back to `signedURL(for:)`.
         let normalizedPath = cleaned.hasPrefix("/") ? cleaned : "/" + cleaned
-        if let signed = try? await session.signedURL(for: normalizedPath),
-           let data = try? await session.fetchSnapshotData(from: signed) {
-            return data
-        }
         if let directURL = resolvedMediaURL(for: normalizedPath),
            let data = try? await session.fetchSnapshotData(from: directURL) {
+            return data
+        }
+        if let signed = try? await session.signedURL(for: normalizedPath),
+           let data = try? await session.fetchSnapshotData(from: signed) {
             return data
         }
         return nil
@@ -419,7 +453,7 @@ final class AppStore {
         }
     }
 
-    private static func slugify(_ value: String) -> String {
+    nonisolated private static func slugify(_ value: String) -> String {
         value
             .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
             .replacingOccurrences(of: "[^a-z0-9]+", with: "_", options: .regularExpression)
@@ -759,9 +793,12 @@ final class AppStore {
         }
     }
 
+    private static let explicitDefaultOverviewSentinel = "__default_overview__"
+
     private func loadMetadataAndInitialDashboard() async {
         async let configTask = try? session.fetchConfig()
         async let dashboardsTask = try? session.fetchDashboards()
+        async let defaultPanelTask = session.fetchDefaultPanelURLPath()
         async let themesTask = try? session.fetchThemes()
         async let areasTask = try? session.fetchAreas()
         async let floorsTask = try? session.fetchFloors()
@@ -775,6 +812,7 @@ final class AppStore {
         if let fetchedDashboards = await dashboardsTask, !fetchedDashboards.isEmpty {
             dashboards = fetchedDashboards
         }
+        let defaultPanelRaw = await defaultPanelTask
         if let fetchedThemes = await themesTask {
             themesCatalog = fetchedThemes
         }
@@ -797,34 +835,131 @@ final class AppStore {
             }
         }
 
-        let preferredPath = activeServer?.selectedDashboardPath
-        let initialDashboard: HADashboardSummary = {
-            if let preferredPath {
-                if let match = dashboards.first(where: { $0.normalizedURLPath == preferredPath }) {
-                    return match
-                }
+        // 1. Honor explicit user dashboard choice saved in HATV
+        let serverID = activeServer?.id
+        let explicitUserChoice: String? = {
+            if let serverID, let stored = defaults.string(forKey: "hatv.dashboard.selected.\(serverID)"), !stored.isEmpty {
+                return stored
             }
-            return dashboards.first ?? .defaultOverview
+            if let savedPath = activeServer?.selectedDashboardPath, !savedPath.isEmpty {
+                return savedPath
+            }
+            return nil
         }()
-        await selectDashboard(initialDashboard)
 
-        // If default "Overview" (`url_path: nil`) has no custom Lovelace config (`config_not_found`),
-        // automatically select the first custom Lovelace dashboard on the server so HA Lovelace renders immediately!
-        if lovelaceConfig == nil, initialDashboard.normalizedURLPath == nil {
-            for candidate in dashboards where candidate.normalizedURLPath != nil {
-                await selectDashboard(candidate)
-                if lovelaceConfig != nil {
-                    break
+        if let explicitUserChoice {
+            if explicitUserChoice == Self.explicitDefaultOverviewSentinel {
+                await selectDashboard(.defaultOverview, persistSelection: false)
+                return
+            }
+            if let match = dashboards.first(where: { $0.normalizedURLPath == explicitUserChoice }) {
+                await selectDashboard(match, persistSelection: false)
+                if lovelaceConfig?.views.contains(where: \.hasContent) == true || lovelaceConfig?.isStrategyGenerated == true {
+                    return
                 }
             }
         }
 
+        // 2. Honor Home Assistant's `default_panel` (`frontend/get_user_data` / `frontend/get_system_data`)
+        if let cleanedPanel = defaultPanelRaw?.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")),
+           !cleanedPanel.isEmpty,
+           cleanedPanel.lowercased() != "lovelace",
+           cleanedPanel.lowercased() != "home" {
+            let match = dashboards.first(where: { $0.urlPath.caseInsensitiveCompare(cleanedPanel) == .orderedSame })
+                ?? HADashboardSummary(id: cleanedPanel, urlPath: cleanedPanel, title: cleanedPanel.capitalized)
+            await selectDashboard(match, persistSelection: false)
+            if lovelaceConfig?.views.contains(where: \.hasContent) == true || lovelaceConfig?.isStrategyGenerated == true {
+                return
+            }
+        }
+
+        // 3. Check `.defaultOverview` ONLY if it has real user-configured Lovelace views
+        await selectDashboard(.defaultOverview, persistSelection: false)
+        if lovelaceConfig?.views.contains(where: \.hasContent) == true {
+            return
+        }
+
+        // 4. When `Overview` is empty/unconfigured (`views: []` or `config_not_found`) — e.g. when the user's real
+        // dashboard (`Matemale`) was set per-device on iPhone/Android — probe custom dashboards concurrently and pick
+        // the highest-scoring configured dashboard!
+        let customCandidates = dashboards.filter { $0.normalizedURLPath != nil }
+        guard !customCandidates.isEmpty else {
+            syncTopShelfSnapshot()
+            return
+        }
+
+        let locationName = instanceConfig?.locationName
+        let sessionRef = session
+        var probed: [(dashboard: HADashboardSummary, config: LovelaceDashboardConfig, score: Int)] = []
+
+        await withTaskGroup(of: (HADashboardSummary, LovelaceDashboardConfig?)?.self) { group in
+            for candidate in customCandidates {
+                group.addTask { @MainActor in
+                    guard let raw = try? await sessionRef.fetchLovelaceConfig(urlPath: candidate.normalizedURLPath) else {
+                        return nil
+                    }
+                    return (candidate, LovelaceDashboardConfig(json: raw))
+                }
+            }
+            for await result in group {
+                if let (dash, cfg) = result, let cfg {
+                    let score = Self.scoreCandidateDashboard(dash, config: cfg, locationName: locationName)
+                    probed.append((dash, cfg, score))
+                }
+            }
+        }
+
+        if let best = probed.max(by: { $0.score < $1.score }), best.score > 0 {
+            applyLoadedDashboard(best.dashboard, config: best.config, persistSelection: false)
+        }
         syncTopShelfSnapshot()
+    }
+
+    /// Scores candidate custom Lovelace dashboards when `Overview` has no configured views and no server `default_panel` is set.
+    nonisolated static func scoreCandidateDashboard(
+        _ dashboard: HADashboardSummary,
+        config: LovelaceDashboardConfig,
+        locationName: String?
+    ) -> Int {
+        var score = 0
+        let contentViews = config.views.filter(\.hasContent)
+        if !contentViews.isEmpty {
+            score += 1000
+            score += min(contentViews.count, 12) * 35
+        } else if config.isStrategyGenerated {
+            score += 80
+        }
+
+        if let loc = locationName?.trimmingCharacters(in: .whitespacesAndNewlines), !loc.isEmpty {
+            let locSlug = slugify(loc)
+            if !locSlug.isEmpty,
+               slugify(dashboard.title) == locSlug || slugify(dashboard.urlPath).contains(locSlug) {
+                score += 500
+            }
+        }
+
+        if dashboard.showInSidebar {
+            score += 100
+        }
+        if contentViews.contains(where: { !$0.badges.isEmpty || $0.sections.contains(where: { !$0.badges.isEmpty }) }) {
+            score += 40
+        }
+        if config.backgroundImagePath != nil || contentViews.contains(where: { $0.backgroundImagePath != nil }) {
+            score += 40
+        }
+
+        let lowerPath = dashboard.urlPath.lowercased()
+        let lowerTitle = dashboard.title.lowercased()
+        let lowerStrat = config.strategyType?.lowercased() ?? ""
+        if lowerPath == "map" || lowerTitle == "map" || lowerStrat.contains("map") {
+            score -= 600
+        }
+        return score
     }
 
     // MARK: - Dashboards, Lovelace & Subviews
 
-    func selectDashboard(_ dashboard: HADashboardSummary) async {
+    func selectDashboard(_ dashboard: HADashboardSummary, persistSelection: Bool = true) async {
         selectedDashboard = dashboard
         selectedViewIndex = 0
         subviewIndexStack = []
@@ -832,34 +967,46 @@ final class AppStore {
         isLoadingDashboard = true
         defer { isLoadingDashboard = false }
 
-        if let activeServer {
+        if persistSelection, let activeServer {
             activeServer.selectedDashboardPath = dashboard.normalizedURLPath
             activeServer.selectedDashboardTitle = dashboard.title
             try? modelContext?.save()
+            let sentinelOrPath = dashboard.normalizedURLPath ?? Self.explicitDefaultOverviewSentinel
+            defaults.set(sentinelOrPath, forKey: "hatv.dashboard.selected.\(activeServer.id)")
         }
 
         do {
             let rawConfig = try await session.fetchLovelaceConfig(urlPath: dashboard.normalizedURLPath)
             let parsed = LovelaceDashboardConfig(json: rawConfig)
-            lovelaceConfig = parsed
-            if let firstPrimary = parsed.primaryViews.first {
-                selectedViewIndex = firstPrimary.index
-            }
+            applyLoadedDashboard(dashboard, config: parsed, persistSelection: false)
         } catch {
             // If default overview (`nil`) failed, also try explicit `"lovelace"` url_path before clearing
             if dashboard.normalizedURLPath == nil,
                let fallbackRaw = try? await session.fetchLovelaceConfig(urlPath: "lovelace") {
                 let parsed = LovelaceDashboardConfig(json: fallbackRaw)
-                lovelaceConfig = parsed
-                if let firstPrimary = parsed.primaryViews.first {
-                    selectedViewIndex = firstPrimary.index
-                }
+                applyLoadedDashboard(dashboard, config: parsed, persistSelection: false)
             } else {
                 lovelaceConfig = nil
             }
         }
 
         syncTopShelfSnapshot()
+    }
+
+    private func applyLoadedDashboard(
+        _ dashboard: HADashboardSummary,
+        config: LovelaceDashboardConfig,
+        persistSelection: Bool
+    ) {
+        selectedDashboard = dashboard
+        lovelaceConfig = config
+        subviewIndexStack = []
+        selectedViewIndex = config.primaryViews.first?.index ?? 0
+        if persistSelection, let activeServer {
+            activeServer.selectedDashboardPath = dashboard.normalizedURLPath
+            activeServer.selectedDashboardTitle = dashboard.title
+            try? modelContext?.save()
+        }
     }
 
     func selectPrimaryView(index: Int) {
