@@ -3,7 +3,7 @@ import HATVIconic
 import HATVModels
 import SwiftUI
 
-/// Native tvOS Rooms & Floors browser mirroring Home Assistant's Areas dashboard and Apple Home.
+/// Native tvOS Rooms & Floors browser mirroring Home Assistant's Areas dashboard.
 struct AreasTabView: View {
     @Bindable var store: AppStore
     @State private var navigationPath: [HAArea] = []
@@ -16,8 +16,14 @@ struct AreasTabView: View {
         NavigationStack(path: $navigationPath) {
             ScrollView {
                 VStack(alignment: .leading, spacing: HATVMetrics.sectionSpacing) {
-                    Text("Areas")
-                        .font(.largeTitle.weight(.bold))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Areas")
+                            .font(HATypography.pageTitle)
+                        Text("\(store.areas.count) configured rooms")
+                            .font(HATypography.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.top, 8)
 
                     if store.areas.isEmpty {
                         HATVEmptyStateView(
@@ -27,7 +33,7 @@ struct AreasTabView: View {
                         )
                     } else {
                         ForEach(groupedSections, id: \.title) { section in
-                            VStack(alignment: .leading, spacing: 20) {
+                            VStack(alignment: .leading, spacing: 14) {
                                 HATVSectionHeader(
                                     title: section.title,
                                     subtitle: "\(section.areas.count) rooms",
@@ -36,10 +42,16 @@ struct AreasTabView: View {
 
                                 LazyVGrid(columns: columns, spacing: HATVMetrics.gridSpacing) {
                                     ForEach(section.areas) { area in
+                                        let roomEntities = store.entities(in: area)
+                                        let hasLightsOn = roomEntities.contains { $0.domain == .light && $0.isActive }
                                         NavigationLink(value: area) {
-                                            RoomTileView(area: area, entities: store.entities(in: area))
+                                            RoomTileView(area: area, entities: roomEntities)
                                         }
-                                        .buttonStyle(.card)
+                                        .buttonStyle(
+                                            HAFocusableSurfaceButtonStyle(
+                                                accent: hasLightsOn ? .haActiveAmber : .haPrimary
+                                            )
+                                        )
                                     }
                                 }
                                 .focusSection()
@@ -53,7 +65,7 @@ struct AreasTabView: View {
             .navigationDestination(for: HAArea.self) { area in
                 AreaDetailView(area: area, store: store)
             }
-            .onChange(of: store.selectedAreaID) { _, areaID in
+            .onChange(of: store.selectedAreaID, initial: true) { _, areaID in
                 if let areaID, let match = store.areas.first(where: { $0.areaID == areaID }) {
                     navigationPath = [match]
                     store.selectedAreaID = nil

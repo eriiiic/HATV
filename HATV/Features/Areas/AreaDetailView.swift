@@ -20,50 +20,48 @@ struct AreaDetailView: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: HATVMetrics.sectionSpacing) {
-                HStack(alignment: .center, spacing: 20) {
-                    VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .center, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 3) {
                         Text(area.name)
-                            .font(.largeTitle.weight(.bold))
+                            .font(HATypography.pageTitle)
                         Text("\(roomEntities.count) entities")
-                            .font(.callout)
+                            .font(HATypography.caption)
                             .foregroundStyle(.secondary)
                     }
 
                     Spacer()
 
                     if !lights.isEmpty {
-                        GlassEffectContainer(spacing: 16) {
-                            HStack(spacing: 16) {
-                                Button {
-                                    Task {
-                                        await store.callService(
-                                            domain: "light",
-                                            service: "turn_on",
-                                            entityIDs: lights.map(\.entityID)
-                                        )
-                                    }
-                                } label: {
-                                    Label("All Lights On", systemImage: "lightbulb.fill")
+                        HStack(spacing: 10) {
+                            Button {
+                                Task {
+                                    await store.callService(
+                                        domain: "light",
+                                        service: "turn_on",
+                                        entityIDs: lights.map(\.entityID)
+                                    )
                                 }
-                                .buttonStyle(.glass)
-                                .tint(.haActiveAmber)
-
-                                Button {
-                                    Task {
-                                        await store.callService(
-                                            domain: "light",
-                                            service: "turn_off",
-                                            entityIDs: lights.map(\.entityID)
-                                        )
-                                    }
-                                } label: {
-                                    Label("All Lights Off", systemImage: "lightbulb.slash")
-                                }
-                                .buttonStyle(.glass)
+                            } label: {
+                                Label("All Lights On", systemImage: "lightbulb.fill")
                             }
+                            .buttonStyle(HAPillButtonStyle(isSelected: lights.contains(where: \.isActive), tint: .haActiveAmber))
+
+                            Button {
+                                Task {
+                                    await store.callService(
+                                        domain: "light",
+                                        service: "turn_off",
+                                        entityIDs: lights.map(\.entityID)
+                                    )
+                                }
+                            } label: {
+                                Label("All Lights Off", systemImage: "lightbulb.slash")
+                            }
+                            .buttonStyle(HAPillButtonStyle())
                         }
                     }
                 }
+                .padding(.top, 8)
                 .focusSection()
 
                 if grouped.isEmpty {
@@ -74,7 +72,7 @@ struct AreaDetailView: View {
                     )
                 } else {
                     ForEach(grouped, id: \.title) { group in
-                        VStack(alignment: .leading, spacing: 20) {
+                        VStack(alignment: .leading, spacing: 14) {
                             HATVSectionHeader(
                                 title: group.title,
                                 subtitle: "\(group.entities.count)",

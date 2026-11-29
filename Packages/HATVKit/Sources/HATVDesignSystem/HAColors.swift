@@ -115,4 +115,58 @@ public enum HAEntityColor {
         default: return .haPrimary
         }
     }
+
+    /// Resolves a Lovelace / Mushroom named color token (e.g. `"amber"`, `"deep-orange"`, `"primary"`, `"state"`)
+    /// or `#RRGGBB` hex string to the matching Home Assistant frontend color.
+    public static func resolveLovelaceColor(_ raw: String?, fallbackEntity: HAEntitySnapshot? = nil) -> Color? {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return nil
+        }
+
+        let lower = raw.lowercased()
+        if lower == "state" {
+            return fallbackEntity.map(accent(for:))
+        }
+        if lower.hasPrefix("#") {
+            return hexColor(lower)
+        }
+
+        switch lower {
+        case "primary": return .haPrimary
+        case "accent": return .haAccent
+        case "info": return .haInfo
+        case "warning": return .haWarning
+        case "error", "danger": return .haError
+        case "success": return .haSuccess
+        case "red": return Color(red: 0.96, green: 0.26, blue: 0.21)
+        case "pink": return Color(red: 0.91, green: 0.12, blue: 0.39)
+        case "purple": return Color(red: 0.61, green: 0.15, blue: 0.69)
+        case "deep-purple", "deep_purple": return Color(red: 0.40, green: 0.23, blue: 0.72)
+        case "indigo": return Color(red: 0.25, green: 0.32, blue: 0.71)
+        case "blue": return Color(red: 0.13, green: 0.59, blue: 0.95)
+        case "light-blue", "light_blue": return .haInfo
+        case "cyan": return Color(red: 0.00, green: 0.74, blue: 0.83)
+        case "teal": return Color(red: 0.00, green: 0.59, blue: 0.53)
+        case "green": return Color(red: 0.30, green: 0.69, blue: 0.31)
+        case "light-green", "light_green": return Color(red: 0.55, green: 0.76, blue: 0.29)
+        case "lime": return Color(red: 0.80, green: 0.86, blue: 0.22)
+        case "yellow": return Color(red: 1.00, green: 0.92, blue: 0.23)
+        case "amber": return .haActiveAmber
+        case "orange": return Color(red: 1.00, green: 0.60, blue: 0.00)
+        case "deep-orange", "deep_orange": return Color(red: 1.00, green: 0.34, blue: 0.13)
+        case "brown": return Color(red: 0.47, green: 0.33, blue: 0.28)
+        case "grey", "gray", "blue-grey", "blue_grey", "disabled": return .secondary
+        case "white": return .white
+        default: return nil
+        }
+    }
+
+    private static func hexColor(_ hexString: String) -> Color? {
+        let cleaned = String(hexString.dropFirst())
+        guard cleaned.count == 6, let value = UInt64(cleaned, radix: 16) else { return nil }
+        let r = Double((value >> 16) & 0xFF) / 255.0
+        let g = Double((value >> 8) & 0xFF) / 255.0
+        let b = Double(value & 0xFF) / 255.0
+        return Color(red: r, green: g, blue: b)
+    }
 }

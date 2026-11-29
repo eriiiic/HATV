@@ -9,12 +9,13 @@ import Testing
 @MainActor
 @Suite("HATV App Tests")
 struct HATVAppTests {
-    @Test("AppStore computes active device counts and area membership accurately")
+    @Test("AppStore computes active device counts, slug/diacritic area lookup, and client template preview")
     func storeCountsAndAreaLookup() {
         let store = AppStore()
         store.areas = [
             HAArea(areaID: "living", name: "Living Room"),
-            HAArea(areaID: "kitchen", name: "Kitchen"),
+            HAArea(areaID: "chambre_parents", name: "Chambre Parents"),
+            HAArea(areaID: "piece_a_vivre", name: "Pièce à vivre"),
         ]
         store.devices = [
             HADevice(id: "dev_lamp", name: "Lamp", areaID: "living"),
@@ -29,15 +30,61 @@ struct HATVAppTests {
             "climate.living": HAEntitySnapshot(entityID: "climate.living", state: "heat"),
             "light.hidden": HAEntitySnapshot(entityID: "light.hidden", state: "on"),
             "media_player.tv": HAEntitySnapshot(entityID: "media_player.tv", state: "playing"),
+            "sensor.outdoor": HAEntitySnapshot(
+                entityID: "sensor.outdoor",
+                state: "6.7",
+                attributes: ["unit_of_measurement": .string("°C")]
+            ),
         ]
 
         #expect(store.lightsOnCount == 2)
         #expect(store.activeClimateCount == 1)
         #expect(store.activeMediaCount == 1)
         #expect(store.areaName(for: "light.lamp") == "Living Room")
+        #expect(store.resolveArea(matching: "piece-a-vivre")?.areaID == "piece_a_vivre")
+        #expect(store.resolveArea(matching: "Chambre Parents")?.areaID == "chambre_parents")
+        #expect(store.resolveTemplateText("Temp: {{ states('sensor.outdoor') }}") == "Temp: 6.7 °C")
 
         let livingEntities = store.entities(in: store.areas[0])
         #expect(livingEntities.map(\.entityID).sorted() == ["climate.living", "light.lamp"])
+    }
+
+    @Test("AppStore navigates Lovelace subviews and manages camera mosaic, hiding, and ordering")
+    func subviewsAndCameraMosaicManagement() {
+        let store = AppStore()
+        store.lovelaceConfig = LovelaceDashboardConfig(
+            title: "Matemale",
+            views: [
+                LovelaceViewConfig(id: "home", title: "Home", path: "home"),
+                LovelaceViewConfig(id: "salon", title: "Salon", path: "salon", isSubview: true),
+            ]
+        )
+
+        #expect(!store.isShowingSubview)
+        store.navigateToLovelacePath("/lovelace/salon")
+        #expect(store.isShowingSubview)
+        #expect(store.currentLovelaceView?.id == "salon")
+
+        store.navigateBackFromSubview()
+        #expect(!store.isShowingSubview)
+        #expect(store.currentLovelaceView?.id == "home")
+
+        store.entities = [
+            "camera.alpha": HAEntitySnapshot(entityID: "camera.alpha", state: "idle", attributes: ["friendly_name": .string("Alpha")]),
+            "camera.beta": HAEntitySnapshot(entityID: "camera.beta", state: "idle", attributes: ["friendly_name": .string("Beta")]),
+        ]
+        #expect(store.visibleCameras.map(\.entityID) == ["camera.alpha", "camera.beta"])
+
+        store.moveCamera(entityID: "camera.beta", offset: -1)
+        #expect(store.visibleCameras.map(\.entityID) == ["camera.beta", "camera.alpha"])
+
+        store.presentMosaic(layout: .spotlight1Plus3)
+        #expect(store.mosaicPresentation?.initialLayout == .spotlight1Plus3)
+        #expect(store.mosaicPresentation?.cameraIDs == ["camera.beta", "camera.alpha"])
+
+        store.toggleHiddenCamera("camera.beta")
+        #expect(store.visibleCameras.map(\.entityID) == ["camera.alpha"])
+        #expect(store.hiddenCameras.map(\.entityID) == ["camera.beta"])
     }
 
     @Test("AppStore routes incoming hatv:// deep links to the expected tab")

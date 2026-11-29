@@ -2,7 +2,7 @@ import HATVDesignSystem
 import HATVModels
 import SwiftUI
 
-/// Rich tvOS Media Player control panel with playback transport, volume steppers, mute, and input sources.
+/// Calibrated Home Assistant Media Player More-Info panel with artwork, transport, volume bar, and sources.
 struct MediaPlayerControlView: View {
     let entity: HAEntitySnapshot
     @Bindable var store: AppStore
@@ -10,83 +10,75 @@ struct MediaPlayerControlView: View {
     var body: some View {
         let isPlaying = entity.state.lowercased() == "playing"
 
-        VStack(alignment: .leading, spacing: 26) {
-            HATVGlassPanel(tint: .haMediaPurple) {
-                HStack(spacing: 24) {
-                    VStack(alignment: .leading, spacing: 6) {
+        HACardSurface(cornerRadius: 14, padding: 18) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 16) {
+                    if let path = entity.entityPicturePath, let url = store.resolvedMediaURL(for: path) {
+                        AsyncImage(url: url) { image in
+                            image.resizable().scaledToFill()
+                        } placeholder: {
+                            Color.white.opacity(0.08)
+                        }
+                        .frame(width: 68, height: 68)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+
+                    VStack(alignment: .leading, spacing: 3) {
                         Text(entity.mediaTitle ?? "Nothing Playing")
-                            .font(.title2.weight(.bold))
+                            .font(HATypography.cardTitle)
+                            .lineLimit(1)
                         if let subtitle = entity.mediaArtist ?? entity.appName {
                             Text(subtitle)
-                                .font(.headline)
+                                .font(HATypography.caption)
                                 .foregroundStyle(.secondary)
+                                .lineLimit(1)
                         }
                     }
 
                     Spacer()
 
-                    HStack(spacing: 14) {
+                    HStack(spacing: 8) {
                         Button {
-                            Task {
-                                await store.callService(domain: "media_player", service: "media_previous_track", entityIDs: [entity.entityID])
-                            }
+                            Task { await store.callService(domain: "media_player", service: "media_previous_track", entityIDs: [entity.entityID]) }
                         } label: {
                             Image(systemName: "backward.fill")
                         }
-                        .buttonStyle(.glass)
+                        .buttonStyle(HAPillButtonStyle())
 
                         Button {
-                            Task {
-                                await store.callService(domain: "media_player", service: "media_play_pause", entityIDs: [entity.entityID])
-                            }
+                            Task { await store.callService(domain: "media_player", service: "media_play_pause", entityIDs: [entity.entityID]) }
                         } label: {
                             Label(isPlaying ? "Pause" : "Play", systemImage: isPlaying ? "pause.fill" : "play.fill")
                         }
-                        .buttonStyle(.glassProminent)
-                        .tint(.haMediaPurple)
+                        .buttonStyle(HAPillButtonStyle(isSelected: isPlaying, tint: .haMediaPurple))
 
                         Button {
-                            Task {
-                                await store.callService(domain: "media_player", service: "media_next_track", entityIDs: [entity.entityID])
-                            }
+                            Task { await store.callService(domain: "media_player", service: "media_next_track", entityIDs: [entity.entityID]) }
                         } label: {
                             Image(systemName: "forward.fill")
                         }
-                        .buttonStyle(.glass)
+                        .buttonStyle(HAPillButtonStyle())
                     }
                 }
-            }
-            .focusSection()
 
-            HATVGlassPanel {
-                HStack(spacing: 18) {
-                    Text("Volume")
-                        .font(.headline)
-                    if let volume = entity.volumePercent {
-                        Text("\(volume)%")
-                            .font(.headline.monospacedDigit())
-                            .foregroundStyle(.haMediaPurple)
-                    }
-
-                    Spacer()
+                HStack(spacing: 10) {
+                    Text("Volume \(entity.volumePercent.map { "\($0)%" } ?? "")")
+                        .font(HATypography.captionBold)
+                        .foregroundStyle(.secondary)
 
                     Button {
-                        Task {
-                            await store.callService(domain: "media_player", service: "volume_down", entityIDs: [entity.entityID])
-                        }
+                        Task { await store.callService(domain: "media_player", service: "volume_down", entityIDs: [entity.entityID]) }
                     } label: {
                         Image(systemName: "speaker.wave.1.fill")
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(HAPillButtonStyle())
 
                     Button {
-                        Task {
-                            await store.callService(domain: "media_player", service: "volume_up", entityIDs: [entity.entityID])
-                        }
+                        Task { await store.callService(domain: "media_player", service: "volume_up", entityIDs: [entity.entityID]) }
                     } label: {
                         Image(systemName: "speaker.wave.3.fill")
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(HAPillButtonStyle())
 
                     Button {
                         Task {
@@ -100,50 +92,40 @@ struct MediaPlayerControlView: View {
                     } label: {
                         Label(entity.isVolumeMuted ? "Unmute" : "Mute", systemImage: entity.isVolumeMuted ? "speaker.slash.fill" : "speaker.wave.2")
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(HAPillButtonStyle(isSelected: entity.isVolumeMuted, tint: .haWarning))
+
+                    Spacer()
                 }
-            }
-            .focusSection()
 
-            if !entity.sourceList.isEmpty {
-                HATVGlassPanel {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("Source")
-                            .font(.headline)
-
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 12) {
-                                ForEach(entity.sourceList, id: \.self) { source in
-                                    Button(source) {
-                                        Task {
-                                            await store.callService(
-                                                domain: "media_player",
-                                                service: "select_source",
-                                                entityIDs: [entity.entityID],
-                                                data: ["source": .string(source)]
-                                            )
-                                        }
+                if !entity.sourceList.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(entity.sourceList, id: \.self) { source in
+                                Button(source) {
+                                    Task {
+                                        await store.callService(
+                                            domain: "media_player",
+                                            service: "select_source",
+                                            entityIDs: [entity.entityID],
+                                            data: ["source": .string(source)]
+                                        )
                                     }
-                                    .buttonStyle(.glass)
-                                    .tint(entity.source == source ? .haMediaPurple : .clear)
                                 }
+                                .buttonStyle(HAPillButtonStyle(isSelected: entity.source == source, tint: .haMediaPurple))
                             }
                         }
                     }
                 }
-                .focusSection()
             }
         }
+        .focusSection()
     }
 }
 
 #Preview {
     ZStack {
         HATVAmbientBackground()
-        MediaPlayerControlView(
-            entity: HAEntitySnapshot(entityID: "media_player.living_room", state: "playing"),
-            store: AppStore()
-        )
-        .padding(40)
+        MediaPlayerControlView(entity: HAEntitySnapshot(entityID: "media_player.living_room", state: "playing"), store: AppStore())
+            .padding(32)
     }
 }

@@ -17,25 +17,30 @@ struct SettingsTabView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: HATVMetrics.sectionSpacing) {
                     HStack {
-                        Text("Settings")
-                            .font(.largeTitle.weight(.bold))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Settings")
+                                .font(HATypography.pageTitle)
+                            Text("Home Assistant servers, dashboard layout mode, and connection diagnostics")
+                                .font(HATypography.caption)
+                                .foregroundStyle(.secondary)
+                        }
                         Spacer()
                         Button {
                             isAddingServer = true
                         } label: {
                             Label("Add Server", systemImage: "plus.circle.fill")
                         }
-                        .buttonStyle(.glassProminent)
-                        .tint(.haPrimary)
+                        .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
                     }
+                    .padding(.top, 8)
                     .focusSection()
 
                     // Connection Diagnostics Card
-                    HATVGlassPanel(tint: store.connectionStatus.isConnected ? .haSuccess : .haWarning) {
-                        VStack(alignment: .leading, spacing: 18) {
+                    HACardSurface(tint: store.connectionStatus.isConnected ? .haSuccess : .haWarning) {
+                        VStack(alignment: .leading, spacing: 16) {
                             HStack {
                                 Label("Connection Health", systemImage: "antenna.radiowaves.left.and.right")
-                                    .font(.title3.weight(.bold))
+                                    .font(HATypography.cardTitle)
                                 Spacer()
                                 HATVStatusPill(
                                     title: store.connectionStatus.label,
@@ -44,7 +49,7 @@ struct SettingsTabView: View {
                                 )
                             }
 
-                            HStack(spacing: 40) {
+                            HStack(spacing: 36) {
                                 diagnosticMetric(title: "Home Assistant", value: store.instanceConfig?.version ?? "—")
                                 diagnosticMetric(title: "Time Zone", value: store.instanceConfig?.timeZone ?? "—")
                                 diagnosticMetric(title: "Entities", value: "\(store.entities.count)")
@@ -56,14 +61,47 @@ struct SettingsTabView: View {
                                 } label: {
                                     Label("Reconnect", systemImage: "arrow.clockwise")
                                 }
-                                .buttonStyle(.glass)
+                                .buttonStyle(HAPillButtonStyle())
                             }
                         }
                     }
                     .focusSection()
 
+                    // Dashboard & Mosaic Preferences
+                    HACardSurface {
+                        HStack(spacing: 20) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Dashboard Rendering Style")
+                                    .font(HATypography.cardTitle)
+                                Text("HA Lovelace reproduces your Home Assistant layout faithfully; TV Smart Home shows curated room & control summaries.")
+                                    .font(HATypography.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("HA Lovelace") {
+                                store.setDashboardRenderStyle(.haFaithful)
+                            }
+                            .buttonStyle(
+                                HAPillButtonStyle(
+                                    isSelected: store.dashboardRenderStyle != .tvCurated,
+                                    tint: .haPrimary
+                                )
+                            )
+                            Button("TV Smart Home") {
+                                store.setDashboardRenderStyle(.tvCurated)
+                            }
+                            .buttonStyle(
+                                HAPillButtonStyle(
+                                    isSelected: store.dashboardRenderStyle == .tvCurated,
+                                    tint: .haPrimary
+                                )
+                            )
+                        }
+                    }
+                    .focusSection()
+
                     // Saved Servers List
-                    VStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 14) {
                         HATVSectionHeader(
                             title: "Home Assistant Servers",
                             subtitle: "\(serverProfiles.count)",
@@ -72,21 +110,21 @@ struct SettingsTabView: View {
 
                         ForEach(serverProfiles) { profile in
                             let isCurrent = store.activeServer?.id == profile.id
-                            HATVGlassPanel(tint: isCurrent ? .haAccent : nil) {
-                                HStack(spacing: 20) {
+                            HACardSurface(tint: isCurrent ? .haAccent : nil) {
+                                HStack(spacing: 16) {
                                     Image(systemName: isCurrent ? "checkmark.circle.fill" : "server.rack")
-                                        .font(.title2)
+                                        .font(.system(size: 22, weight: .semibold))
                                         .foregroundStyle(isCurrent ? .haAccent : .secondary)
 
-                                    VStack(alignment: .leading, spacing: 4) {
+                                    VStack(alignment: .leading, spacing: 3) {
                                         Text(profile.name)
-                                            .font(.headline.weight(.bold))
+                                            .font(HATypography.cardTitle)
                                         Text(profile.localURLString)
-                                            .font(.callout)
+                                            .font(HATypography.caption)
                                             .foregroundStyle(.secondary)
                                         if let remote = profile.remoteURLString, !remote.isEmpty {
                                             Text("Remote: \(remote)")
-                                                .font(.caption)
+                                                .font(HATypography.overline)
                                                 .foregroundStyle(.secondary)
                                         }
                                     }
@@ -103,8 +141,7 @@ struct SettingsTabView: View {
                                                 )
                                             }
                                         }
-                                        .buttonStyle(.glassProminent)
-                                        .tint(.haPrimary)
+                                        .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
                                     }
 
                                     Button(role: .destructive) {
@@ -118,7 +155,7 @@ struct SettingsTabView: View {
                                     } label: {
                                         Label("Remove", systemImage: "trash")
                                     }
-                                    .buttonStyle(.glass)
+                                    .buttonStyle(HAPillButtonStyle(tint: .haError))
                                 }
                             }
                         }
@@ -126,13 +163,13 @@ struct SettingsTabView: View {
                     .focusSection()
 
                     // About Section
-                    HATVGlassPanel {
+                    HACardSurface {
                         HStack {
-                            VStack(alignment: .leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: 3) {
                                 Text("HATV · Home Assistant Companion for Apple TV")
-                                    .font(.headline)
-                                Text("Powered by official home-assistant/HAKit, SwiftUI, SwiftData, and tvOS 26 Liquid Glass.")
-                                    .font(.callout)
+                                    .font(HATypography.cardTitle)
+                                Text("Powered by official home-assistant/HAKit, SwiftUI, SwiftData, and Home Assistant Design System.")
+                                    .font(HATypography.caption)
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -142,7 +179,7 @@ struct SettingsTabView: View {
                 .padding(.horizontal, HATVMetrics.screenHorizontalPadding)
                 .padding(.vertical, HATVMetrics.screenVerticalPadding)
             }
-            .sheet(isPresented: $isAddingServer) {
+            .fullScreenCover(isPresented: $isAddingServer) {
                 ManualConnectionSheet(
                     store: store,
                     existingProfiles: serverProfiles,
@@ -153,12 +190,12 @@ struct SettingsTabView: View {
     }
 
     private func diagnosticMetric(title: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             Text(title.uppercased())
-                .font(.caption2.weight(.bold))
+                .font(HATypography.overline)
                 .foregroundStyle(.secondary)
             Text(value)
-                .font(.title3.weight(.bold))
+                .font(HATypography.callout.monospacedDigit())
         }
     }
 }

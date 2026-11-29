@@ -3,7 +3,8 @@ import HATVNetworking
 import SwiftData
 import SwiftUI
 
-/// Root tvOS 26 view managing Launch, Onboarding, and the native sidebar-adaptable TabView.
+/// Root tvOS 26 view managing Launch, Onboarding, the native sidebar-adaptable TabView,
+/// full-screen Home Assistant More-Info dialogs, and Live Camera Mosaic.
 struct RootView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \ServerProfile.createdAt) private var serverProfiles: [ServerProfile]
@@ -15,14 +16,14 @@ struct RootView: View {
 
             switch store.phase {
             case .launching:
-                VStack(spacing: 24) {
+                VStack(spacing: 18) {
                     Image(systemName: "house.fill")
-                        .font(.system(size: 72, weight: .semibold))
+                        .font(.system(size: 56, weight: .semibold))
                         .foregroundStyle(.haAccent)
                         .symbolRenderingMode(.hierarchical)
 
                     Text("Home Assistant")
-                        .font(.largeTitle.weight(.bold))
+                        .font(HATypography.pageTitle)
 
                     ProgressView()
                         .tint(.haAccent)
@@ -62,11 +63,14 @@ struct RootView: View {
         .onOpenURL { url in
             store.handleIncomingURL(url, existingProfiles: serverProfiles, modelContext: modelContext)
         }
-        .sheet(item: $store.moreInfoPresentation) { presentation in
+        .fullScreenCover(item: $store.moreInfoPresentation) { presentation in
             MoreInfoSheetView(entityID: presentation.entityID, store: store)
         }
         .fullScreenCover(item: $store.cameraPresentation) { presentation in
             CameraFullScreenView(presentation: presentation, store: store)
+        }
+        .fullScreenCover(item: $store.mosaicPresentation) { presentation in
+            CameraMosaicView(presentation: presentation, store: store)
         }
         .alert(
             "Home Assistant",

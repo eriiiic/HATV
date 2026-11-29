@@ -1,10 +1,11 @@
 import AVKit
 import HATVDesignSystem
+import HATVIconic
 import HATVModels
 import SwiftUI
 
-/// Fullscreen tvOS camera player supporting native HLS via AVPlayer with graceful live snapshot fallback,
-/// multi-camera switching, and patrol auto-cycle.
+/// Fullscreen tvOS camera player supporting native HLS via `AVPlayer` with flicker-free live snapshot fallback,
+/// multi-camera switching, Mosaic jump, Patrol cycle, and Same-Area Quick Controls (lights, locks, covers).
 struct CameraFullScreenView: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -13,10 +14,11 @@ struct CameraFullScreenView: View {
 
     @State private var currentIndex: Int
     @State private var isAutoCycling: Bool
+    @State private var isMuted = false
     @State private var player: AVPlayer?
     @State private var isLoadingStream = true
     @State private var streamError: String?
-    @State private var snapshotTick = 0
+    @State private var showHUD = true
 
     init(presentation: AppStore.CameraPresentation, store: AppStore) {
         self.presentation = presentation
@@ -36,6 +38,18 @@ struct CameraFullScreenView: View {
         store.entity(for: currentEntityID)
     }
 
+    /// Actionable entities (lights, locks, covers, switches) in the same Home Assistant Area as this camera.
+    private var sameAreaEntities: [HAEntitySnapshot] {
+        guard let areaID = store.areaID(for: currentEntityID),
+              let area = store.areas.first(where: { $0.areaID == areaID }) else {
+            return []
+        }
+        return store.entities(in: area)
+            .filter { [.light, .lock, .cover, .switch, .scene, .button].contains($0.domain) }
+            .prefix(5)
+            .map { $0 }
+    }
+
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
@@ -43,74 +57,89 @@ struct CameraFullScreenView: View {
             if let player, streamError == nil {
                 VideoPlayer(player: player)
                     .ignoresSafeArea()
-            } else if let fallbackURL = cacheBustedSnapshotURL {
-                AsyncImage(url: fallbackURL) { phase in
-                    if case .success(let image) = phase {
-                        image
-                            .resizable()
-                            .scaledToFit()
-                            .ignoresSafeArea()
-                    } else {
-                        ProgressView("Loading camera feed…")
-                            .tint(.haAccent)
-                    }
-                }
+            } else if streamError != nil {
+                LiveCameraSnapshotView(
+                    entityID: currentEntityID,
+                    store: store,
+                    refreshInterval: 2.0,
+                    contentMode: .fit
+                )
+                .ignoresSafeArea()
             } else if isLoadingStream {
                 ProgressView("Connecting to stream…")
                     .tint(.haAccent)
-            } else {
-                HATVEmptyStateView(
-                    symbolName: "video.slash",
-                    title: currentCamera?.friendlyName ?? "Camera Unavailable",
-                    message: streamError ?? "Could not start the camera stream."
-                )
             }
 
-            // Floating Liquid Glass HUD overlay
-            VStack {
-                HStack(spacing: 16) {
-                    HATVGlassPanel(cornerRadius: 20, padding: 18) {
-                        HStack(spacing: 14) {
+            if showHUD {
+                VStack {
+                    // Top bar
+                    HStack(spacing: 12) {
+                        HStack(spacing: 10) {
                             Circle()
-                                .fill(streamError == nil ? Color.haSuccess : Color.haWarning)
-                                .frame(width: 12, height: 12)
+                                .fill(streamError == nil ? Color.haSuccess : Color.haAccent)
+                                .frame(width: 10, height: 10)
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(currentCamera?.friendlyName ?? currentEntityID)
-                                    .font(.headline.weight(.bold))
-                                Text(streamError == nil ? "Live HLS" : "Snapshot Fallback")
-                                    .font(.caption)
+                                    .font(HATypography.cardTitle)
+                                Text([
+                                    store.areaName(for: currentEntityID),
+                                    streamError == nil ? "Live HLS" : "Live Snapshot (2s)",
+                                ].compactMap { $0 }.joined(separator: " · "))
+                                    .font(HATypography.caption)
                                     .foregroundStyle(.secondary)
                             }
                         }
-                    }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(Color(red: 0.10, green: 0.11, blue: 0.13).opacity(0.92), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-                    Spacer()
+                        Spacer()
 
-                    GlassEffectContainer(spacing: 14) {
-                        HStack(spacing: 14) {
+                        HStack(spacing: 10) {
                             if presentation.cameraIDs.count > 1 {
                                 Button {
                                     stepCamera(by: -1)
                                 } label: {
                                     Image(systemName: "chevron.left")
                                 }
-                                .buttonStyle(.glass)
+                                .buttonStyle(HAPillButtonStyle())
 
                                 Button {
                                     isAutoCycling.toggle()
                                 } label: {
                                     Label(isAutoCycling ? "Patrol On" : "Patrol", systemImage: "repeat")
                                 }
-                                .buttonStyle(.glass)
-                                .tint(isAutoCycling ? .haPrimary : .clear)
+                                .buttonStyle(HAPillButtonStyle(isSelected: isAutoCycling, tint: .haPrimary))
 
                                 Button {
                                     stepCamera(by: 1)
                                 } label: {
                                     Image(systemName: "chevron.right")
                                 }
-                                .buttonStyle(.glass)
+                                .buttonStyle(HAPillButtonStyle())
+
+                                Button {
+                                    let ids = presentation.cameraIDs
+                                    dismiss()
+                                    Task { @MainActor in
+                                        try? await Task.sleep(for: .milliseconds(250))
+                                        store.presentMosaic(cameraList: ids)
+                                    }
+                                } label: {
+                                    Label("Mosaic", systemImage: "square.grid.2x2.fill")
+                                }
+                                .buttonStyle(HAPillButtonStyle())
+                            }
+
+                            if streamError == nil {
+                                Button {
+                                    isMuted.toggle()
+                                    player?.isMuted = isMuted
+                                } label: {
+                                    Image(systemName: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                                }
+                                .buttonStyle(HAPillButtonStyle(isSelected: !isMuted, tint: .haAccent))
                             }
 
                             Button {
@@ -118,22 +147,56 @@ struct CameraFullScreenView: View {
                             } label: {
                                 Image(systemName: store.favoriteCameraIDs.contains(currentEntityID) ? "star.fill" : "star")
                             }
-                            .buttonStyle(.glass)
+                            .buttonStyle(HAPillButtonStyle(isSelected: store.favoriteCameraIDs.contains(currentEntityID), tint: .haActiveAmber))
 
                             Button {
                                 dismiss()
                             } label: {
                                 Label("Close", systemImage: "xmark")
                             }
-                            .buttonStyle(.glass)
+                            .buttonStyle(HAPillButtonStyle())
                         }
                     }
-                }
-                .padding(.horizontal, 48)
-                .padding(.top, 36)
+                    .padding(.horizontal, 36)
+                    .padding(.top, 26)
+                    .focusSection()
 
-                Spacer()
+                    Spacer()
+
+                    // Bottom Same-Area Quick Controls bar
+                    if !sameAreaEntities.isEmpty {
+                        HStack(spacing: 10) {
+                            if let areaName = store.areaName(for: currentEntityID) {
+                                Text(areaName)
+                                    .font(HATypography.captionBold)
+                                    .foregroundStyle(.secondary)
+                                    .padding(.trailing, 4)
+                            }
+
+                            ForEach(sameAreaEntities) { item in
+                                let accent = HAEntityColor.accent(for: item)
+                                Button {
+                                    Task { await store.performPrimaryAction(for: item) }
+                                } label: {
+                                    Label(
+                                        "\(item.friendlyName) · \(item.formattedState)",
+                                        systemImage: HAIconResolver.symbolName(for: item)
+                                    )
+                                }
+                                .buttonStyle(HAPillButtonStyle(isSelected: item.isActive, tint: accent))
+                            }
+                        }
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 12)
+                        .background(Color(red: 0.10, green: 0.11, blue: 0.13).opacity(0.92), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .padding(.bottom, 28)
+                        .focusSection()
+                    }
+                }
             }
+        }
+        .onPlayPauseCommand {
+            showHUD.toggle()
         }
         .task(id: currentEntityID) {
             await startStream(for: currentEntityID)
@@ -143,14 +206,6 @@ struct CameraFullScreenView: View {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(15))
                 stepCamera(by: 1)
-            }
-        }
-        .task(id: streamError) {
-            guard streamError != nil else { return }
-            await store.refreshCameraPreviewURL(for: currentEntityID)
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(3))
-                snapshotTick += 1
             }
         }
         .onDisappear {
@@ -174,23 +229,12 @@ struct CameraFullScreenView: View {
 
         if let hlsURL = await store.fetchCameraHLSStreamURL(for: entityID) {
             let newPlayer = AVPlayer(url: hlsURL)
+            newPlayer.isMuted = isMuted
             newPlayer.play()
             player = newPlayer
         } else {
-            streamError = "HLS stream unavailable; showing live snapshots."
-            await store.refreshCameraPreviewURL(for: entityID)
+            streamError = "HLS unavailable"
         }
-    }
-
-    private var cacheBustedSnapshotURL: URL? {
-        guard let base = store.cameraPreviewURLs[currentEntityID],
-              var components = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
-            return nil
-        }
-        var items = components.queryItems ?? []
-        items.append(URLQueryItem(name: "_t", value: "\(snapshotTick)"))
-        components.queryItems = items
-        return components.url
     }
 }
 

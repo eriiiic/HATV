@@ -1,0 +1,242 @@
+import HATVDesignSystem
+import HATVIconic
+import HATVModels
+import SwiftUI
+
+/// Curated Apple TV-native Smart Home dashboard proposing cards automatically from Home Assistant state:
+/// Hero Weather & Active Media, Quick Scenes, Live Camera Previews + Mosaic launcher, Rooms, and Active Controls.
+struct TVSmartHomeView: View {
+    @Bindable var store: AppStore
+
+    private let tileColumns = [
+        GridItem(.adaptive(minimum: 280, maximum: 380), spacing: 14),
+    ]
+
+    var body: some View {
+        let scenes = store.entities.values
+            .filter { $0.domain == .scene || $0.domain == .script }
+            .sorted { $0.friendlyName.localizedCaseInsensitiveCompare($1.friendlyName) == .orderedAscending }
+        let activeDevices = store.entities.values
+            .filter { [.light, .climate, .cover, .lock, .fan, .switch].contains($0.domain) && $0.isActive }
+            .sorted { $0.friendlyName.localizedCaseInsensitiveCompare($1.friendlyName) == .orderedAscending }
+        let weatherEntity = store.entities.values.first { $0.domain == .weather }
+        let playingMedia = store.entities.values.first { $0.domain == .mediaPlayer && $0.isActive }
+
+        VStack(alignment: .leading, spacing: 26) {
+            // 1. Hero Summary Row (Weather + Now Playing)
+            if weatherEntity != nil || playingMedia != nil {
+                HStack(alignment: .top, spacing: 16) {
+                    if let weather = weatherEntity {
+                        Button {
+                            store.moreInfoPresentation = .init(entityID: weather.entityID)
+                        } label: {
+                            HStack(spacing: 16) {
+                                Image(systemName: HAIconResolver.weatherSymbolName(for: weather.state))
+                                    .font(.system(size: 38, weight: .semibold))
+                                    .symbolRenderingMode(.multicolor)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(weather.friendlyName)
+                                        .font(HATypography.captionBold)
+                                        .foregroundStyle(.secondary)
+                                    Text(weather.formattedState)
+                                        .font(HATypography.entityValue)
+                                    if let cond = weather.secondaryStatus {
+                                        Text(cond)
+                                            .font(HATypography.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer()
+                            }
+                            .padding(18)
+                            .frame(maxWidth: .infinity, minHeight: 112)
+                        }
+                        .buttonStyle(HAFocusableSurfaceButtonStyle(accent: .haAccent))
+                    }
+
+                    if let media = playingMedia {
+                        Button {
+                            store.moreInfoPresentation = .init(entityID: media.entityID)
+                        } label: {
+                            HStack(spacing: 16) {
+                                Image(systemName: "play.tv.fill")
+                                    .font(.system(size: 30, weight: .semibold))
+                                    .foregroundStyle(.haMediaPurple)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(media.friendlyName)
+                                        .font(HATypography.captionBold)
+                                        .foregroundStyle(.secondary)
+                                    Text(media.mediaTitle ?? media.formattedState)
+                                        .font(HATypography.cardTitle)
+                                        .lineLimit(1)
+                                    if let artist = media.mediaArtist ?? media.appName {
+                                        Text(artist)
+                                            .font(HATypography.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                Spacer()
+                            }
+                            .padding(18)
+                            .frame(maxWidth: .infinity, minHeight: 112)
+                        }
+                        .buttonStyle(HAFocusableSurfaceButtonStyle(accent: .haMediaPurple))
+                    }
+                }
+                .focusSection()
+            }
+
+            // 2. Live Cameras Strip + Mosaic Launcher
+            if !store.visibleCameras.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        HATVSectionHeader(
+                            title: "Live Cameras",
+                            subtitle: "\(store.visibleCameras.count)",
+                            symbolName: "video.fill"
+                        )
+                        Spacer()
+                        Button {
+                            store.presentMosaic()
+                        } label: {
+                            Label("Open Mosaic", systemImage: store.preferredMosaicLayout.symbolName)
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
+                    }
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 14) {
+                            ForEach(store.visibleCameras.prefix(6)) { cam in
+                                Button {
+                                    store.presentCamera(entityID: cam.entityID)
+                                } label: {
+                                    ZStack(alignment: .bottomLeading) {
+                                        LiveCameraSnapshotView(
+                                            entityID: cam.entityID,
+                                            store: store,
+                                            refreshInterval: 5.0
+                                        )
+                                        .frame(width: 340, height: 192)
+                                        .clipped()
+
+                                        LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .center, endPoint: .bottom)
+
+                                        Text(cam.friendlyName)
+                                            .font(HATypography.tilePrimary)
+                                            .foregroundStyle(.white)
+                                            .lineLimit(1)
+                                            .padding(12)
+                                    }
+                                    .frame(width: 340, height: 192)
+                                }
+                                .buttonStyle(HAFocusableSurfaceButtonStyle(accent: .haPrimary))
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+                .focusSection()
+            }
+
+            // 3. Quick Scenes & Automations
+            if !scenes.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    HATVSectionHeader(title: "Scenes & Actions", subtitle: "\(scenes.count)", symbolName: "sparkles")
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(scenes.prefix(12)) { scene in
+                                Button {
+                                    Task { await store.performPrimaryAction(for: scene) }
+                                } label: {
+                                    Label(scene.friendlyName, systemImage: HAIconResolver.symbolName(for: scene))
+                                }
+                                .buttonStyle(HAPillButtonStyle(tint: .haMediaPurple))
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+                .focusSection()
+            }
+
+            // 4. Currently Active Devices
+            if !activeDevices.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    HATVSectionHeader(title: "Active Right Now", subtitle: "\(activeDevices.count)", symbolName: "bolt.fill")
+                    LazyVGrid(columns: tileColumns, spacing: 12) {
+                        ForEach(activeDevices.prefix(16)) { entity in
+                            HATVEntityTile(
+                                entity: entity,
+                                onTap: { Task { await store.performPrimaryAction(for: entity) } },
+                                onLongPress: { store.moreInfoPresentation = .init(entityID: entity.entityID) }
+                            )
+                        }
+                    }
+                }
+                .focusSection()
+            }
+
+            // 5. Rooms Grid
+            if !store.areas.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    HATVSectionHeader(title: "Rooms", subtitle: "\(store.areas.count)", symbolName: "house.fill")
+                    LazyVGrid(columns: tileColumns, spacing: 12) {
+                        ForEach(store.areas) { area in
+                            Button {
+                                store.selectedAreaID = area.areaID
+                                store.selectedTab = .areas
+                            } label: {
+                                RoomTileView(area: area, entities: store.entities(in: area))
+                            }
+                            .buttonStyle(HAFocusableSurfaceButtonStyle(accent: .haAccent))
+                        }
+                    }
+                }
+                .focusSection()
+            } else if activeDevices.isEmpty {
+                allDomainsFallback
+            }
+        }
+    }
+
+    private var allDomainsFallback: some View {
+        let domains: [HAEntityDomain] = [.light, .climate, .mediaPlayer, .switch, .cover, .sensor]
+        let grouped = domains.compactMap { domain -> (HAEntityDomain, [HAEntitySnapshot])? in
+            let items = store.entities.values
+                .filter { $0.domain == domain }
+                .sorted { $0.friendlyName.localizedCaseInsensitiveCompare($1.friendlyName) == .orderedAscending }
+            guard !items.isEmpty else { return nil }
+            return (domain, Array(items.prefix(12)))
+        }
+
+        return VStack(alignment: .leading, spacing: 22) {
+            ForEach(grouped, id: \.0) { domain, items in
+                VStack(alignment: .leading, spacing: 12) {
+                    HATVSectionHeader(
+                        title: domain.displayGroupTitle,
+                        subtitle: "\(items.count)",
+                        symbolName: HAIconResolver.domainSymbolName(domain: domain, isActive: true)
+                    )
+                    LazyVGrid(columns: tileColumns, spacing: 12) {
+                        ForEach(items) { entity in
+                            HATVEntityTile(
+                                entity: entity,
+                                onTap: { Task { await store.performPrimaryAction(for: entity) } },
+                                onLongPress: { store.moreInfoPresentation = .init(entityID: entity.entityID) }
+                            )
+                        }
+                    }
+                }
+                .focusSection()
+            }
+        }
+    }
+}
+
+#Preview {
+    ZStack {
+        HATVAmbientBackground()
+        TVSmartHomeView(store: AppStore())
+    }
+}

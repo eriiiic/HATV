@@ -12,12 +12,27 @@ public struct HAHistoryPoint: Identifiable, Equatable, Hashable, Sendable {
     }
 }
 
+public struct HAStateHistorySegment: Identifiable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let state: String
+    public let start: Date
+    public let end: Date
+
+    public init(state: String, start: Date, end: Date) {
+        self.state = state
+        self.start = start
+        self.end = end
+        self.id = "\(state)-\(start.timeIntervalSince1970)-\(end.timeIntervalSince1970)"
+    }
+}
+
 public struct HAWeatherForecastEntry: Identifiable, Equatable, Hashable, Sendable {
     public let datetime: Date
     public let condition: String?
     public let temperature: Double?
     public let lowTemperature: Double?
     public let precipitationProbability: Int?
+    public let windSpeed: Double?
 
     public var id: Date { datetime }
 
@@ -26,13 +41,197 @@ public struct HAWeatherForecastEntry: Identifiable, Equatable, Hashable, Sendabl
         condition: String? = nil,
         temperature: Double? = nil,
         lowTemperature: Double? = nil,
-        precipitationProbability: Int? = nil
+        precipitationProbability: Int? = nil,
+        windSpeed: Double? = nil
     ) {
         self.datetime = datetime
         self.condition = condition
         self.temperature = temperature
         self.lowTemperature = lowTemperature
         self.precipitationProbability = precipitationProbability
+        self.windSpeed = windSpeed
+    }
+}
+
+public struct HALogbookEntry: Identifiable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let when: Date
+    public let name: String
+    public let message: String?
+    public let state: String?
+    public let entityID: String?
+
+    public init(
+        id: String? = nil,
+        when: Date,
+        name: String,
+        message: String? = nil,
+        state: String? = nil,
+        entityID: String? = nil
+    ) {
+        self.when = when
+        self.name = name
+        self.message = message
+        self.state = state
+        self.entityID = entityID
+        self.id = id ?? "\(entityID ?? name)-\(when.timeIntervalSince1970)"
+    }
+}
+
+public struct HATodoItem: Identifiable, Equatable, Hashable, Sendable {
+    public let uid: String
+    public let summary: String
+    public let isCompleted: Bool
+
+    public var id: String { uid }
+
+    public init(uid: String, summary: String, isCompleted: Bool) {
+        self.uid = uid
+        self.summary = summary
+        self.isCompleted = isCompleted
+    }
+}
+
+public struct HAEnergyPrefs: Equatable, Hashable, Sendable {
+    public let gridConsumptionIDs: [String]
+    public let gridReturnIDs: [String]
+    public let solarIDs: [String]
+
+    public init(
+        gridConsumptionIDs: [String] = [],
+        gridReturnIDs: [String] = [],
+        solarIDs: [String] = []
+    ) {
+        self.gridConsumptionIDs = gridConsumptionIDs
+        self.gridReturnIDs = gridReturnIDs
+        self.solarIDs = solarIDs
+    }
+
+    public var allStatisticIDs: [String] {
+        Array(Set(gridConsumptionIDs + gridReturnIDs + solarIDs)).sorted()
+    }
+}
+
+/// Dashboard rendering styles: faithful Home Assistant Lovelace layout vs Apple TV curated smart-home tiles.
+public enum DashboardRenderStyle: Equatable, Hashable, Codable, Sendable {
+    case haFaithful
+    case tvCurated
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "haFaithful": self = .haFaithful
+        case "tvCurated": self = .tvCurated
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .haFaithful: return "haFaithful"
+        case .tvCurated: return "tvCurated"
+        case .unknown(let raw): return raw
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        self.init(rawValue: (try? container.decode(String.self)) ?? "haFaithful")
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    public var title: String {
+        switch self {
+        case .haFaithful: return "HA Faithful Layout"
+        case .tvCurated: return "TV Native Layout"
+        case .unknown: return "HA Faithful Layout"
+        }
+    }
+}
+
+/// Multi-camera live mosaic grid layouts for Apple TV.
+public enum CameraMosaicLayout: Equatable, Hashable, Codable, CaseIterable, Sendable {
+    case quad2x2
+    case spotlight1Plus3
+    case matrix3x2
+    case matrix3x3
+    case unknown(String)
+
+    public static let allCases: [CameraMosaicLayout] = [
+        .quad2x2,
+        .spotlight1Plus3,
+        .matrix3x2,
+        .matrix3x3,
+    ]
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "quad2x2": self = .quad2x2
+        case "spotlight1Plus3": self = .spotlight1Plus3
+        case "matrix3x2": self = .matrix3x2
+        case "matrix3x3": self = .matrix3x3
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .quad2x2: return "quad2x2"
+        case .spotlight1Plus3: return "spotlight1Plus3"
+        case .matrix3x2: return "matrix3x2"
+        case .matrix3x3: return "matrix3x3"
+        case .unknown(let raw): return raw
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        self.init(rawValue: (try? container.decode(String.self)) ?? "quad2x2")
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    public var title: String {
+        switch self {
+        case .quad2x2: return "2×2 Quad Live"
+        case .spotlight1Plus3: return "1+3 Spotlight"
+        case .matrix3x2: return "3×2 Matrix (6)"
+        case .matrix3x3: return "3×3 Matrix (9)"
+        case .unknown: return "2×2 Quad Live"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .quad2x2: return "square.grid.2x2.fill"
+        case .spotlight1Plus3: return "sidebar.right"
+        case .matrix3x2: return "rectangle.grid.3x2.fill"
+        case .matrix3x3: return "square.grid.3x3.fill"
+        case .unknown: return "square.grid.2x2.fill"
+        }
+    }
+
+    public var capacityPerPage: Int {
+        switch self {
+        case .quad2x2, .spotlight1Plus3, .unknown: return 4
+        case .matrix3x2: return 6
+        case .matrix3x3: return 9
+        }
+    }
+
+    /// Maximum simultaneous AVPlayer HLS decoders to keep active per page for smooth 60fps tvOS playback.
+    public var maxSimultaneousHLSStreams: Int {
+        switch self {
+        case .quad2x2, .spotlight1Plus3, .unknown: return 4
+        case .matrix3x2, .matrix3x3: return 2
+        }
     }
 }
 

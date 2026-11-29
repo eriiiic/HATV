@@ -3,40 +3,69 @@ import HATVLovelace
 import HATVModels
 import SwiftUI
 
-/// Routes each `LovelaceCardConfig` to its dedicated native tvOS card component.
+/// Routes every Home Assistant standard & HACS `LovelaceCardConfig` to its faithful native SwiftUI view.
 struct LovelaceCardRouterView: View {
     let card: LovelaceCardConfig
     @Bindable var store: AppStore
 
     var body: some View {
         switch card.kind {
-        case .heading:
+        case .heading, .mushroomTitle:
             HeadingCardView(card: card, store: store)
-        case .tile, .button, .light:
+
+        case .tile, .button, .light, .humidifier,
+             .mushroomLight, .mushroomEntity, .mushroomCover, .mushroomFan, .buttonCard:
             TileCardView(card: card, store: store)
-        case .entities:
+
+        case .entity, .statistic, .clock:
+            EntityCardView(card: card, store: store)
+
+        case .entities, .entityFilter:
             EntitiesCardView(card: card, store: store)
+
         case .glance:
             GlanceCardView(card: card, store: store)
-        case .thermostat:
+
+        case .thermostat, .mushroomClimate, .betterThermostat:
             ThermostatCardView(card: card, store: store)
-        case .mediaControl:
+
+        case .mediaControl, .mushroomMediaPlayer:
             MediaControlCardView(card: card, store: store)
-        case .weatherForecast:
+
+        case .weatherForecast, .hourlyWeather, .weatherChart:
             WeatherForecastCardView(card: card, store: store)
-        case .pictureEntity, .pictureGlance:
+
+        case .picture, .pictureEntity, .pictureGlance, .weatherRadar:
             CameraPreviewCardView(card: card, store: store)
-        case .sensor:
+
+        case .sensor, .historyGraph, .statisticsGraph, .miniGraph:
             SensorChartCardView(card: card, store: store)
+
+        case .energyUsageGraph:
+            EnergyUsageCardView(card: card, store: store)
+
         case .gauge:
             GaugeCardView(card: card, store: store)
-        case .area:
+
+        case .area, .roomSummary:
             AreaSummaryCardView(card: card, store: store)
+
+        case .mushroomChips:
+            MushroomChipsCardView(card: card, store: store)
+
+        case .mushroomTemplate:
+            MushroomTemplateCardView(card: card, store: store)
+
+        case .alarmPanel, .logbook, .todoList, .horizonCard, .meteoAlarm:
+            StatusAndListCardView(card: card, store: store)
+
         case .grid, .horizontalStack, .verticalStack, .conditional:
             StackCardView(card: card, store: store)
+
         case .markdown:
-            MarkdownCardView(card: card)
-        case .alarmPanel, .logbook, .custom, .unknown:
+            MarkdownCardView(card: card, store: store)
+
+        case .custom, .unknown:
             FallbackCardView(card: card, store: store)
         }
     }

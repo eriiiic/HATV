@@ -2,41 +2,37 @@ import HATVDesignSystem
 import HATVModels
 import SwiftUI
 
-/// tvOS Alarm Control Panel mode selector.
+/// Calibrated Home Assistant Alarm Control Panel mode selector.
 struct AlarmControlView: View {
     let entity: HAEntitySnapshot
     @Bindable var store: AppStore
 
-    private let actions: [(title: String, service: String, symbol: String, tint: Color)] = [
-        ("Disarm", "alarm_disarm", "shield.slash.fill", .secondary),
-        ("Arm Home", "alarm_arm_home", "house.fill", .haSuccess),
-        ("Arm Away", "alarm_arm_away", "figure.walk", .haPrimary),
-        ("Arm Night", "alarm_arm_night", "moon.stars.fill", .haMediaPurple),
+    private let actions: [(title: String, stateMatch: String, service: String, symbol: String, tint: Color)] = [
+        ("Disarm", "disarmed", "alarm_disarm", "shield.slash.fill", .secondary),
+        ("Arm Home", "armed_home", "alarm_arm_home", "house.fill", .haSuccess),
+        ("Arm Away", "armed_away", "alarm_arm_away", "figure.walk", .haPrimary),
+        ("Arm Night", "armed_night", "alarm_arm_night", "moon.stars.fill", .haMediaPurple),
     ]
 
     var body: some View {
-        HATVGlassPanel(tint: HAEntityColor.accent(for: entity)) {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("Alarm Mode")
-                    .font(.headline)
-
-                HStack(spacing: 16) {
-                    ForEach(actions, id: \.service) { item in
-                        Button {
-                            Task {
-                                await store.callService(
-                                    domain: "alarm_control_panel",
-                                    service: item.service,
-                                    entityIDs: [entity.entityID]
-                                )
-                            }
-                        } label: {
-                            Label(item.title, systemImage: item.symbol)
+        HACardSurface(cornerRadius: 14, padding: 18) {
+            HStack(spacing: 10) {
+                ForEach(actions, id: \.service) { item in
+                    let isSelected = entity.state.lowercased() == item.stateMatch
+                    Button {
+                        Task {
+                            await store.callService(
+                                domain: "alarm_control_panel",
+                                service: item.service,
+                                entityIDs: [entity.entityID]
+                            )
                         }
-                        .buttonStyle(.glass)
-                        .tint(item.tint)
+                    } label: {
+                        Label(item.title, systemImage: item.symbol)
                     }
+                    .buttonStyle(HAPillButtonStyle(isSelected: isSelected, tint: item.tint))
                 }
+                Spacer()
             }
         }
         .focusSection()
@@ -47,6 +43,6 @@ struct AlarmControlView: View {
     ZStack {
         HATVAmbientBackground()
         AlarmControlView(entity: HAEntitySnapshot(entityID: "alarm_control_panel.home", state: "disarmed"), store: AppStore())
-            .padding(40)
+            .padding(32)
     }
 }

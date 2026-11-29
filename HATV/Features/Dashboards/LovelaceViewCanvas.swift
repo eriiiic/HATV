@@ -1,76 +1,172 @@
 import HATVDesignSystem
 import HATVLovelace
+import HATVModels
 import SwiftUI
 
-/// Renders a single Home Assistant Lovelace view (either modern `sections` layout or classic card list)
-/// into a clean, focus-friendly Apple TV layout.
+/// Renders a Home Assistant Lovelace view faithfully using HA's exact view layout engines:
+/// - `sections` (`hui-sections-view` + 12-column `hui-grid-section`)
+/// - `masonry` (`hui-masonry-view` height-balanced multi-column layout)
+/// - `panel` (`hui-panel-view` full-bleed single card)
+/// - `sidebar` (`hui-sidebar-view` 70% main + 30% sidebar)
 struct LovelaceViewCanvas: View {
     let viewConfig: LovelaceViewConfig
     @Bindable var store: AppStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: HATVMetrics.sectionSpacing) {
-            if !viewConfig.sections.isEmpty {
-                ForEach(viewConfig.sections) { section in
-                    let visibleCards = section.cards.filter { $0.isVisible(using: store.entity(for:)) }
-                    if !visibleCards.isEmpty {
-                        VStack(alignment: .leading, spacing: 20) {
-                            if let title = section.title, !title.isEmpty {
-                                HATVSectionHeader(title: title)
-                            }
-                            cardGrid(for: visibleCards)
-                        }
-                        .focusSection()
-                    }
-                }
-            } else {
-                let visibleCards = viewConfig.cards.filter { $0.isVisible(using: store.entity(for:)) }
-                cardGrid(for: visibleCards)
+        VStack(alignment: .leading, spacing: 18) {
+            if let headerCard = viewConfig.headerCard, headerCard.isVisible(using: store.entity(for:)) {
+                LovelaceCardRouterView(card: headerCard, store: store)
+            }
+
+            if !viewConfig.badges.isEmpty {
+                LovelaceBadgeStripView(badges: viewConfig.badges, store: store)
                     .focusSection()
+            }
+
+            switch viewConfig.layoutKind {
+            case .sections:
+                sectionsCanvas
+            case .panel:
+                panelCanvas
+            case .sidebar:
+                sidebarCanvas
+            case .masonry:
+                masonryCanvas
+            }
+        }
+    }
+
+    // MARK: - 1. Home Assistant `sections` Layout (`hui-sections-view` + 12-col `hui-grid-section`)
+
+    @ViewBuilder
+    private var sectionsCanvas: some View {
+        let visibleSections = viewConfig.sections.filter { section in
+            section.isVisible(using: store.entity(for:))
+                && section.cards.contains(where: { $0.isVisible(using: store.entity(for:)) })
+        }
+        let sectionRows = LovelaceLayoutEngine.packSectionRows(
+            sections: visibleSections,
+            maxColumns: viewConfig.maxColumns
+        )
+
+        VStack(alignment: .leading, spacing: 22) {
+            ForEach(Array(sectionRows.enumerated()), id: \.offset) { _, row in
+                sectionRowView(row: row, totalColumns: viewConfig.maxColumns)
+            }
+        }
+    }
+
+    private func sectionRowView(row: [LovelaceLayoutEngine.SectionRowItem], totalColumns: Int) -> some View {
+        let spacing: CGFloat = 20
+        let effectiveTotal = max(row.reduce(0) { $0 + $1.span }, min(totalColumns, max(1, row.count)))
+
+        return HStack(alignment: .top, spacing: spacing) {
+            ForEach(row) { item in
+                sectionContainer(section: item.section)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .layoutPriority(Double(item.span) / Double(effectiveTotal))
             }
         }
     }
 
     @ViewBuilder
-    private func cardGrid(for cards: [LovelaceCardConfig]) -> some View {
-        let rows = chunkCardsIntoRows(cards, maxUnitsPerRow: 4)
-        VStack(alignment: .leading, spacing: HATVMetrics.gridSpacing) {
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+    private func sectionContainer(section: LovelaceSectionConfig) -> some View {
+        let visibleCards = section.cards.filter { $0.isVisible(using: store.entity(for:)) }
+        let cardRows = LovelaceLayoutEngine.packSectionCardRows(cards: visibleCards)
+
+        let inner = VStack(alignment: .leading, spacing: HATVMetrics.gridSpacing) {
+            if let title = section.title, !title.isEmpty {
+                HATVSectionHeader(title: title)
+            }
+            if !section.badges.isEmpty {
+                LovelaceBadgeStripView(badges: section.badges, store: store)
+            }
+
+            ForEach(Array(cardRows.enumerated()), id: \.offset) { _, cardRow in
                 HStack(alignment: .top, spacing: HATVMetrics.gridSpacing) {
-                    ForEach(row) { card in
-                        LovelaceCardRouterView(card: card, store: store)
+                    ForEach(cardRow) { entry in
+                        LovelaceCardRouterView(card: entry.card, store: store)
                             .frame(maxWidth: .infinity, alignment: .topLeading)
+                    }
+                    // If a single 6-col card sits alone in a 12-col row, preserve its half-section width like HA
+                    let rowCols = cardRow.reduce(0) { $0 + $1.columns }
+                    if rowCols <= 6, cardRow.count == 1 {
+                        Spacer(minLength: 0)
+                            .frame(maxWidth: .infinity)
                     }
                 }
             }
         }
+        .focusSection()
+
+        if section.hasBackground {
+            HACardSurface(cornerRadius: 18, padding: 16) {
+                inner
+            }
+        } else {
+            inner
+        }
     }
 
-    private func chunkCardsIntoRows(_ cards: [LovelaceCardConfig], maxUnitsPerRow: Int) -> [[LovelaceCardConfig]] {
-        var rows: [[LovelaceCardConfig]] = []
-        var currentRow: [LovelaceCardConfig] = []
-        var currentUnits = 0
+    // MARK: - 2. Home Assistant `masonry` Layout (`hui-masonry-view`)
 
-        for card in cards {
-            let span = min(card.kind.preferredTVColumnSpan, maxUnitsPerRow)
-            if currentUnits + span > maxUnitsPerRow, !currentRow.isEmpty {
-                rows.append(currentRow)
-                currentRow = []
-                currentUnits = 0
-            }
-            currentRow.append(card)
-            currentUnits += span
-            if currentUnits >= maxUnitsPerRow {
-                rows.append(currentRow)
-                currentRow = []
-                currentUnits = 0
+    @ViewBuilder
+    private var masonryCanvas: some View {
+        let visibleCards = viewConfig.cards.filter { $0.isVisible(using: store.entity(for:)) }
+        let columns = LovelaceLayoutEngine.distributeMasonryColumns(cards: visibleCards, columnCount: 3)
+
+        HStack(alignment: .top, spacing: 16) {
+            ForEach(Array(columns.enumerated()), id: \.offset) { _, colCards in
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(colCards) { card in
+                        LovelaceCardRouterView(card: card, store: store)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .focusSection()
             }
         }
+    }
 
-        if !currentRow.isEmpty {
-            rows.append(currentRow)
+    // MARK: - 3. Home Assistant `panel` Layout (`hui-panel-view`)
+
+    @ViewBuilder
+    private var panelCanvas: some View {
+        let visibleCards = viewConfig.cards.filter { $0.isVisible(using: store.entity(for:)) }
+        if let first = visibleCards.first {
+            LovelaceCardRouterView(card: first, store: store)
+                .frame(maxWidth: .infinity)
+                .focusSection()
         }
-        return rows
+    }
+
+    // MARK: - 4. Home Assistant `sidebar` Layout (`hui-sidebar-view`)
+
+    @ViewBuilder
+    private var sidebarCanvas: some View {
+        let visibleCards = viewConfig.cards.filter { $0.isVisible(using: store.entity(for:)) }
+        let mainCards = visibleCards.filter { !$0.isSidebarCard }
+        let sideCards = visibleCards.filter(\.isSidebarCard)
+
+        HStack(alignment: .top, spacing: 20) {
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(mainCards) { card in
+                    LovelaceCardRouterView(card: card, store: store)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .focusSection()
+
+            if !sideCards.isEmpty {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(sideCards) { card in
+                        LovelaceCardRouterView(card: card, store: store)
+                    }
+                }
+                .frame(width: 440, alignment: .topLeading)
+                .focusSection()
+            }
+        }
     }
 }
 

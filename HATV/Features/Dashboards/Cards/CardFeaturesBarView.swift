@@ -1,0 +1,400 @@
+import Charts
+import HATVDesignSystem
+import HATVLovelace
+import HATVModels
+import SwiftUI
+
+/// Renders Home Assistant's inline `hui-card-features` controls at the bottom of `tile`, `thermostat`,
+/// and `mushroom-*` cards (brightness bar, cover open/stop/close, HVAC modes, target temp, playback, etc.).
+struct CardFeaturesBarView: View {
+    let features: [LovelaceCardFeature]
+    let entity: HAEntitySnapshot
+    @Bindable var store: AppStore
+
+    var body: some View {
+        let accent = HAEntityColor.accent(for: entity)
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(features) { feature in
+                featureRow(feature, accent: accent)
+            }
+        }
+        .focusSection()
+    }
+
+    @ViewBuilder
+    private func featureRow(_ feature: LovelaceCardFeature, accent: Color) -> some View {
+        switch feature {
+        case .toggle:
+            HStack(spacing: 8) {
+                Button {
+                    Task { await store.callService(domain: "homeassistant", service: "turn_on", entityIDs: [entity.entityID]) }
+                } label: {
+                    Text("On").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(HAPillButtonStyle(isSelected: entity.isActive, tint: accent))
+
+                Button {
+                    Task { await store.callService(domain: "homeassistant", service: "turn_off", entityIDs: [entity.entityID]) }
+                } label: {
+                    Text("Off").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(HAPillButtonStyle(isSelected: !entity.isActive, tint: .secondary))
+            }
+
+        case .button(let actionName):
+            Button {
+                Task { await store.performPrimaryAction(for: entity) }
+            } label: {
+                Text(actionName ?? "Press")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(HAPillButtonStyle(isSelected: true, tint: accent))
+
+        case .lightBrightness:
+            let pct = entity.brightnessPercent ?? (entity.isActive ? 100 : 0)
+            HStack(spacing: 6) {
+                ForEach([10, 35, 65, 100], id: \.self) { level in
+                    Button("\(level)%") {
+                        Task {
+                            await store.callService(
+                                domain: "light",
+                                service: "turn_on",
+                                entityIDs: [entity.entityID],
+                                data: ["brightness_pct": .number(Double(level))]
+                            )
+                        }
+                    }
+                    .buttonStyle(HAPillButtonStyle(isSelected: abs(pct - level) <= 12 && entity.isActive, tint: accent))
+                }
+            }
+
+        case .lightColorTemp:
+            HStack(spacing: 6) {
+                ForEach([("Warm", 2700), ("Neutral", 4000), ("Day", 5500)], id: \.1) { item in
+                    Button(item.0) {
+                        Task {
+                            await store.callService(
+                                domain: "light",
+                                service: "turn_on",
+                                entityIDs: [entity.entityID],
+                                data: ["color_temp_kelvin": .number(Double(item.1))]
+                            )
+                        }
+                    }
+                    .buttonStyle(HAPillButtonStyle())
+                }
+            }
+
+        case .coverOpenClose:
+            HStack(spacing: 6) {
+                Button {
+                    Task { await store.callService(domain: "cover", service: "open_cover", entityIDs: [entity.entityID]) }
+                } label: {
+                    Image(systemName: "chevron.up").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(HAPillButtonStyle(tint: .haInfo))
+
+                Button {
+                    Task { await store.callService(domain: "cover", service: "stop_cover", entityIDs: [entity.entityID]) }
+                } label: {
+                    Image(systemName: "stop.fill").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(HAPillButtonStyle())
+
+                Button {
+                    Task { await store.callService(domain: "cover", service: "close_cover", entityIDs: [entity.entityID]) }
+                } label: {
+                    Image(systemName: "chevron.down").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(HAPillButtonStyle())
+            }
+
+        case .coverPosition:
+            HStack(spacing: 6) {
+                ForEach([0, 50, 100], id: \.self) { pos in
+                    Button("\(pos)%") {
+                        Task {
+                            await store.callService(
+                                domain: "cover",
+                                service: "set_cover_position",
+                                entityIDs: [entity.entityID],
+                                data: ["position": .number(Double(pos))]
+                            )
+                        }
+                    }
+                    .buttonStyle(HAPillButtonStyle(isSelected: entity.currentPosition == pos, tint: .haInfo))
+                }
+            }
+
+        case .targetTemperature:
+            if let target = entity.targetTemperature {
+                HStack(spacing: 8) {
+                    Button {
+                        let next = max(entity.minTemperature, target - entity.temperatureStep)
+                        Task {
+                            await store.callService(
+                                domain: "climate",
+                                service: "set_temperature",
+                                entityIDs: [entity.entityID],
+                                data: ["temperature": .number(next)]
+                            )
+                        }
+                    } label: {
+                        Image(systemName: "minus")
+                    }
+                    .buttonStyle(HAPillButtonStyle())
+
+                    Text("\(target.formatted(.number.precision(.fractionLength(0...1))))\(entity.temperatureUnit)")
+                        .font(HATypography.captionBold)
+                        .frame(maxWidth: .infinity)
+
+                    Button {
+                        let next = min(entity.maxTemperature, target + entity.temperatureStep)
+                        Task {
+                            await store.callService(
+                                domain: "climate",
+                                service: "set_temperature",
+                                entityIDs: [entity.entityID],
+                                data: ["temperature": .number(next)]
+                            )
+                        }
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .buttonStyle(HAPillButtonStyle(isSelected: true, tint: accent))
+                }
+            }
+
+        case .climateHvacModes(let configured):
+            let modes = configured.isEmpty ? entity.hvacModes : configured
+            if !modes.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(modes, id: \.self) { mode in
+                            Button(mode.replacingOccurrences(of: "_", with: " ").capitalized) {
+                                Task {
+                                    await store.callService(
+                                        domain: "climate",
+                                        service: "set_hvac_mode",
+                                        entityIDs: [entity.entityID],
+                                        data: ["hvac_mode": .string(mode)]
+                                    )
+                                }
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: entity.state.lowercased() == mode.lowercased(), tint: accent))
+                        }
+                    }
+                }
+            }
+
+        case .climatePresetModes(let configured):
+            let presets = configured.isEmpty
+                ? (entity.attributes["preset_modes"]?.arrayValue?.compactMap(\.stringValue) ?? [])
+                : configured
+            let current = entity.attributes["preset_mode"]?.stringValue
+            if !presets.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(presets, id: \.self) { preset in
+                            Button(preset.capitalized) {
+                                Task {
+                                    await store.callService(
+                                        domain: "climate",
+                                        service: "set_preset_mode",
+                                        entityIDs: [entity.entityID],
+                                        data: ["preset_mode": .string(preset)]
+                                    )
+                                }
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: current == preset, tint: .haPrimary))
+                        }
+                    }
+                }
+            }
+
+        case .fanSpeed:
+            HStack(spacing: 6) {
+                ForEach([0, 33, 66, 100], id: \.self) { pct in
+                    Button("\(pct)%") {
+                        Task {
+                            await store.callService(
+                                domain: "fan",
+                                service: "set_percentage",
+                                entityIDs: [entity.entityID],
+                                data: ["percentage": .number(Double(pct))]
+                            )
+                        }
+                    }
+                    .buttonStyle(HAPillButtonStyle(tint: .haAccent))
+                }
+            }
+
+        case .mediaPlayerPlayback:
+            let playing = entity.state.lowercased() == "playing"
+            HStack(spacing: 8) {
+                Button {
+                    Task { await store.callService(domain: "media_player", service: "media_previous_track", entityIDs: [entity.entityID]) }
+                } label: {
+                    Image(systemName: "backward.fill")
+                }
+                .buttonStyle(HAPillButtonStyle())
+
+                Button {
+                    Task { await store.callService(domain: "media_player", service: "media_play_pause", entityIDs: [entity.entityID]) }
+                } label: {
+                    Image(systemName: playing ? "pause.fill" : "play.fill")
+                }
+                .buttonStyle(HAPillButtonStyle(isSelected: playing, tint: .haMediaPurple))
+
+                Button {
+                    Task { await store.callService(domain: "media_player", service: "media_next_track", entityIDs: [entity.entityID]) }
+                } label: {
+                    Image(systemName: "forward.fill")
+                }
+                .buttonStyle(HAPillButtonStyle())
+            }
+
+        case .mediaPlayerVolumeButtons:
+            HStack(spacing: 8) {
+                Button {
+                    Task { await store.callService(domain: "media_player", service: "volume_down", entityIDs: [entity.entityID]) }
+                } label: {
+                    Image(systemName: "speaker.wave.1.fill")
+                }
+                .buttonStyle(HAPillButtonStyle())
+
+                Button {
+                    Task { await store.callService(domain: "media_player", service: "volume_up", entityIDs: [entity.entityID]) }
+                } label: {
+                    Image(systemName: "speaker.wave.3.fill")
+                }
+                .buttonStyle(HAPillButtonStyle())
+            }
+
+        case .alarmModes(let configured):
+            let modes = configured.isEmpty ? ["disarmed", "armed_home", "armed_away"] : configured
+            HStack(spacing: 6) {
+                ForEach(modes.prefix(3), id: \.self) { mode in
+                    let svc: String = switch mode {
+                    case "armed_home": "alarm_arm_home"
+                    case "armed_away": "alarm_arm_away"
+                    case "armed_night": "alarm_arm_night"
+                    default: "alarm_disarm"
+                    }
+                    Button(mode.replacingOccurrences(of: "armed_", with: "").capitalized) {
+                        Task { await store.callService(domain: "alarm_control_panel", service: svc, entityIDs: [entity.entityID]) }
+                    }
+                    .buttonStyle(HAPillButtonStyle(isSelected: entity.state.lowercased() == mode.lowercased(), tint: accent))
+                }
+            }
+
+        case .lockCommands:
+            let locked = entity.state.lowercased() == "locked"
+            Button(locked ? "Unlock" : "Lock") {
+                store.moreInfoPresentation = .init(entityID: entity.entityID)
+            }
+            .buttonStyle(HAPillButtonStyle(isSelected: !locked, tint: locked ? .haSuccess : .haWarning))
+
+        case .selectOptions(let configured):
+            let opts = configured.isEmpty
+                ? (entity.attributes["options"]?.arrayValue?.compactMap(\.stringValue) ?? [])
+                : configured
+            let svcDomain = entity.domain == .select ? "select" : "input_select"
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(opts.prefix(5), id: \.self) { opt in
+                        Button(opt) {
+                            Task {
+                                await store.callService(
+                                    domain: svcDomain,
+                                    service: "select_option",
+                                    entityIDs: [entity.entityID],
+                                    data: ["option": .string(opt)]
+                                )
+                            }
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: entity.state == opt, tint: .haPrimary))
+                    }
+                }
+            }
+
+        case .numericInput:
+            let step = entity.attributes["step"]?.doubleValue ?? 1
+            let current = entity.numericState ?? 0
+            let svcDomain = entity.domain == .number ? "number" : "input_number"
+            HStack(spacing: 8) {
+                Button("-") {
+                    Task {
+                        await store.callService(
+                            domain: svcDomain,
+                            service: "set_value",
+                            entityIDs: [entity.entityID],
+                            data: ["value": .number(current - step)]
+                        )
+                    }
+                }
+                .buttonStyle(HAPillButtonStyle())
+
+                Button("+") {
+                    Task {
+                        await store.callService(
+                            domain: svcDomain,
+                            service: "set_value",
+                            entityIDs: [entity.entityID],
+                            data: ["value": .number(current + step)]
+                        )
+                    }
+                }
+                .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
+            }
+
+        case .barGauge(let minVal, let maxVal):
+            let val = min(max(entity.numericState ?? minVal, minVal), maxVal)
+            let ratio = maxVal > minVal ? (val - minVal) / (maxVal - minVal) : 0
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.10))
+                    Capsule().fill(accent).frame(width: geo.size.width * CGFloat(ratio))
+                }
+            }
+            .frame(height: 10)
+
+        case .trendGraph(let hours):
+            let key = "\(entity.entityID)#\(hours)"
+            let samples = store.historyCache[key] ?? []
+            if samples.count >= 2 {
+                Chart(samples) { pt in
+                    LineMark(x: .value("T", pt.timestamp), y: .value("V", pt.value))
+                        .foregroundStyle(accent)
+                        .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
+                }
+                .chartXAxis(.hidden)
+                .chartYAxis(.hidden)
+                .frame(height: 36)
+                .task {
+                    await store.loadHistoryIfNeeded(for: entity.entityID, hours: hours)
+                }
+            } else {
+                Color.clear.frame(height: 4)
+                    .task {
+                        await store.loadHistoryIfNeeded(for: entity.entityID, hours: hours)
+                    }
+            }
+
+        case .unknown:
+            EmptyView()
+        }
+    }
+}
+
+#Preview {
+    ZStack {
+        HATVAmbientBackground()
+        CardFeaturesBarView(
+            features: [.lightBrightness],
+            entity: HAEntitySnapshot(entityID: "light.living", state: "on", attributes: ["brightness": .number(180)]),
+            store: AppStore()
+        )
+        .frame(width: 340)
+    }
+}

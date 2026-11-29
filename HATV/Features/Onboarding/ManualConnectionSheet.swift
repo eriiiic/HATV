@@ -4,7 +4,7 @@ import HATVNetworking
 import SwiftData
 import SwiftUI
 
-/// Manual Home Assistant server connection form for entering local/remote URLs and access tokens.
+/// Full-screen centered Home Assistant manual connection dialog for entering local/remote URLs and access tokens.
 struct ManualConnectionSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -22,65 +22,89 @@ struct ManualConnectionSheet: View {
     @State private var isBusy = false
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("Server Details") {
-                    TextField("Server Name", text: $serverName)
-                    TextField("Local URL (e.g. http://homeassistant.local:8123)", text: $localURLString)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    TextField("Remote URL (Optional)", text: $remoteURLString)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                }
+        ZStack {
+            Color.black.opacity(0.76)
+                .ignoresSafeArea()
 
-                Section("Authentication") {
-                    SecureField("Long-Lived Access Token", text: $accessToken)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                }
+            HACardSurface(cornerRadius: 22, padding: 28) {
+                VStack(alignment: .leading, spacing: 20) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Add Home Assistant Server")
+                                .font(HATypography.dialogTitle)
+                            Text("Enter your Home Assistant URL and Long-Lived Access Token.")
+                                .font(HATypography.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button {
+                            dismiss()
+                        } label: {
+                            Image(systemName: "xmark")
+                        }
+                        .buttonStyle(HAPillButtonStyle())
+                    }
 
-                if let probeResult {
-                    Section("Connection Verified") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        TextField("Server Name", text: $serverName)
+                            .font(HATypography.body)
+                        TextField("Local URL (e.g. https://ha.example.com or http://homeassistant.local:8123)", text: $localURLString)
+                            .font(HATypography.body)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        TextField("Remote URL (Optional)", text: $remoteURLString)
+                            .font(HATypography.body)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        SecureField("Long-Lived Access Token", text: $accessToken)
+                            .font(HATypography.body)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    }
+
+                    if let probeResult {
                         Label(
                             "\(probeResult.locationName) · Home Assistant \(probeResult.version)",
                             systemImage: "checkmark.seal.fill"
                         )
+                        .font(HATypography.callout)
                         .foregroundStyle(.haSuccess)
                     }
-                }
 
-                if let errorMessage {
-                    Section {
+                    if let errorMessage {
                         Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                            .font(HATypography.caption)
                             .foregroundStyle(.haError)
                     }
-                }
 
-                Section {
-                    HStack(spacing: 20) {
+                    HStack(spacing: 12) {
                         Button("Test Connection") {
                             Task { await testConnection() }
                         }
-                        .buttonStyle(.glass)
+                        .buttonStyle(HAPillButtonStyle())
                         .disabled(isBusy || localURLString.isEmpty || accessToken.isEmpty)
 
                         Button(isBusy ? "Connecting…" : "Connect") {
                             Task { await connect() }
                         }
-                        .buttonStyle(.glassProminent)
-                        .tint(.haPrimary)
+                        .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
                         .disabled(isBusy || localURLString.isEmpty || accessToken.isEmpty)
+
+                        Spacer()
                     }
                 }
             }
-            .navigationTitle("Add Home Assistant Server")
-            .onAppear {
-                if let prefilledServer {
-                    serverName = prefilledServer.name
-                    localURLString = prefilledServer.baseURL.absoluteString
-                }
+            .frame(maxWidth: 880)
+            .padding(40)
+        }
+        .onAppear {
+            if let prefilledServer {
+                serverName = prefilledServer.name
+                localURLString = prefilledServer.baseURL.absoluteString
             }
+        }
+        .onExitCommand {
+            dismiss()
         }
     }
 

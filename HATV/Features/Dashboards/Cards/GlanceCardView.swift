@@ -4,24 +4,24 @@ import HATVLovelace
 import HATVModels
 import SwiftUI
 
-/// Renders Home Assistant `glance` cards as a compact tvOS horizontal/grid cluster.
+/// Authentic Home Assistant `hui-glance-card` (`HAGlanceCard` in `home-assistant/iOS`).
 struct GlanceCardView: View {
     let card: LovelaceCardConfig
     @Bindable var store: AppStore
 
-    private let columns = [
-        GridItem(.adaptive(minimum: 170, maximum: 260), spacing: 16),
-    ]
-
     var body: some View {
-        HATVGlassPanel {
-            VStack(alignment: .leading, spacing: 18) {
+        let colCount = max(2, min(card.columns ?? min(max(card.entities.count, 2), 5), 5))
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: colCount)
+
+        HACardSurface {
+            VStack(alignment: .leading, spacing: 12) {
                 if let title = card.title, !title.isEmpty {
                     Text(title)
-                        .font(.title3.weight(.bold))
+                        .font(HATypography.cardTitle)
+                        .lineLimit(1)
                 }
 
-                LazyVGrid(columns: columns, spacing: 16) {
+                LazyVGrid(columns: columns, spacing: 10) {
                     ForEach(card.entities) { row in
                         let entity = store.entity(for: row.entityID)
                         let accent = entity.map(HAEntityColor.accent(for:)) ?? .secondary
@@ -31,27 +31,34 @@ struct GlanceCardView: View {
 
                         Button {
                             Task {
-                                await store.executeLovelaceAction(row.tapAction, fallbackEntityID: row.entityID)
+                                if let tap = row.tapAction {
+                                    await store.executeLovelaceAction(tap, fallbackEntityID: row.entityID)
+                                } else {
+                                    store.moreInfoPresentation = .init(entityID: row.entityID)
+                                }
                             }
                         } label: {
-                            VStack(spacing: 10) {
-                                Image(systemName: symbol)
-                                    .font(.title2.weight(.semibold))
-                                    .foregroundStyle(entity?.isActive == true ? accent : .secondary)
-
+                            VStack(spacing: 6) {
                                 Text(row.name ?? entity?.friendlyName ?? row.entityID)
-                                    .font(.callout.weight(.semibold))
+                                    .font(HATypography.caption)
+                                    .foregroundStyle(.secondary)
                                     .lineLimit(1)
+
+                                Image(systemName: symbol)
+                                    .font(.system(size: 22, weight: .semibold))
+                                    .foregroundStyle(entity?.isActive == true ? accent : .secondary)
+                                    .frame(height: 28)
 
                                 Text(entity?.formattedState ?? "—")
-                                    .font(.caption.weight(.bold))
-                                    .foregroundStyle(entity?.isActive == true ? accent : .secondary)
+                                    .font(HATypography.captionBold)
+                                    .foregroundStyle(.primary)
                                     .lineLimit(1)
                             }
-                            .padding(16)
+                            .padding(.vertical, 10)
+                            .padding(.horizontal, 6)
                             .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.card)
+                        .buttonStyle(HAFocusableSurfaceButtonStyle(accent: accent, cornerRadius: 10, fillOpacity: 0.01))
                     }
                 }
             }
@@ -63,8 +70,9 @@ struct GlanceCardView: View {
     ZStack {
         HATVAmbientBackground()
         GlanceCardView(
-            card: LovelaceCardConfig(json: ["type": .string("glance"), "title": .string("Quick Glance")], idPrefix: "g"),
+            card: LovelaceCardConfig(json: ["type": .string("glance"), "title": .string("Capteurs")], idPrefix: "g"),
             store: AppStore()
         )
+        .frame(width: 460)
     }
 }
