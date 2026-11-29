@@ -15,7 +15,7 @@ struct MushroomTemplateCardView: View {
         let primaryText = resolveDisplay(card.primaryTemplate ?? card.title, fallback: entity?.friendlyName ?? "Status")
         let secondaryText = resolveDisplay(card.secondaryTemplate ?? card.subtitle, fallback: entity?.formattedState)
         let rawIcon = card.icon.flatMap { store.resolveTemplateText($0) ?? ($0.contains("{{") ? nil : $0) }
-        let symbol = rawIcon.map { HAIconResolver.symbolName(forRawIcon: $0) }
+        let symbol: String = rawIcon.flatMap { HAIconResolver.symbolName(forRawIcon: $0) }
             ?? entity.map(HAIconResolver.symbolName(for:))
             ?? "sparkles"
         let rawColor = card.color.flatMap { store.resolveTemplateText($0) ?? ($0.contains("{{") ? nil : $0) }
@@ -42,7 +42,7 @@ struct MushroomTemplateCardView: View {
                             .font(HATypography.tilePrimary)
                             .foregroundStyle(.primary)
                             .lineLimit(1)
-                        if let secondaryText, !secondaryText.isEmpty {
+                        if !secondaryText.isEmpty {
                             Text(secondaryText)
                                 .font(HATypography.tileSecondary)
                                 .foregroundStyle(.secondary)
@@ -62,7 +62,7 @@ struct MushroomTemplateCardView: View {
                             .font(HATypography.tilePrimary)
                             .foregroundStyle(.primary)
                             .lineLimit(1)
-                        if let secondaryText, !secondaryText.isEmpty {
+                        if !secondaryText.isEmpty {
                             Text(secondaryText)
                                 .font(HATypography.tileSecondary)
                                 .foregroundStyle(.secondary)
