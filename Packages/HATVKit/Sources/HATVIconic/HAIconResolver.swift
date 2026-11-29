@@ -112,30 +112,40 @@ public enum HAIconResolver {
     }
 
     public static func weatherSymbolName(for condition: String?) -> String {
-        switch condition?.lowercased() {
-        case "sunny", "clear", "clear-day":
-            return "sun.max.fill"
-        case "clear-night":
-            return "moon.stars.fill"
-        case "partlycloudy", "partly-cloudy":
+        guard let raw = condition?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !raw.isEmpty else {
             return "cloud.sun.fill"
-        case "cloudy":
+        }
+        switch raw {
+        case "sunny", "clear", "clear-day", "ensoleillé", "ensoleille":
+            return "sun.max.fill"
+        case "clear-night", "nuit claire":
+            return "moon.stars.fill"
+        case "partlycloudy", "partly-cloudy", "éclaircies", "eclaircies", "peu nuageux":
+            return "cloud.sun.fill"
+        case "cloudy", "nuageux", "très nuageux", "tres nuageux", "couvert":
             return "cloud.fill"
-        case "fog", "haze":
+        case "fog", "haze", "mist", "brouillard", "brume":
             return "cloud.fog.fill"
-        case "rainy", "pouring":
+        case "pouring", "pluie forte", "averses":
+            return "cloud.heavyrain.fill"
+        case "rainy", "drizzle", "pluie", "pluie faible":
             return "cloud.rain.fill"
-        case "lightning", "lightning-rainy":
+        case "lightning", "lightning-rainy", "orage", "orages":
             return "cloud.bolt.rain.fill"
-        case "snowy":
+        case "snowy", "neige", "averses de neige":
             return "cloud.snow.fill"
-        case "snowy-rainy", "hail":
+        case "snowy-rainy", "hail", "pluie et neige", "grêle", "grele", "verglas":
             return "cloud.sleet.fill"
-        case "windy", "windy-variant":
+        case "windy", "windy-variant", "vent", "venteux":
             return "wind"
         case "exceptional":
             return "exclamationmark.triangle.fill"
         default:
+            if raw.contains("neige") || raw.contains("snow") { return "cloud.snow.fill" }
+            if raw.contains("orage") || raw.contains("thunder") { return "cloud.bolt.rain.fill" }
+            if raw.contains("pluie") || raw.contains("rain") || raw.contains("averse") { return "cloud.rain.fill" }
+            if raw.contains("soleil") || raw.contains("sun") { return "sun.max.fill" }
+            if raw.contains("nuage") || raw.contains("cloud") { return "cloud.sun.fill" }
             return "cloud.sun.fill"
         }
     }

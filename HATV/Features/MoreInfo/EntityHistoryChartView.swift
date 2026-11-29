@@ -51,7 +51,7 @@ struct EntityHistoryChartView: View {
                             yStart: .value("Baseline", yDomain.lowerBound),
                             yEnd: .value("Value", point.value)
                         )
-                        .interpolationMethod(.catmullRom)
+                        .interpolationMethod(.monotone)
                         .foregroundStyle(
                             LinearGradient(
                                 colors: [accent.opacity(0.34), accent.opacity(0.02)],
@@ -64,7 +64,7 @@ struct EntityHistoryChartView: View {
                             x: .value("Time", point.timestamp),
                             y: .value("Value", point.value)
                         )
-                        .interpolationMethod(.catmullRom)
+                        .interpolationMethod(.monotone)
                         .foregroundStyle(accent)
                         .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
                     }

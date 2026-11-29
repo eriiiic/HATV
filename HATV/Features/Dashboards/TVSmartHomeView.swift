@@ -19,16 +19,17 @@ struct TVSmartHomeView: View {
 
     var body: some View {
         let scenes = store.entities.values
-            .filter { $0.domain == .scene || $0.domain == .script }
+            .filter { ($0.domain == .scene || $0.domain == .script) && store.isPrimaryVisibleEntity($0.entityID) }
             .sorted { $0.friendlyName.localizedCaseInsensitiveCompare($1.friendlyName) == .orderedAscending }
         let climates = store.entities.values
-            .filter { $0.domain == .climate && !$0.isUnavailable }
+            .filter { $0.domain == .climate && !$0.isUnavailable && store.isPrimaryVisibleEntity($0.entityID) }
             .sorted { $0.friendlyName.localizedCaseInsensitiveCompare($1.friendlyName) == .orderedAscending }
         let activeDevices = store.entities.values
-            .filter { [.light, .cover, .lock, .fan, .switch].contains($0.domain) && $0.isActive }
+            .filter { [.light, .cover, .lock, .fan, .switch].contains($0.domain) && $0.isActive && store.isPrimaryVisibleEntity($0.entityID) }
             .sorted { $0.friendlyName.localizedCaseInsensitiveCompare($1.friendlyName) == .orderedAscending }
-        let weatherEntity = store.entities.values.first { $0.domain == .weather }
-        let playingMedia = store.entities.values.first { $0.domain == .mediaPlayer && $0.isActive }
+        let weatherEntity = store.entities.values.first { $0.domain == .weather && store.isPrimaryVisibleEntity($0.entityID) }
+            ?? store.entities.values.first { $0.domain == .weather }
+        let playingMedia = store.entities.values.first { $0.domain == .mediaPlayer && $0.isActive && store.isPrimaryVisibleEntity($0.entityID) }
 
         VStack(alignment: .leading, spacing: 26) {
             // 1. Hero Summary Row (Weather + Now Playing)

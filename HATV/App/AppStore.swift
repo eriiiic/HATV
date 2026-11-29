@@ -4,6 +4,7 @@ import HATVModels
 import HATVNetworking
 import Observation
 import SwiftData
+import UIKit
 #if canImport(TVServices)
 import TVServices
 #endif
@@ -13,10 +14,13 @@ private let simpleStatesRegex = try? NSRegularExpression(
 )
 
 /// Central @MainActor coordinator for the active Home Assistant session, live HAKit state cache,
-/// registries, Lovelace dashboards, templates, cameras, mosaic layouts, Assist, and Top Shelf snapshots.
+/// registries, Lovelace dashboards, server themes, templates, cameras, mosaic layouts, Assist, and Top Shelf snapshots.
 @MainActor
 @Observable
 final class AppStore {
+    static let followHAServerThemeSentinel = "__follow_ha__"
+    static let appleTVPaletteSentinel = "__none__"
+
     enum Phase: Equatable {
         case launching
         case onboarding
@@ -42,6 +46,28 @@ final class AppStore {
         var id: String { entityID }
     }
 
+    struct BubblePopupPresentation: Identifiable, Equatable {
+        let hash: String
+        let card: LovelaceCardConfig
+        var id: String { hash }
+    }
+
+    enum ActiveOverlay: Identifiable, Equatable {
+        case moreInfo(MoreInfoPresentation)
+        case camera(CameraPresentation)
+        case mosaic(MosaicPresentation)
+        case bubblePopup(BubblePopupPresentation)
+
+        var id: String {
+            switch self {
+            case .moreInfo(let p): "moreInfo:\(p.id)"
+            case .camera(let p): "camera:\(p.id)"
+            case .mosaic(let p): "mosaic:\(p.id.uuidString)"
+            case .bubblePopup(let p): "bubble:\(p.id)"
+            }
+        }
+    }
+
     var phase: Phase = .launching
     var selectedTab: AppTab = .dashboards
     var selectedAreaID: String?
@@ -56,12 +82,14 @@ final class AppStore {
     var devices: [HADevice] = []
     var entityRegistry: [String: HAEntityRegistryEntry] = [:]
 
-    // Dashboards, Lovelace, Themes & Subviews
+    // Dashboards, Lovelace, Server Themes & Subviews
     var dashboards: [HADashboardSummary] = [.defaultOverview]
     var selectedDashboard: HADashboardSummary = .defaultOverview
     var dashboardRenderStyle: DashboardRenderStyle = .haFaithful
     var backgroundPreset: HATVBackgroundPreset = .haDefault
     var colorThemePreset: HATVColorThemePreset = .haClassic
+    var themesCatalog: HAThemesCatalog = .init()
+    var selectedServerThemeName: String = AppStore.followHAServerThemeSentinel
     var lovelaceConfig: LovelaceDashboardConfig?
     var selectedViewIndex: Int = 0
     var subviewIndexStack: [Int] = []
@@ -94,18 +122,68 @@ final class AppStore {
     var assistConversationID: String?
     var isRunningAssist = false
 
-    // Presentations & alerts
-    var moreInfoPresentation: MoreInfoPresentation?
-    var cameraPresentation: CameraPresentation?
-    var mosaicPresentation: MosaicPresentation?
+    // Unified presentation & alerts (prevents tvOS fullScreenCover dismiss/present races)
+    var activeOverlay: ActiveOverlay?
     var alertMessage: String?
+
+    var moreInfoPresentation: MoreInfoPresentation? {
+        get {
+            if case .moreInfo(let p) = activeOverlay { return p }
+            return nil
+        }
+        set {
+            if let newValue {
+                activeOverlay = .moreInfo(newValue)
+            } else if case .moreInfo = activeOverlay {
+                activeOverlay = nil
+            }
+        }
+    }
+
+    var cameraPresentation: CameraPresentation? {
+        get {
+            if case .camera(let p) = activeOverlay { return p }
+            return nil
+        }
+        set {
+            if let newValue {
+                activeOverlay = .camera(newValue)
+            } else if case .camera = activeOverlay {
+                activeOverlay = nil
+            }
+        }
+    }
+
+    var mosaicPresentation: MosaicPresentation? {
+        get {
+            if case .mosaic(let p) = activeOverlay { return p }
+            return nil
+        }
+        set {
+            if let newValue {
+                activeOverlay = .mosaic(newValue)
+            } else if case .mosaic = activeOverlay {
+                activeOverlay = nil
+            }
+        }
+    }
 
     private let session: HAKitSessionClient
     private let credentialStore: CredentialStore
     private let defaults = UserDefaults.standard
+    private let imageCache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 96
+        return cache
+    }()
     private var hasBootstrapped = false
     private var hasLoadedInitialMetadata = false
+    private var hadDisconnectedAfterLoad = false
     private var inFlightTemplates: Set<String> = []
+    private var inFlightForecastKeys: Set<String> = []
+    private var inFlightImages: [String: Task<UIImage?, Never>] = [:]
+    private var topShelfSyncTask: Task<Void, Never>?
+    private var lastSyncedTopShelfSnapshot: HATVTopShelfSnapshot?
     private var modelContext: ModelContext?
     private var pendingDeepLink: HATVDeepLink?
 
@@ -121,7 +199,7 @@ final class AppStore {
         }
         self.session.onEntitiesUpdated = { [weak self] updated in
             self?.entities = updated
-            self?.syncTopShelfSnapshot()
+            self?.scheduleTopShelfSync()
         }
     }
 
@@ -187,13 +265,113 @@ final class AppStore {
         return views.first
     }
 
-    var activeLovelaceBackgroundURL: URL? {
-        guard selectedTab == .dashboards,
-              dashboardRenderStyle != .tvCurated,
-              let bgPath = currentLovelaceView?.backgroundImagePath ?? lovelaceConfig?.backgroundImagePath else {
+    /// Active Home Assistant server theme resolved from explicit user selection, Lovelace view/dashboard `theme:`,
+    /// or Home Assistant's global `default_dark_theme` / `default_theme`.
+    var effectiveServerTheme: HAServerTheme? {
+        if selectedServerThemeName == Self.appleTVPaletteSentinel {
             return nil
         }
-        return resolvedMediaURL(for: bgPath)
+        if selectedServerThemeName == Self.followHAServerThemeSentinel {
+            if let viewTheme = themesCatalog.theme(named: currentLovelaceView?.themeName) {
+                return viewTheme
+            }
+            if let dashTheme = themesCatalog.theme(named: lovelaceConfig?.themeName) {
+                return dashTheme
+            }
+            return themesCatalog.activeDefaultTheme
+        }
+        return themesCatalog.theme(named: selectedServerThemeName)
+    }
+
+    /// Raw background image path or `media-source://` URI from the current Lovelace view, dashboard, or active HA server theme.
+    var effectiveBackgroundImageSource: String? {
+        if let viewBG = currentLovelaceView?.backgroundImagePath, !viewBG.isEmpty {
+            return viewBG
+        }
+        if let dashBG = lovelaceConfig?.backgroundImagePath, !dashBG.isEmpty {
+            return dashBG
+        }
+        if let themeBG = effectiveServerTheme?.lovelaceBackground,
+           let cleaned = LovelaceViewConfig.cleanCSSURL(themeBG) {
+            return cleaned
+        }
+        return nil
+    }
+
+    func cachedAuthenticatedImage(for rawSource: String) -> UIImage? {
+        imageCache.object(forKey: rawSource as NSString)
+    }
+
+    /// Resolves and downloads any Home Assistant wallpaper, `media-source://...` upload, `/api/image/serve/...`,
+    /// `/local/...` asset, or external HTTPS artwork URL, attaching HA credentials strictly to the HA server origin.
+    func fetchAuthenticatedImage(for rawSource: String?) async -> UIImage? {
+        guard let rawSource = rawSource?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !rawSource.isEmpty else {
+            return nil
+        }
+        if let cached = imageCache.object(forKey: rawSource as NSString) {
+            return cached
+        }
+        if let existing = inFlightImages[rawSource] {
+            return await existing.value
+        }
+
+        let task = Task<UIImage?, Never> { [weak self] in
+            guard let self else { return nil }
+            guard let data = await self.loadImageData(for: rawSource),
+                  let uiImage = UIImage(data: data) else {
+                return nil
+            }
+            self.imageCache.setObject(uiImage, forKey: rawSource as NSString)
+            return uiImage
+        }
+        inFlightImages[rawSource] = task
+        let image = await task.value
+        inFlightImages.removeValue(forKey: rawSource)
+        return image
+    }
+
+    private func loadImageData(for rawSource: String) async -> Data? {
+        let cleaned = LovelaceViewConfig.cleanCSSURL(rawSource) ?? rawSource
+
+        // 1. External http(s) URL: only send HA Bearer token if it matches our active HA host
+        if cleaned.lowercased().hasPrefix("http://") || cleaned.lowercased().hasPrefix("https://") {
+            guard let url = URL(string: cleaned) else { return nil }
+            if let haHost = session.baseURL?.host?.lowercased(),
+               url.host?.lowercased() == haHost {
+                return try? await session.fetchSnapshotData(from: url)
+            }
+            var req = URLRequest(url: url)
+            req.timeoutInterval = 12
+            guard let (data, resp) = try? await URLSession.shared.data(for: req),
+                  let http = resp as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  !data.isEmpty else {
+                return nil
+            }
+            return data
+        }
+
+        // 2. Home Assistant `media-source://...` URI
+        if cleaned.lowercased().hasPrefix("media-source://") {
+            if let resolvedURL = try? await session.resolveMediaSourceURL(mediaContentID: cleaned),
+               let data = try? await session.fetchSnapshotData(from: resolvedURL) {
+                return data
+            }
+            return nil
+        }
+
+        // 3. Server-relative path (`/api/image/serve/...`, `/local/...`, `/hacsfiles/...`, `/media/...`)
+        let normalizedPath = cleaned.hasPrefix("/") ? cleaned : "/" + cleaned
+        if let signed = try? await session.signedURL(for: normalizedPath),
+           let data = try? await session.fetchSnapshotData(from: signed) {
+            return data
+        }
+        if let directURL = resolvedMediaURL(for: normalizedPath),
+           let data = try? await session.fetchSnapshotData(from: directURL) {
+            return data
+        }
+        return nil
     }
 
     func entity(for id: String) -> HAEntitySnapshot? {
@@ -248,12 +426,16 @@ final class AppStore {
             .trimmingCharacters(in: CharacterSet(charactersIn: "_"))
     }
 
+    /// Returns true if the entity is not disabled, hidden, diagnostic, or configuration in the entity registry.
+    func isPrimaryVisibleEntity(_ entityID: String) -> Bool {
+        guard let entry = entityRegistry[entityID] else { return true }
+        return entry.isPrimaryUserEntity
+    }
+
     func entities(in area: HAArea) -> [HAEntitySnapshot] {
         entities.values
             .filter { snapshot in
-                if let entry = entityRegistry[snapshot.entityID], !entry.isVisible {
-                    return false
-                }
+                guard isPrimaryVisibleEntity(snapshot.entityID) else { return false }
                 return areaID(for: snapshot.entityID) == area.areaID
             }
             .sorted { $0.friendlyName.localizedCaseInsensitiveCompare($1.friendlyName) == .orderedAscending }
@@ -398,22 +580,27 @@ final class AppStore {
         activeServer = profile
         loadServerScopedPreferences(for: profile.id)
         hasLoadedInitialMetadata = false
+        hadDisconnectedAfterLoad = false
+        imageCache.removeAllObjects()
         entities = [:]
         areas = []
         floors = []
         devices = []
         entityRegistry = [:]
+        themesCatalog = .init()
         cameraPreviewURLs = [:]
         historyCache = [:]
         stateSegmentsCache = [:]
         weatherForecastCache = [:]
         logbookCache = [:]
         todoCache = [:]
+        calendarCache = [:]
         energyPrefs = nil
         energySeriesCache = [:]
         renderedTemplates = [:]
         lovelaceConfig = nil
         subviewIndexStack = []
+        activeOverlay = nil
 
         do {
             guard let token = try credentialStore.loadToken(for: profile.id), !token.isEmpty else {
@@ -469,9 +656,13 @@ final class AppStore {
         orderedCameraIDs = defaults.stringArray(forKey: "hatv.cameras.order.\(serverID)") ?? []
         if let mosaicRaw = defaults.string(forKey: "hatv.cameras.mosaic.\(serverID)") {
             preferredMosaicLayout = CameraMosaicLayout(rawValue: mosaicRaw)
+        } else {
+            preferredMosaicLayout = .quad2x2
         }
         if let styleRaw = defaults.string(forKey: "hatv.dashboard.style.\(serverID)") {
             dashboardRenderStyle = DashboardRenderStyle(rawValue: styleRaw)
+        } else {
+            dashboardRenderStyle = .haFaithful
         }
         if let bgRaw = defaults.string(forKey: "hatv.theme.bg.\(serverID)") {
             backgroundPreset = HATVBackgroundPreset(rawValue: bgRaw)
@@ -482,6 +673,11 @@ final class AppStore {
             colorThemePreset = HATVColorThemePreset(rawValue: colorRaw)
         } else {
             colorThemePreset = .haClassic
+        }
+        if let serverThemeRaw = defaults.string(forKey: "hatv.theme.server.\(serverID)"), !serverThemeRaw.isEmpty {
+            selectedServerThemeName = serverThemeRaw
+        } else {
+            selectedServerThemeName = Self.followHAServerThemeSentinel
         }
     }
 
@@ -501,8 +697,17 @@ final class AppStore {
 
     func setColorThemePreset(_ preset: HATVColorThemePreset) {
         colorThemePreset = preset
+        // Selecting an explicit Apple TV palette switches server theme override to Apple TV palette
+        setServerThemeSelection(Self.appleTVPaletteSentinel)
         if let serverID = activeServer?.id {
             defaults.set(preset.rawValue, forKey: "hatv.theme.color.\(serverID)")
+        }
+    }
+
+    func setServerThemeSelection(_ selection: String) {
+        selectedServerThemeName = selection
+        if let serverID = activeServer?.id {
+            defaults.set(selection, forKey: "hatv.theme.server.\(serverID)")
         }
     }
 
@@ -526,20 +731,38 @@ final class AppStore {
     private func handleConnectionStatusChange(_ newStatus: HAConnectionStatus) {
         connectionStatus = newStatus
 
-        if newStatus.isConnected, !hasLoadedInitialMetadata {
-            hasLoadedInitialMetadata = true
-            Task {
-                await loadMetadataAndInitialDashboard()
-                applyPendingDeepLinkIfNeeded()
+        if newStatus.isConnected {
+            if !hasLoadedInitialMetadata {
+                hasLoadedInitialMetadata = true
+                Task {
+                    await loadMetadataAndInitialDashboard()
+                    applyPendingDeepLinkIfNeeded()
+                }
+            } else if hadDisconnectedAfterLoad {
+                hadDisconnectedAfterLoad = false
+                cameraPreviewURLs = [:]
+                renderedTemplates = [:]
+                weatherForecastCache = [:]
+                Task {
+                    if let fetchedThemes = try? await session.fetchThemes() {
+                        themesCatalog = fetchedThemes
+                    }
+                }
             }
-        } else if newStatus == .rejected {
-            alertMessage = "Home Assistant rejected the access token for \(activeServer?.name ?? "this server")."
+        } else {
+            if hasLoadedInitialMetadata {
+                hadDisconnectedAfterLoad = true
+            }
+            if newStatus == .rejected {
+                alertMessage = "Home Assistant rejected the access token for \(activeServer?.name ?? "this server")."
+            }
         }
     }
 
     private func loadMetadataAndInitialDashboard() async {
         async let configTask = try? session.fetchConfig()
         async let dashboardsTask = try? session.fetchDashboards()
+        async let themesTask = try? session.fetchThemes()
         async let areasTask = try? session.fetchAreas()
         async let floorsTask = try? session.fetchFloors()
         async let devicesTask = try? session.fetchDevices()
@@ -551,6 +774,9 @@ final class AppStore {
         }
         if let fetchedDashboards = await dashboardsTask, !fetchedDashboards.isEmpty {
             dashboards = fetchedDashboards
+        }
+        if let fetchedThemes = await themesTask {
+            themesCatalog = fetchedThemes
         }
         if let fetchedAreas = await areasTask {
             areas = fetchedAreas.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -621,7 +847,23 @@ final class AppStore {
     }
 
     func navigateToLovelacePath(_ path: String) {
-        let segments = path
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        // Support Bubble Card `#hash` pop-up navigation (`#living-room`, `/lovelace/home#kitchen`, etc.)
+        if let hashIdx = trimmed.firstIndex(of: "#") {
+            let hashFragment = String(trimmed[hashIdx...])
+            if let popup = findBubblePopupCard(matchingHash: hashFragment) {
+                activeOverlay = .bubblePopup(BubblePopupPresentation(hash: hashFragment, card: popup))
+                return
+            }
+            if trimmed.hasPrefix("#") {
+                return
+            }
+        }
+
+        let cleanPathOnly = trimmed.split(separator: "#", maxSplits: 1).first.map(String.init) ?? trimmed
+        let segments = cleanPathOnly
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             .split(separator: "/")
             .map { String($0).lowercased() }
@@ -640,6 +882,15 @@ final class AppStore {
         }
 
         navigateToViewInCurrentDashboard(targetSegment)
+    }
+
+    private func findBubblePopupCard(matchingHash hash: String) -> LovelaceCardConfig? {
+        guard let view = currentLovelaceView else { return nil }
+        let normalizedTarget = hash.lowercased()
+        let candidates = view.cards + view.sections.flatMap(\.cards)
+        return candidates.first { card in
+            card.bubblePopupHash?.lowercased() == normalizedTarget
+        }
     }
 
     private func navigateToViewInCurrentDashboard(_ cleaned: String) {
@@ -858,14 +1109,92 @@ final class AppStore {
         }
     }
 
-    func loadWeatherForecastIfNeeded(for entityID: String, type: String = "daily") async {
-        let key = "\(entityID)#\(type)"
-        if weatherForecastCache[key] != nil { return }
-        if let entries = try? await session.fetchWeatherForecast(entityID: entityID, type: type) {
-            weatherForecastCache[key] = entries
-            if type == "daily" {
-                weatherForecastCache[entityID] = entries
+    func weatherForecast(for entityID: String, preferredType: String = "daily") -> [HAWeatherForecastEntry] {
+        let normalizedType = preferredType.lowercased()
+        if let exact = weatherForecastCache["\(entityID)#\(normalizedType)"], !exact.isEmpty {
+            return exact
+        }
+        for alt in ["daily", "hourly", "twice_daily"] where alt != normalizedType {
+            if let fallback = weatherForecastCache["\(entityID)#\(alt)"], !fallback.isEmpty {
+                return fallback
             }
+        }
+        return Self.extractLegacyAttributeForecast(from: entities[entityID])
+    }
+
+    func loadWeatherForecastIfNeeded(for entityID: String, type: String = "daily", force: Bool = false) async {
+        let normalizedType = type.lowercased()
+        let key = "\(entityID)#\(normalizedType)"
+        if !force, let existing = weatherForecastCache[key], !existing.isEmpty {
+            return
+        }
+        guard !inFlightForecastKeys.contains(key) else { return }
+        inFlightForecastKeys.insert(key)
+        defer { inFlightForecastKeys.remove(key) }
+
+        // Determine candidate types respecting Home Assistant weather `supported_features` bitmask:
+        // 1 = FORECAST_DAILY, 2 = FORECAST_HOURLY, 4 = FORECAST_TWICE_DAILY
+        var candidateTypes: [String] = [normalizedType]
+        if let features = entities[entityID]?.attributes["supported_features"]?.intValue, features > 0 {
+            let supportsDaily = (features & 1) != 0
+            let supportsHourly = (features & 2) != 0
+            let supportsTwiceDaily = (features & 4) != 0
+
+            let requestedSupported = (normalizedType == "daily" && supportsDaily)
+                || (normalizedType == "hourly" && supportsHourly)
+                || (normalizedType == "twice_daily" && supportsTwiceDaily)
+
+            if !requestedSupported {
+                candidateTypes = []
+            }
+            if supportsDaily, !candidateTypes.contains("daily") { candidateTypes.append("daily") }
+            if supportsHourly, !candidateTypes.contains("hourly") { candidateTypes.append("hourly") }
+            if supportsTwiceDaily, !candidateTypes.contains("twice_daily") { candidateTypes.append("twice_daily") }
+            if candidateTypes.isEmpty { candidateTypes = [normalizedType, "daily", "hourly"] }
+        } else {
+            for fallback in ["daily", "hourly", "twice_daily"] where !candidateTypes.contains(fallback) {
+                candidateTypes.append(fallback)
+            }
+        }
+
+        for candidate in candidateTypes {
+            if let entries = try? await session.fetchWeatherForecast(entityID: entityID, type: candidate),
+               !entries.isEmpty {
+                weatherForecastCache["\(entityID)#\(candidate)"] = entries
+                if candidate != normalizedType {
+                    weatherForecastCache[key] = entries
+                }
+                return
+            }
+        }
+
+        let legacy = Self.extractLegacyAttributeForecast(from: entities[entityID])
+        if !legacy.isEmpty {
+            weatherForecastCache[key] = legacy
+        }
+    }
+
+    private static func extractLegacyAttributeForecast(from snapshot: HAEntitySnapshot?) -> [HAWeatherForecastEntry] {
+        guard let rawItems = snapshot?.attributes["forecast"]?.arrayValue?.compactMap(\.objectValue),
+              !rawItems.isEmpty else {
+            return []
+        }
+        return rawItems.compactMap { item in
+            guard let dtStr = item["datetime"]?.stringValue,
+                  let dt = HAKitSessionClient.parseISODate(dtStr) else {
+                return nil
+            }
+            return HAWeatherForecastEntry(
+                datetime: dt,
+                condition: item["condition"]?.stringValue,
+                temperature: item["temperature"]?.doubleValue,
+                lowTemperature: item["templow"]?.doubleValue,
+                precipitation: item["precipitation"]?.doubleValue,
+                precipitationProbability: item["precipitation_probability"]?.intValue,
+                windSpeed: item["wind_speed"]?.doubleValue,
+                windBearing: item["wind_bearing"]?.doubleValue,
+                isDaytime: item["is_daytime"]?.boolValue
+            )
         }
     }
 
@@ -1019,6 +1348,16 @@ final class AppStore {
         }
     }
 
+    private func scheduleTopShelfSync() {
+        guard topShelfSyncTask == nil else { return }
+        topShelfSyncTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard let self else { return }
+            self.topShelfSyncTask = nil
+            self.syncTopShelfSnapshot()
+        }
+    }
+
     private func syncTopShelfSnapshot() {
         guard let server = activeServer else { return }
         let preferredCameras = favoriteCameras.isEmpty ? Array(visibleCameras.prefix(4)) : Array(favoriteCameras.prefix(4))
@@ -1037,6 +1376,8 @@ final class AppStore {
                 )
             }
         )
+        guard snapshot != lastSyncedTopShelfSnapshot else { return }
+        lastSyncedTopShelfSnapshot = snapshot
         HATVTopShelfStore.write(snapshot)
         #if canImport(TVServices)
         TVTopShelfContentProvider.topShelfContentDidChange()

@@ -33,10 +33,20 @@ struct TileCardView: View {
 
     // MARK: - 1. Standard `tile`, `button`, & `custom:mushroom-*` Tile
 
+    private func stripButtonCardJSTemplate(_ text: String?) -> String? {
+        guard let text, !text.isEmpty else { return nil }
+        let stripped = text.replacingOccurrences(
+            of: #"\[\[\[[\s\S]*?\]\]\]"#,
+            with: "",
+            options: .regularExpression
+        ).trimmingCharacters(in: .whitespacesAndNewlines)
+        return stripped.isEmpty ? nil : stripped
+    }
+
     @ViewBuilder
     private var standardOrMushroomTile: some View {
-        let resolvedTitle = store.resolveTemplateText(card.title) ?? card.title
-        let resolvedSubtitle = store.resolveTemplateText(card.subtitle) ?? card.subtitle
+        let resolvedTitle = stripButtonCardJSTemplate(store.resolveTemplateText(card.title) ?? card.title)
+        let resolvedSubtitle = stripButtonCardJSTemplate(store.resolveTemplateText(card.subtitle) ?? card.subtitle)
 
         if let entityID = card.entityID, let entity = store.entity(for: entityID) {
             let customColor = HAEntityColor.resolveLovelaceColor(card.color, fallbackEntity: entity)
@@ -234,7 +244,7 @@ struct TileCardView: View {
         let entity = card.entityID.flatMap(store.entity(for:))
         let isHome = entity?.state.lowercased() == "home"
         let accent: Color = isHome ? .haSuccess : .secondary
-        let avatarURL = entity?.entityPicturePath.flatMap(store.resolvedMediaURL(for:))
+        let avatarPath = entity?.entityPicturePath
 
         Button {
             if let entityID = card.entityID {
@@ -243,20 +253,13 @@ struct TileCardView: View {
         } label: {
             HStack(spacing: 12) {
                 ZStack(alignment: .bottomTrailing) {
-                    if let avatarURL {
-                        Color.clear
-                            .frame(width: 42, height: 42)
-                            .overlay {
-                                AsyncImage(url: avatarURL) { phase in
-                                    if case .success(let image) = phase {
-                                        image.resizable().scaledToFill()
-                                    } else {
-                                        Image(systemName: "person.fill")
-                                            .foregroundStyle(accent)
-                                    }
-                                }
-                            }
-                            .clipShape(Circle())
+                    if let avatarPath, !avatarPath.isEmpty {
+                        HAAuthenticatedImageView(source: avatarPath, store: store) {
+                            Image(systemName: "person.fill")
+                                .foregroundStyle(accent)
+                        }
+                        .frame(width: 42, height: 42)
+                        .clipShape(Circle())
                     } else {
                         Circle()
                             .fill(accent.opacity(0.20))
@@ -274,14 +277,14 @@ struct TileCardView: View {
                         .overlay {
                             Image(systemName: isHome ? "house.fill" : "location.fill")
                                 .font(.system(size: 7, weight: .bold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(Color.white)
                         }
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(card.title ?? entity?.friendlyName ?? "Person")
                         .font(HATypography.tilePrimary)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.primary)
                         .lineLimit(1)
                     Text(entity?.formattedState ?? "Unknown")
                         .font(HATypography.tileSecondary)
@@ -332,6 +335,8 @@ struct TileCardView: View {
                     }
                 }
             )
+        } else {
+            standardOrMushroomTile
         }
     }
 
@@ -339,26 +344,42 @@ struct TileCardView: View {
 
     @ViewBuilder
     private var barCardView: some View {
-        let entityID = card.entityID ?? card.entities.first?.entityID
-        let entity = entityID.flatMap(store.entity(for:))
+        let rowIDs: [String] = {
+            if !card.entities.isEmpty {
+                return card.entities.map(\.entityID)
+            }
+            if let single = card.entityID {
+                return [single]
+            }
+            return []
+        }()
+
+        VStack(spacing: 8) {
+            ForEach(rowIDs, id: \.self) { entityID in
+                singleBarRow(entityID: entityID)
+            }
+        }
+    }
+
+    private func singleBarRow(entityID: String) -> some View {
+        let entity = store.entity(for: entityID)
+        let customName = card.entities.first(where: { $0.entityID == entityID })?.name
         let minVal = card.minValue ?? 0
-        let maxVal = max(minVal + 1, card.maxValue ?? 100)
+        let maxVal = max(minVal + 0.001, card.maxValue ?? 100)
         let current = entity?.numericState ?? minVal
         let ratio = min(max((current - minVal) / (maxVal - minVal), 0), 1)
         let accent = HAEntityColor.resolveLovelaceColor(card.color, fallbackEntity: entity)
             ?? entity.map(HAEntityColor.accent(for:))
             ?? .haPrimary
 
-        Button {
-            if let entityID {
-                store.moreInfoPresentation = .init(entityID: entityID)
-            }
+        return Button {
+            store.moreInfoPresentation = .init(entityID: entityID)
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text(card.title ?? entity?.friendlyName ?? "Sensor")
+                    Text(customName ?? card.title ?? entity?.friendlyName ?? entityID)
                         .font(HATypography.tilePrimary)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.primary)
                         .lineLimit(1)
                     Spacer()
                     Text(entity?.formattedState ?? "—")

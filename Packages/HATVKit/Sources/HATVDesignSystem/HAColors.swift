@@ -130,6 +130,9 @@ public enum HAEntityColor {
         if lower.hasPrefix("#") {
             return hexColor(lower)
         }
+        if lower.hasPrefix("rgb") {
+            return rgbFunctionColor(lower)
+        }
 
         switch lower {
         case "primary": return .haPrimary
@@ -156,6 +159,7 @@ public enum HAEntityColor {
         case "deep-orange", "deep_orange": return Color(red: 1.00, green: 0.34, blue: 0.13)
         case "brown": return Color(red: 0.47, green: 0.33, blue: 0.28)
         case "grey", "gray", "blue-grey", "blue_grey", "disabled": return .secondary
+        case "black": return .black
         case "white": return .white
         default: return nil
         }
@@ -163,10 +167,67 @@ public enum HAEntityColor {
 
     private static func hexColor(_ hexString: String) -> Color? {
         let cleaned = String(hexString.dropFirst())
-        guard cleaned.count == 6, let value = UInt64(cleaned, radix: 16) else { return nil }
-        let r = Double((value >> 16) & 0xFF) / 255.0
-        let g = Double((value >> 8) & 0xFF) / 255.0
-        let b = Double(value & 0xFF) / 255.0
-        return Color(red: r, green: g, blue: b)
+        switch cleaned.count {
+        case 3:
+            let expanded = cleaned.map { "\($0)\($0)" }.joined()
+            guard let value = UInt64(expanded, radix: 16) else { return nil }
+            return Color(
+                red: Double((value >> 16) & 0xFF) / 255.0,
+                green: Double((value >> 8) & 0xFF) / 255.0,
+                blue: Double(value & 0xFF) / 255.0
+            )
+        case 6:
+            guard let value = UInt64(cleaned, radix: 16) else { return nil }
+            return Color(
+                red: Double((value >> 16) & 0xFF) / 255.0,
+                green: Double((value >> 8) & 0xFF) / 255.0,
+                blue: Double(value & 0xFF) / 255.0
+            )
+        case 8:
+            guard let value = UInt64(cleaned, radix: 16) else { return nil }
+            return Color(
+                red: Double((value >> 24) & 0xFF) / 255.0,
+                green: Double((value >> 16) & 0xFF) / 255.0,
+                blue: Double((value >> 8) & 0xFF) / 255.0,
+                opacity: Double(value & 0xFF) / 255.0
+            )
+        default:
+            return nil
+        }
+    }
+
+    private static func rgbFunctionColor(_ raw: String) -> Color? {
+        guard let open = raw.firstIndex(of: "("),
+              let close = raw.lastIndex(of: ")"),
+              open < close else {
+            return nil
+        }
+        let inner = raw[raw.index(after: open)..<close]
+            .replacingOccurrences(of: "/", with: ",")
+        let parts = inner
+            .split(whereSeparator: { $0 == "," || $0.isWhitespace })
+            .map { String($0).trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        guard parts.count >= 3,
+              let r = Double(parts[0]),
+              let g = Double(parts[1]),
+              let b = Double(parts[2]) else {
+            return nil
+        }
+        let alpha: Double = if parts.count >= 4 {
+            if parts[3].hasSuffix("%"), let pct = Double(parts[3].dropLast()) {
+                pct / 100.0
+            } else {
+                Double(parts[3]) ?? 1.0
+            }
+        } else {
+            1.0
+        }
+        return Color(
+            red: min(max(r / 255.0, 0), 1),
+            green: min(max(g / 255.0, 0), 1),
+            blue: min(max(b / 255.0, 0), 1),
+            opacity: min(max(alpha, 0), 1)
+        )
     }
 }

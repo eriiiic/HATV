@@ -1,4 +1,5 @@
 import AVKit
+import Combine
 import HATVDesignSystem
 import HATVIconic
 import HATVModels
@@ -16,6 +17,7 @@ struct CameraFullScreenView: View {
     @State private var isAutoCycling: Bool
     @State private var isMuted = false
     @State private var player: AVPlayer?
+    @State private var statusCancellable: AnyCancellable?
     @State private var isLoadingStream = true
     @State private var streamError: String?
     @State private var showHUD = true
@@ -120,12 +122,7 @@ struct CameraFullScreenView: View {
                                 .buttonStyle(HAPillButtonStyle())
 
                                 Button {
-                                    let ids = presentation.cameraIDs
-                                    dismiss()
-                                    Task { @MainActor in
-                                        try? await Task.sleep(for: .milliseconds(250))
-                                        store.presentMosaic(cameraList: ids)
-                                    }
+                                    store.presentMosaic(cameraList: presentation.cameraIDs)
                                 } label: {
                                     Label("Mosaic", systemImage: "square.grid.2x2.fill")
                                 }
@@ -169,7 +166,7 @@ struct CameraFullScreenView: View {
                             if let areaName = store.areaName(for: currentEntityID) {
                                 Text(areaName)
                                     .font(HATypography.captionBold)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.secondary)
                                     .padding(.trailing, 4)
                             }
 
@@ -209,8 +206,7 @@ struct CameraFullScreenView: View {
             }
         }
         .onDisappear {
-            player?.pause()
-            player = nil
+            tearDownPlayer()
         }
     }
 
@@ -221,20 +217,36 @@ struct CameraFullScreenView: View {
     }
 
     private func startStream(for entityID: String) async {
-        player?.pause()
-        player = nil
+        tearDownPlayer()
         isLoadingStream = true
         streamError = nil
         defer { isLoadingStream = false }
 
-        if let hlsURL = await store.fetchCameraHLSStreamURL(for: entityID) {
-            let newPlayer = AVPlayer(url: hlsURL)
+        if let hlsURL = await store.fetchCameraHLSStreamURL(for: entityID), !Task.isCancelled {
+            let item = AVPlayerItem(url: hlsURL)
+            statusCancellable = item.publisher(for: \.status)
+                .receive(on: RunLoop.main)
+                .sink { status in
+                    if status == .failed {
+                        streamError = "HLS playback failed"
+                        tearDownPlayer()
+                    }
+                }
+            let newPlayer = AVPlayer(playerItem: item)
             newPlayer.isMuted = isMuted
             newPlayer.play()
             player = newPlayer
         } else {
             streamError = "HLS unavailable"
         }
+    }
+
+    private func tearDownPlayer() {
+        statusCancellable?.cancel()
+        statusCancellable = nil
+        player?.pause()
+        player?.replaceCurrentItem(with: nil)
+        player = nil
     }
 }
 

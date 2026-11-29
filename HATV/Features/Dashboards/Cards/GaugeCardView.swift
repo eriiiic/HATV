@@ -12,11 +12,13 @@ struct GaugeCardView: View {
     var body: some View {
         let entity = card.entityID.flatMap(store.entity(for:))
         let minVal = card.minValue ?? 0
-        let maxVal = max(minVal + 1, card.maxValue ?? 100)
-        let rawNumeric = entity?.numericState ?? minVal
-        let clamped = min(max(rawNumeric, minVal), maxVal)
+        let rawMax = card.maxValue ?? 100
+        let maxVal = rawMax > minVal ? rawMax : (minVal + 1)
+        let rawNumeric = entity?.numericState
+        let clamped = min(max(rawNumeric ?? minVal, minVal), maxVal)
         let progress = (clamped - minVal) / (maxVal - minVal)
-        let accent = resolvedSeverityColor(value: rawNumeric, entity: entity)
+        let accent = resolvedSeverityColor(value: rawNumeric ?? minVal, entity: entity)
+        let fractionDigits = (maxVal - minVal) <= 2.0 ? 2 : 1
 
         Button {
             if let entityID = card.entityID {
@@ -38,17 +40,17 @@ struct GaugeCardView: View {
 
                     Circle()
                         .trim(from: 0.15, to: 0.15 + 0.70 * progress)
-                        .stroke(accent, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                        .stroke(rawNumeric != nil ? accent : Color.secondary, style: StrokeStyle(lineWidth: 10, lineCap: .round))
                         .rotationEffect(.degrees(90))
 
                     VStack(spacing: 1) {
-                        Text(rawNumeric.formatted(.number.precision(.fractionLength(0...1))))
+                        Text(rawNumeric?.formatted(.number.precision(.fractionLength(0...fractionDigits))) ?? "—")
                             .font(.system(size: 22, weight: .bold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(Color.primary)
                         if let unit = card.unit ?? entity?.unitOfMeasurement, !unit.isEmpty {
                             Text(unit)
                                 .font(HATypography.overline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.secondary)
                         }
                     }
                 }

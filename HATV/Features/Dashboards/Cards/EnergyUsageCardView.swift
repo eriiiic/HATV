@@ -330,14 +330,6 @@ struct EnergyUsageCardView: View {
     private func sumTotal(ids: [String], hours: Int) -> Double {
         ids.reduce(0) { acc, id in
             let pts = store.energySeries(for: id, hours: hours)
-            guard !pts.isEmpty else { return acc }
-            let isCumulative = pts.count >= 2
-                && zip(pts, pts.dropFirst()).allSatisfy { $1.value >= $0.value - 0.001 }
-                && (pts.last?.value ?? 0) > (pts.first?.value ?? 0) * 1.5
-                && (pts.first?.value ?? 0) > 50
-            if isCumulative, let first = pts.first, let last = pts.last {
-                return acc + max(0, last.value - first.value)
-            }
             return acc + pts.reduce(0) { $0 + max(0, $1.value) }
         }
     }
@@ -353,21 +345,9 @@ struct EnergyUsageCardView: View {
         let calendar = Calendar.current
         for id in ids {
             let points = store.energySeries(for: id, hours: hours)
-            guard !points.isEmpty else { continue }
-            let isCumulative = points.count >= 2
-                && zip(points, points.dropFirst()).allSatisfy { $1.value >= $0.value - 0.001 }
-                && (points.last?.value ?? 0) > (points.first?.value ?? 0) * 1.5
-                && (points.first?.value ?? 0) > 50
-            if isCumulative {
-                for (prev, curr) in zip(points, points.dropFirst()) {
-                    let b = calendar.dateInterval(of: unit, for: curr.timestamp)?.start ?? curr.timestamp
-                    totals[b, default: 0] += max(0, curr.value - prev.value)
-                }
-            } else {
-                for pt in points {
-                    let b = calendar.dateInterval(of: unit, for: pt.timestamp)?.start ?? pt.timestamp
-                    totals[b, default: 0] += max(0, pt.value)
-                }
+            for pt in points {
+                let b = calendar.dateInterval(of: unit, for: pt.timestamp)?.start ?? pt.timestamp
+                totals[b, default: 0] += max(0, pt.value)
             }
         }
         return totals.keys.sorted().map { date in

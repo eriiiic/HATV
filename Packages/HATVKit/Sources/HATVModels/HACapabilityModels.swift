@@ -31,25 +31,88 @@ public struct HAWeatherForecastEntry: Identifiable, Equatable, Hashable, Sendabl
     public let condition: String?
     public let temperature: Double?
     public let lowTemperature: Double?
+    public let precipitation: Double?
     public let precipitationProbability: Int?
     public let windSpeed: Double?
+    public let windBearing: Double?
+    public let isDaytime: Bool?
 
-    public var id: Date { datetime }
+    public var id: String {
+        "\(datetime.timeIntervalSince1970)-\(isDaytime.map { $0 ? "d" : "n" } ?? "a")"
+    }
 
     public init(
         datetime: Date,
         condition: String? = nil,
         temperature: Double? = nil,
         lowTemperature: Double? = nil,
+        precipitation: Double? = nil,
         precipitationProbability: Int? = nil,
-        windSpeed: Double? = nil
+        windSpeed: Double? = nil,
+        windBearing: Double? = nil,
+        isDaytime: Bool? = nil
     ) {
         self.datetime = datetime
         self.condition = condition
         self.temperature = temperature
         self.lowTemperature = lowTemperature
+        self.precipitation = precipitation
         self.precipitationProbability = precipitationProbability
         self.windSpeed = windSpeed
+        self.windBearing = windBearing
+        self.isDaytime = isDaytime
+    }
+}
+
+/// Installed Home Assistant frontend theme parsed from WebSocket `frontend/get_themes`.
+public struct HAServerTheme: Identifiable, Equatable, Hashable, Sendable {
+    public let name: String
+    public let primaryColor: String?
+    public let accentColor: String?
+    public let primaryBackgroundColor: String?
+    public let cardBackgroundColor: String?
+    public let cardBorderRadius: Double?
+    public let lovelaceBackground: String?
+
+    public var id: String { name }
+
+    public init(
+        name: String,
+        primaryColor: String? = nil,
+        accentColor: String? = nil,
+        primaryBackgroundColor: String? = nil,
+        cardBackgroundColor: String? = nil,
+        cardBorderRadius: Double? = nil,
+        lovelaceBackground: String? = nil
+    ) {
+        self.name = name
+        self.primaryColor = primaryColor
+        self.accentColor = accentColor
+        self.primaryBackgroundColor = primaryBackgroundColor
+        self.cardBackgroundColor = cardBackgroundColor
+        self.cardBorderRadius = cardBorderRadius
+        self.lovelaceBackground = lovelaceBackground
+    }
+}
+
+public struct HAThemesCatalog: Equatable, Sendable {
+    public let defaultTheme: String
+    public let defaultDarkTheme: String?
+    public let themes: [HAServerTheme]
+
+    public init(defaultTheme: String = "default", defaultDarkTheme: String? = nil, themes: [HAServerTheme] = []) {
+        self.defaultTheme = defaultTheme
+        self.defaultDarkTheme = defaultDarkTheme
+        self.themes = themes
+    }
+
+    public func theme(named name: String?) -> HAServerTheme? {
+        guard let name, !name.isEmpty, name.lowercased() != "default" else { return nil }
+        return themes.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
+    public var activeDefaultTheme: HAServerTheme? {
+        theme(named: defaultDarkTheme) ?? theme(named: defaultTheme)
     }
 }
 

@@ -43,10 +43,27 @@ struct ThermostatCardView: View {
     private func fullThermostatDial(entity: HAEntitySnapshot?, accent: Color) -> some View {
         let minTemp = entity?.minTemperature ?? 7
         let maxTemp = max(minTemp + 1, entity?.maxTemperature ?? 35)
-        let target = entity?.targetTemperature ?? entity?.currentTemperature ?? 20
-        let progress = min(max((target - minTemp) / (maxTemp - minTemp), 0), 1)
+        let dualMidpoint: Double? = {
+            guard let low = entity?.targetTemperatureLow, let high = entity?.targetTemperatureHigh else { return nil }
+            return (low + high) / 2.0
+        }()
+        let target = entity?.targetTemperature ?? dualMidpoint ?? entity?.currentTemperature
+        let progress = target.map { min(max(($0 - minTemp) / (maxTemp - minTemp), 0), 1) } ?? 0
         let unit = entity?.temperatureUnit ?? "°"
-        let primaryVal = card.showCurrentAsPrimary ? (entity?.currentTemperature ?? target) : target
+        let hasLiveEntity = entity != nil && entity?.isUnavailable == false
+        let primaryText: String = {
+            guard hasLiveEntity else { return "—" }
+            if card.showCurrentAsPrimary, let curr = entity?.currentTemperature {
+                return "\(curr.formatted(.number.precision(.fractionLength(0...1))))\(unit)"
+            }
+            if let low = entity?.targetTemperatureLow, let high = entity?.targetTemperatureHigh, entity?.targetTemperature == nil {
+                return "\(low.formatted(.number.precision(.fractionLength(0...1))))–\(high.formatted(.number.precision(.fractionLength(0...1))))\(unit)"
+            }
+            if let t = target {
+                return "\(t.formatted(.number.precision(.fractionLength(0...1))))\(unit)"
+            }
+            return entity?.formattedState ?? "—"
+        }()
         let secondaryVal = card.showCurrentAsPrimary ? entity?.targetTemperature : entity?.currentTemperature
         let hvacModes = entity?.hvacModes ?? []
         let presets = entity?.attributes["preset_modes"]?.arrayValue?.compactMap(\.stringValue) ?? []
@@ -59,13 +76,13 @@ struct ThermostatCardView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(card.title ?? entity?.friendlyName ?? "Thermostat")
                             .font(HATypography.cardTitle)
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(Color.primary)
                             .lineLimit(1)
 
                         if let area = entity.flatMap({ store.areaName(for: $0.entityID) }) {
                             Text(area)
                                 .font(HATypography.overline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.secondary)
                                 .lineLimit(1)
                         }
                     }
@@ -79,7 +96,7 @@ struct ThermostatCardView: View {
                             Text("\(humidity)%")
                                 .font(HATypography.captionBold)
                         }
-                        .foregroundStyle(.haInfo)
+                        .foregroundStyle(Color.haInfo)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 5)
                         .background(Color.haInfo.opacity(0.14), in: Capsule())
@@ -97,7 +114,7 @@ struct ThermostatCardView: View {
 
                 // Center Dial + Flanking - / + Setpoint Controls
                 HStack(spacing: 18) {
-                    if let entity, let currentTarget = entity.targetTemperature {
+                    if let entity, hasLiveEntity, let currentTarget = entity.targetTemperature {
                         Button {
                             let next = max(minTemp, currentTarget - entity.temperatureStep)
                             Task {
@@ -106,6 +123,25 @@ struct ThermostatCardView: View {
                                     service: "set_temperature",
                                     entityIDs: [entity.entityID],
                                     data: ["temperature": .number(next)]
+                                )
+                            }
+                        } label: {
+                            Image(systemName: "minus")
+                                .font(.system(size: 16, weight: .bold))
+                                .frame(width: 22, height: 22)
+                        }
+                        .buttonStyle(HAPillButtonStyle(cornerRadius: 999))
+                    } else if let entity, hasLiveEntity, let low = entity.targetTemperatureLow, let high = entity.targetTemperatureHigh {
+                        Button {
+                            Task {
+                                await store.callService(
+                                    domain: "climate",
+                                    service: "set_temperature",
+                                    entityIDs: [entity.entityID],
+                                    data: [
+                                        "target_temp_low": .number(max(minTemp, low - entity.temperatureStep)),
+                                        "target_temp_high": .number(high),
+                                    ]
                                 )
                             }
                         } label: {
@@ -131,30 +167,32 @@ struct ThermostatCardView: View {
                             .rotationEffect(.degrees(90))
 
                         VStack(spacing: 2) {
-                            Text(statusBadgeText(entity: entity, currentPreset: currentPreset))
+                            Text(hasLiveEntity ? statusBadgeText(entity: entity, currentPreset: currentPreset) : "Unavailable")
                                 .font(HATypography.captionBold)
-                                .foregroundStyle(entity?.isActive == true ? accent : .secondary)
+                                .foregroundStyle(entity?.isActive == true ? accent : Color.secondary)
                                 .lineLimit(1)
 
-                            Text("\(primaryVal.formatted(.number.precision(.fractionLength(0...1))))\(unit)")
+                            Text(primaryText)
                                 .font(HATypography.bigState.monospacedDigit())
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(Color.primary)
+                                .minimumScaleFactor(0.75)
+                                .lineLimit(1)
 
-                            if let secondaryVal {
+                            if hasLiveEntity, let secondaryVal {
                                 Text(
                                     card.showCurrentAsPrimary
                                         ? "Target \(secondaryVal.formatted(.number.precision(.fractionLength(0...1))))\(unit)"
                                         : "Now \(secondaryVal.formatted(.number.precision(.fractionLength(0...1))))\(unit)"
                                 )
                                 .font(HATypography.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.secondary)
                             }
                         }
                         .padding(.horizontal, 12)
                     }
                     .frame(width: 168, height: 168)
 
-                    if let entity, let currentTarget = entity.targetTemperature {
+                    if let entity, hasLiveEntity, let currentTarget = entity.targetTemperature {
                         Button {
                             let next = min(maxTemp, currentTarget + entity.temperatureStep)
                             Task {
@@ -163,6 +201,25 @@ struct ThermostatCardView: View {
                                     service: "set_temperature",
                                     entityIDs: [entity.entityID],
                                     data: ["temperature": .number(next)]
+                                )
+                            }
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 16, weight: .bold))
+                                .frame(width: 22, height: 22)
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: true, tint: accent, cornerRadius: 999))
+                    } else if let entity, hasLiveEntity, let low = entity.targetTemperatureLow, let high = entity.targetTemperatureHigh {
+                        Button {
+                            Task {
+                                await store.callService(
+                                    domain: "climate",
+                                    service: "set_temperature",
+                                    entityIDs: [entity.entityID],
+                                    data: [
+                                        "target_temp_low": .number(low),
+                                        "target_temp_high": .number(min(maxTemp, high + entity.temperatureStep)),
+                                    ]
                                 )
                             }
                         } label: {

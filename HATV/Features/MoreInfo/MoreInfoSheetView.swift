@@ -3,9 +3,8 @@ import HATVIconic
 import HATVModels
 import SwiftUI
 
-/// Authentic Home Assistant `ha-more-info-dialog` for Apple TV.
-/// Presented via `.fullScreenCover` over a dimmed backdrop with a centered 980pt dialog —
-/// eliminating tvOS's cramped `.sheet` popover and oversized text wrapping.
+/// Authentic Home Assistant `ha-more-info-dialog` for Apple TV (including `more-info-weather`
+/// with `Daily` / `Hourly` / `Twice Daily` forecast tabs and atmospheric rows).
 struct MoreInfoSheetView: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -13,6 +12,7 @@ struct MoreInfoSheetView: View {
     @Bindable var store: AppStore
     @State private var historyHours: Int = 24
     @State private var showAttributes = false
+    @State private var selectedWeatherTab: String = "daily"
 
     var body: some View {
         let entity = store.entity(for: entityID)
@@ -34,12 +34,12 @@ struct MoreInfoSheetView: View {
                             if !breadcrumb.isEmpty {
                                 Text(breadcrumb.joined(separator: " ▸ "))
                                     .font(HATypography.captionBold)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.secondary)
                                     .lineLimit(1)
                             }
                             Text(entity?.friendlyName ?? entityID)
                                 .font(HATypography.dialogTitle)
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(Color.primary)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                         }
@@ -47,15 +47,17 @@ struct MoreInfoSheetView: View {
                         Spacer()
 
                         HStack(spacing: 8) {
-                            Button("24h") {
-                                historyHours = 24
-                            }
-                            .buttonStyle(HAPillButtonStyle(isSelected: historyHours == 24, tint: .haPrimary))
+                            if entity?.domain != .weather {
+                                Button("24h") {
+                                    historyHours = 24
+                                }
+                                .buttonStyle(HAPillButtonStyle(isSelected: historyHours == 24, tint: .haPrimary))
 
-                            Button("7d") {
-                                historyHours = 168
+                                Button("7d") {
+                                    historyHours = 168
+                                }
+                                .buttonStyle(HAPillButtonStyle(isSelected: historyHours == 168, tint: .haPrimary))
                             }
-                            .buttonStyle(HAPillButtonStyle(isSelected: historyHours == 168, tint: .haPrimary))
 
                             Button {
                                 showAttributes.toggle()
@@ -92,15 +94,21 @@ struct MoreInfoSheetView: View {
                                         .fill(entity.isActive ? accent.opacity(0.22) : Color.white.opacity(0.08))
                                         .frame(width: 52, height: 52)
                                         .overlay {
-                                            Image(systemName: HAIconResolver.symbolName(for: entity))
-                                                .font(.system(size: 24, weight: .semibold))
-                                                .foregroundStyle(entity.isActive ? accent : .secondary)
+                                            if entity.domain == .weather {
+                                                Image(systemName: HAIconResolver.weatherSymbolName(for: entity.state))
+                                                    .font(.system(size: 26, weight: .semibold))
+                                                    .symbolRenderingMode(.multicolor)
+                                            } else {
+                                                Image(systemName: HAIconResolver.symbolName(for: entity))
+                                                    .font(.system(size: 24, weight: .semibold))
+                                                    .foregroundStyle(entity.isActive ? accent : Color.secondary)
+                                            }
                                         }
 
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(entity.formattedState)
                                             .font(HATypography.bigState)
-                                            .foregroundStyle(.primary)
+                                            .foregroundStyle(Color.primary)
                                             .lineLimit(1)
 
                                         HStack(spacing: 10) {
@@ -112,7 +120,7 @@ struct MoreInfoSheetView: View {
                                             if let updated = entity.lastUpdated {
                                                 Text("Updated \(updated, style: .relative) ago")
                                                     .font(HATypography.caption)
-                                                    .foregroundStyle(.secondary)
+                                                    .foregroundStyle(Color.secondary)
                                             }
                                         }
                                     }
@@ -121,7 +129,7 @@ struct MoreInfoSheetView: View {
 
                                     Text(entity.entityID)
                                         .font(.system(size: 12, weight: .medium, design: .monospaced))
-                                        .foregroundStyle(.tertiary)
+                                        .foregroundStyle(Color.secondary.opacity(0.7))
                                         .lineLimit(1)
                                 }
                                 .padding(.horizontal, 4)
@@ -129,12 +137,14 @@ struct MoreInfoSheetView: View {
                                 // Domain-Specific Graphical Controls
                                 domainControls(for: entity)
 
-                                // 24h / 7d History Graph & State Timeline
-                                EntityHistoryChartView(
-                                    entity: entity,
-                                    hours: historyHours,
-                                    store: store
-                                )
+                                // 24h / 7d History Graph & State Timeline (for non-weather or when expanded)
+                                if entity.domain != .weather {
+                                    EntityHistoryChartView(
+                                        entity: entity,
+                                        hours: historyHours,
+                                        store: store
+                                    )
+                                }
 
                                 // Entity Attributes Inspector
                                 if showAttributes {
@@ -163,6 +173,8 @@ struct MoreInfoSheetView: View {
     @ViewBuilder
     private func domainControls(for entity: HAEntitySnapshot) -> some View {
         switch entity.domain {
+        case .weather:
+            weatherMoreInfoControl(for: entity)
         case .light:
             LightControlView(entity: entity, store: store)
         case .climate, .waterHeater:
@@ -182,12 +194,7 @@ struct MoreInfoSheetView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
                 Button {
-                    let id = entity.entityID
-                    dismiss()
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(250))
-                        store.presentCamera(entityID: id)
-                    }
+                    store.presentCamera(entityID: entity.entityID)
                 } label: {
                     Label("Open Fullscreen Live Stream", systemImage: "play.fill")
                 }
@@ -197,6 +204,168 @@ struct MoreInfoSheetView: View {
         default:
             DomainStateControlView(entity: entity, store: store)
         }
+    }
+
+    // MARK: - Official `more-info-weather` Forecast & Atmospheric Details
+
+    private func weatherMoreInfoControl(for entity: HAEntitySnapshot) -> some View {
+        let supportedTypes = supportedWeatherForecastTypes(for: entity)
+        let activeType = supportedTypes.contains(selectedWeatherTab) ? selectedWeatherTab : (supportedTypes.first ?? "daily")
+        let slots = store.weatherForecast(for: entity.entityID, preferredType: activeType)
+        let isHourly = activeType == "hourly"
+        let isTwiceDaily = activeType == "twice_daily"
+
+        return VStack(alignment: .leading, spacing: 18) {
+            HACardSurface(cornerRadius: 14, padding: 18) {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        Text("Forecast")
+                            .font(HATypography.cardTitle)
+                        Spacer()
+                        HStack(spacing: 8) {
+                            ForEach(supportedTypes, id: \.self) { fType in
+                                let label: String = switch fType {
+                                case "hourly": "Hourly"
+                                case "twice_daily": "Day / Night"
+                                default: "Daily"
+                                }
+                                Button(label) {
+                                    selectedWeatherTab = fType
+                                }
+                                .buttonStyle(HAPillButtonStyle(isSelected: activeType == fType, tint: .haPrimary))
+                            }
+                        }
+                    }
+
+                    if slots.isEmpty {
+                        HStack(spacing: 10) {
+                            ProgressView().tint(.haAccent)
+                            Text("Loading forecast…")
+                                .font(HATypography.caption)
+                                .foregroundStyle(Color.secondary)
+                        }
+                        .padding(.vertical, 12)
+                    } else {
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 10) {
+                                ForEach(slots.prefix(12)) { slot in
+                                    VStack(spacing: 6) {
+                                        Text(
+                                            isHourly
+                                                ? slot.datetime.formatted(.dateTime.hour().minute())
+                                                : (isTwiceDaily
+                                                   ? "\(slot.datetime.formatted(.dateTime.weekday(.abbreviated))) \((slot.isDaytime == false) ? "Night" : "Day")"
+                                                   : slot.datetime.formatted(.dateTime.weekday(.abbreviated).day()))
+                                        )
+                                        .font(HATypography.captionBold)
+                                        .foregroundStyle(Color.secondary)
+
+                                        Image(systemName: HAIconResolver.weatherSymbolName(for: slot.condition))
+                                            .font(.system(size: 22, weight: .semibold))
+                                            .symbolRenderingMode(.multicolor)
+                                            .frame(height: 26)
+
+                                        if let high = slot.temperature {
+                                            Text("\(Int(high.rounded()))°")
+                                                .font(HATypography.callout)
+                                                .foregroundStyle(Color.primary)
+                                        }
+                                        if !isHourly, let low = slot.lowTemperature {
+                                            Text("\(Int(low.rounded()))°")
+                                                .font(HATypography.caption)
+                                                .foregroundStyle(Color.secondary)
+                                        }
+                                        if let mm = slot.precipitation, mm >= 0.1 {
+                                            Text("\(mm.formatted(.number.precision(.fractionLength(0...1)))) mm")
+                                                .font(HATypography.overline)
+                                                .foregroundStyle(Color.haInfo)
+                                        } else if let prob = slot.precipitationProbability, prob > 0 {
+                                            Text("\(prob)%")
+                                                .font(HATypography.overline)
+                                                .foregroundStyle(Color.haInfo)
+                                        }
+                                    }
+                                    .frame(width: 96)
+                                    .padding(.vertical, 10)
+                                    .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                }
+                            }
+                        }
+                        .scrollIndicators(.hidden)
+                    }
+                }
+            }
+            .focusSection()
+
+            // Atmospheric rows (`more-info-weather.ts` rows)
+            HACardSurface(cornerRadius: 14, padding: 18) {
+                let rows = weatherDetailRows(for: entity)
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 12) {
+                    ForEach(rows, id: \.title) { row in
+                        HStack(spacing: 10) {
+                            Image(systemName: row.icon)
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(Color.haAccent)
+                                .frame(width: 24)
+                            Text(row.title)
+                                .font(HATypography.caption)
+                                .foregroundStyle(Color.secondary)
+                            Spacer()
+                            Text(row.value)
+                                .font(HATypography.captionBold)
+                                .foregroundStyle(Color.primary)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                }
+            }
+        }
+        .task(id: "\(entity.entityID)#\(activeType)") {
+            await store.loadWeatherForecastIfNeeded(for: entity.entityID, type: activeType)
+        }
+    }
+
+    private func supportedWeatherForecastTypes(for entity: HAEntitySnapshot) -> [String] {
+        guard let features = entity.attributes["supported_features"]?.intValue, features > 0 else {
+            return ["daily", "hourly"]
+        }
+        var result: [String] = []
+        if (features & 1) != 0 { result.append("daily") }
+        if (features & 2) != 0 { result.append("hourly") }
+        if (features & 4) != 0 { result.append("twice_daily") }
+        return result.isEmpty ? ["daily", "hourly"] : result
+    }
+
+    private func weatherDetailRows(for entity: HAEntitySnapshot) -> [(icon: String, title: String, value: String)] {
+        var rows: [(String, String, String)] = []
+        if let feels = entity.apparentTemperature {
+            rows.append(("thermometer.medium", "Feels like", "\(feels.formatted(.number.precision(.fractionLength(0...1)))) \(entity.temperatureUnit)"))
+        }
+        if let hum = entity.humidity {
+            rows.append(("humidity.fill", "Humidity", "\(hum)%"))
+        }
+        if let pres = entity.pressure {
+            rows.append(("gauge.with.dots.needle.50percent", "Barometric pressure", "\(Int(pres.rounded())) \(entity.pressureUnit ?? "hPa")"))
+        }
+        if let wind = entity.windSpeed {
+            let dir = entity.windCardinalDirection.map { " (\($0))" } ?? ""
+            rows.append(("wind", "Wind speed", "\(wind.formatted(.number.precision(.fractionLength(0...1)))) \(entity.windSpeedUnit ?? "")\(dir)"))
+        }
+        if let gust = entity.windGustSpeed {
+            rows.append(("wind.snow", "Wind gust", "\(gust.formatted(.number.precision(.fractionLength(0...1)))) \(entity.windSpeedUnit ?? "")"))
+        }
+        if let dew = entity.dewPoint {
+            rows.append(("drop.degreesign.fill", "Dew point", "\(dew.formatted(.number.precision(.fractionLength(0...1)))) \(entity.temperatureUnit)"))
+        }
+        if let vis = entity.visibility {
+            rows.append(("eye.fill", "Visibility", "\(vis.formatted(.number.precision(.fractionLength(0...1)))) \(entity.visibilityUnit ?? "km")"))
+        }
+        if let uv = entity.uvIndex {
+            rows.append(("sun.max.fill", "UV Index", uv.formatted(.number.precision(.fractionLength(0...1)))))
+        }
+        return rows
     }
 
     private func attributesInspector(for entity: HAEntitySnapshot) -> some View {
@@ -213,12 +382,12 @@ struct MoreInfoSheetView: View {
                     HStack(alignment: .top, spacing: 16) {
                         Text(key.replacingOccurrences(of: "_", with: " ").capitalized)
                             .font(HATypography.captionBold)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondary)
                             .frame(width: 220, alignment: .leading)
 
                         Text(formatAttributeValue(entity.attributes[key]))
                             .font(HATypography.caption)
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(Color.primary)
                             .lineLimit(2)
 
                         Spacer(minLength: 0)
@@ -243,5 +412,5 @@ struct MoreInfoSheetView: View {
 }
 
 #Preview {
-    MoreInfoSheetView(entityID: "sensor.living_room_temperature", store: AppStore())
+    MoreInfoSheetView(entityID: "weather.home", store: AppStore())
 }

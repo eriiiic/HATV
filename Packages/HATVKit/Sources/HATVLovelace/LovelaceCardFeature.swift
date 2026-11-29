@@ -14,7 +14,9 @@ public enum LovelaceCardFeature: Equatable, Hashable, Sendable, Identifiable {
     case targetHumidity
     case climateHvacModes([String])
     case climatePresetModes([String])
+    case climateFanModes([String])
     case fanSpeed
+    case vacuumFanSpeed
     case fanOscillate
     case mediaPlayerPlayback
     case mediaPlayerVolumeButtons
@@ -24,6 +26,7 @@ public enum LovelaceCardFeature: Equatable, Hashable, Sendable, Identifiable {
     case updateActions
     case selectOptions([String])
     case numericInput
+    case counterActions
     case barGauge(min: Double, max: Double)
     case trendGraph(hours: Int)
     case unknown(String)
@@ -41,7 +44,9 @@ public enum LovelaceCardFeature: Equatable, Hashable, Sendable, Identifiable {
         case .targetHumidity: return "target-humidity"
         case .climateHvacModes(let modes): return "climate-hvac-\(modes.joined(separator: ","))"
         case .climatePresetModes(let modes): return "climate-preset-\(modes.joined(separator: ","))"
+        case .climateFanModes(let modes): return "climate-fan-\(modes.joined(separator: ","))"
         case .fanSpeed: return "fan-speed"
+        case .vacuumFanSpeed: return "vacuum-fan-speed"
         case .fanOscillate: return "fan-oscillate"
         case .mediaPlayerPlayback: return "media-playback"
         case .mediaPlayerVolumeButtons: return "media-volume"
@@ -51,6 +56,7 @@ public enum LovelaceCardFeature: Equatable, Hashable, Sendable, Identifiable {
         case .updateActions: return "update-actions"
         case .selectOptions(let opts): return "select-\(opts.joined(separator: ","))"
         case .numericInput: return "numeric-input"
+        case .counterActions: return "counter-actions"
         case .barGauge(let min, let max): return "bar-\(min)-\(max)"
         case .trendGraph(let hours): return "trend-\(hours)"
         case .unknown(let raw): return "unknown-\(raw)"
@@ -65,7 +71,7 @@ public enum LovelaceCardFeature: Equatable, Hashable, Sendable, Identifiable {
         switch type {
         case "toggle", "humidifier-toggle", "water-heater-operation-modes":
             return .toggle
-        case "button", "Lawn-mower-commands", "lawn-mower-commands":
+        case "button", "lawn-mower-commands":
             return .button(actionName: raw["action_name"]?.stringValue)
         case "light-brightness":
             return .lightBrightness
@@ -84,11 +90,16 @@ public enum LovelaceCardFeature: Equatable, Hashable, Sendable, Identifiable {
         case "climate-hvac-modes":
             let modes = raw["hvac_modes"]?.arrayValue?.compactMap(\.stringValue) ?? []
             return .climateHvacModes(modes)
-        case "climate-preset-modes", "climate-fan-modes":
+        case "climate-preset-modes":
             let modes = raw["preset_modes"]?.arrayValue?.compactMap(\.stringValue) ?? []
             return .climatePresetModes(modes)
-        case "fan-speed", "vacuum-fan-speed":
+        case "climate-fan-modes":
+            let modes = raw["fan_modes"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            return .climateFanModes(modes)
+        case "fan-speed":
             return .fanSpeed
+        case "vacuum-fan-speed":
+            return .vacuumFanSpeed
         case "fan-oscillate", "fan-direction", "fan-preset-modes":
             return .fanOscillate
         case "media-player-playback":
@@ -108,8 +119,10 @@ public enum LovelaceCardFeature: Equatable, Hashable, Sendable, Identifiable {
         case "select-options", "date":
             let options = raw["options"]?.arrayValue?.compactMap(\.stringValue) ?? []
             return .selectOptions(options)
-        case "numeric-input", "counter-actions":
+        case "numeric-input":
             return .numericInput
+        case "counter-actions":
+            return .counterActions
         case "bar-gauge":
             let minVal = raw["min"]?.doubleValue ?? 0
             let maxVal = raw["max"]?.doubleValue ?? 100
@@ -134,7 +147,6 @@ public enum LovelaceCardFeature: Equatable, Hashable, Sendable, Identifiable {
                 result.append(.lightColorTemp)
             }
         case .mushroomClimate:
-            // Always provide direct temperature control when enabled or by default on TV if hvac_modes/temperature control is requested
             if json["show_temperature_control"]?.boolValue != false {
                 result.append(.targetTemperature)
             }

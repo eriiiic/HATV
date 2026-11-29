@@ -151,7 +151,7 @@ struct CardFeaturesBarView: View {
                         let next = max(entity.minTemperature, target - entity.temperatureStep)
                         Task {
                             await store.callService(
-                                domain: "climate",
+                                domain: entity.domain == .waterHeater ? "water_heater" : "climate",
                                 service: "set_temperature",
                                 entityIDs: [entity.entityID],
                                 data: ["temperature": .number(next)]
@@ -170,7 +170,7 @@ struct CardFeaturesBarView: View {
                         let next = min(entity.maxTemperature, target + entity.temperatureStep)
                         Task {
                             await store.callService(
-                                domain: "climate",
+                                domain: entity.domain == .waterHeater ? "water_heater" : "climate",
                                 service: "set_temperature",
                                 entityIDs: [entity.entityID],
                                 data: ["temperature": .number(next)]
@@ -178,6 +178,42 @@ struct CardFeaturesBarView: View {
                         }
                     } label: {
                         Image(systemName: "plus")
+                    }
+                    .buttonStyle(HAPillButtonStyle(isSelected: true, tint: accent))
+                }
+            } else if let low = entity.targetTemperatureLow, let high = entity.targetTemperatureHigh {
+                HStack(spacing: 6) {
+                    Button("-") {
+                        Task {
+                            await store.callService(
+                                domain: "climate",
+                                service: "set_temperature",
+                                entityIDs: [entity.entityID],
+                                data: [
+                                    "target_temp_low": .number(max(entity.minTemperature, low - entity.temperatureStep)),
+                                    "target_temp_high": .number(high),
+                                ]
+                            )
+                        }
+                    }
+                    .buttonStyle(HAPillButtonStyle())
+
+                    Text("\(low.formatted(.number.precision(.fractionLength(0...1))))–\(high.formatted(.number.precision(.fractionLength(0...1))))\(entity.temperatureUnit)")
+                        .font(HATypography.captionBold.monospacedDigit())
+                        .frame(maxWidth: .infinity)
+
+                    Button("+") {
+                        Task {
+                            await store.callService(
+                                domain: "climate",
+                                service: "set_temperature",
+                                entityIDs: [entity.entityID],
+                                data: [
+                                    "target_temp_low": .number(low),
+                                    "target_temp_high": .number(min(entity.maxTemperature, high + entity.temperatureStep)),
+                                ]
+                            )
+                        }
                     }
                     .buttonStyle(HAPillButtonStyle(isSelected: true, tint: accent))
                 }
@@ -270,6 +306,31 @@ struct CardFeaturesBarView: View {
                 }
             }
 
+        case .climateFanModes(let configured):
+            let fanModes = configured.isEmpty
+                ? (entity.attributes["fan_modes"]?.arrayValue?.compactMap(\.stringValue) ?? [])
+                : configured
+            let currentFanMode = entity.attributes["fan_mode"]?.stringValue
+            if !fanModes.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(fanModes, id: \.self) { fanMode in
+                            Button(fanMode.capitalized) {
+                                Task {
+                                    await store.callService(
+                                        domain: "climate",
+                                        service: "set_fan_mode",
+                                        entityIDs: [entity.entityID],
+                                        data: ["fan_mode": .string(fanMode)]
+                                    )
+                                }
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: currentFanMode == fanMode, tint: .haAccent))
+                        }
+                    }
+                }
+            }
+
         case .fanSpeed:
             let currentPct = entity.attributes["percentage"]?.intValue ?? (entity.isActive ? 100 : 0)
             HStack(spacing: 6) {
@@ -349,6 +410,8 @@ struct CardFeaturesBarView: View {
 
         case .alarmModes(let configured):
             let modes = configured.isEmpty ? ["disarmed", "armed_home", "armed_away"] : configured
+            let requiresCodeForDisarm = entity.attributes["code_format"]?.stringValue != nil
+            let requiresCodeForArm = entity.attributes["code_arm_required"]?.boolValue == true
             HStack(spacing: 6) {
                 ForEach(modes.prefix(4), id: \.self) { mode in
                     let svc: String = switch mode {
@@ -358,8 +421,13 @@ struct CardFeaturesBarView: View {
                     case "armed_vacation": "alarm_arm_vacation"
                     default: "alarm_disarm"
                     }
+                    let needsPIN = (svc == "alarm_disarm") ? requiresCodeForDisarm : requiresCodeForArm
                     Button(mode.replacingOccurrences(of: "armed_", with: "").capitalized) {
-                        Task { await store.callService(domain: "alarm_control_panel", service: svc, entityIDs: [entity.entityID]) }
+                        if needsPIN {
+                            store.moreInfoPresentation = .init(entityID: entity.entityID)
+                        } else {
+                            Task { await store.callService(domain: "alarm_control_panel", service: svc, entityIDs: [entity.entityID]) }
+                        }
                     }
                     .buttonStyle(HAPillButtonStyle(isSelected: entity.state.lowercased() == mode.lowercased(), tint: accent))
                 }
@@ -410,6 +478,47 @@ struct CardFeaturesBarView: View {
                     Image(systemName: "house.fill").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(HAPillButtonStyle())
+            }
+
+        case .vacuumFanSpeed:
+            let fanSpeeds = entity.attributes["fan_speed_list"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            let currentFanSpeed = entity.attributes["fan_speed"]?.stringValue
+            if !fanSpeeds.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(fanSpeeds.prefix(5), id: \.self) { speed in
+                            Button(speed.capitalized) {
+                                Task {
+                                    await store.callService(
+                                        domain: "vacuum",
+                                        service: "set_fan_speed",
+                                        entityIDs: [entity.entityID],
+                                        data: ["fan_speed": .string(speed)]
+                                    )
+                                }
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: currentFanSpeed == speed, tint: .haAccent))
+                        }
+                    }
+                }
+            }
+
+        case .counterActions:
+            HStack(spacing: 6) {
+                Button("-") {
+                    Task { await store.callService(domain: "counter", service: "decrement", entityIDs: [entity.entityID]) }
+                }
+                .buttonStyle(HAPillButtonStyle())
+
+                Button("Reset") {
+                    Task { await store.callService(domain: "counter", service: "reset", entityIDs: [entity.entityID]) }
+                }
+                .buttonStyle(HAPillButtonStyle())
+
+                Button("+") {
+                    Task { await store.callService(domain: "counter", service: "increment", entityIDs: [entity.entityID]) }
+                }
+                .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
             }
 
         case .updateActions:
@@ -500,23 +609,23 @@ struct CardFeaturesBarView: View {
         case .trendGraph(let hours):
             let key = "\(entity.entityID)#\(hours)"
             let samples = store.historyCache[key] ?? []
-            if samples.count >= 2 {
-                Chart(samples) { pt in
-                    LineMark(x: .value("T", pt.timestamp), y: .value("V", pt.value))
-                        .foregroundStyle(accent)
-                        .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
-                }
-                .chartXAxis(.hidden)
-                .chartYAxis(.hidden)
-                .frame(height: 36)
-                .task {
-                    await store.loadHistoryIfNeeded(for: entity.entityID, hours: hours)
-                }
-            } else {
-                Color.clear.frame(height: 4)
-                    .task {
-                        await store.loadHistoryIfNeeded(for: entity.entityID, hours: hours)
+            Group {
+                if samples.count >= 2 {
+                    Chart(samples) { pt in
+                        LineMark(x: .value("T", pt.timestamp), y: .value("V", pt.value))
+                            .interpolationMethod(.monotone)
+                            .foregroundStyle(accent)
+                            .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
                     }
+                    .chartXAxis(.hidden)
+                    .chartYAxis(.hidden)
+                    .frame(height: 36)
+                } else {
+                    Color.clear.frame(height: 4)
+                }
+            }
+            .task(id: key) {
+                await store.loadHistoryIfNeeded(for: entity.entityID, hours: hours)
             }
 
         case .unknown:

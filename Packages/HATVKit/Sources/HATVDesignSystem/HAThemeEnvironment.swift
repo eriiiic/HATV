@@ -1,24 +1,36 @@
 import HATVModels
 import SwiftUI
 
-/// Active theme configuration propagated through SwiftUI `EnvironmentValues` so cards, pills,
-/// focus borders, and ambient/Lovelace backgrounds react immediately across the entire tvOS app.
+/// Active theme configuration propagated through SwiftUI `EnvironmentValues`.
+/// Supports **real Home Assistant server themes** (`frontend/get_themes`) alongside Apple TV presets!
 public struct HAThemeConfiguration: Equatable, Sendable {
     public let backgroundPreset: HATVBackgroundPreset
     public let colorPreset: HATVColorThemePreset
+    public let serverTheme: HAServerTheme?
 
     public init(
         backgroundPreset: HATVBackgroundPreset = .haDefault,
-        colorPreset: HATVColorThemePreset = .haClassic
+        colorPreset: HATVColorThemePreset = .haClassic,
+        serverTheme: HAServerTheme? = nil
     ) {
         self.backgroundPreset = backgroundPreset
         self.colorPreset = colorPreset
+        self.serverTheme = serverTheme
+    }
+
+    public var primaryBackgroundColor: Color? {
+        guard backgroundPreset == .haDefault else { return nil }
+        return serverTheme?.primaryBackgroundColor.flatMap { HAEntityColor.resolveLovelaceColor($0) }
     }
 
     public var cardSurfaceColor: Color {
+        if let rawCard = serverTheme?.cardBackgroundColor,
+           let parsed = HAEntityColor.resolveLovelaceColor(rawCard) {
+            return parsed
+        }
+
         switch colorPreset {
         case .haClassic, .unknown:
-            // Home Assistant authentic `--card-background-color: #1c1c1c`
             return Color(red: 0.11, green: 0.11, blue: 0.115)
         case .mushroomSoft:
             return Color(red: 0.135, green: 0.145, blue: 0.175)
@@ -34,6 +46,9 @@ public struct HAThemeConfiguration: Equatable, Sendable {
     }
 
     public var cardFillOpacity: Double {
+        if serverTheme?.cardBackgroundColor?.lowercased().hasPrefix("rgba") == true {
+            return 1.0
+        }
         switch colorPreset {
         case .liquidGlass: return 0.72
         default: return 0.96
@@ -49,6 +64,11 @@ public struct HAThemeConfiguration: Equatable, Sendable {
     }
 
     public var primaryAccent: Color {
+        if let rawPrimary = serverTheme?.primaryColor ?? serverTheme?.accentColor,
+           let parsed = HAEntityColor.resolveLovelaceColor(rawPrimary) {
+            return parsed
+        }
+
         switch colorPreset {
         case .haClassic, .unknown:
             return .haPrimary
@@ -66,6 +86,9 @@ public struct HAThemeConfiguration: Equatable, Sendable {
     }
 
     public var cardCornerRadius: CGFloat {
+        if let radius = serverTheme?.cardBorderRadius, radius >= 0, radius <= 36 {
+            return CGFloat(radius)
+        }
         switch colorPreset {
         case .mushroomSoft: return 18
         case .liquidGlass: return 18

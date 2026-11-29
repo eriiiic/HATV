@@ -150,4 +150,63 @@ struct HATVAppTests {
         #expect(urlCreds?.serverName == "Test")
         #endif
     }
+
+    @Test("AppStore resolves HA server themes, wallpaper priority, diagnostic filtering, and Bubble #hash popups")
+    func serverThemesWallpapersAndBubblePopups() {
+        let store = AppStore()
+        let serverTheme = HAServerTheme(
+            name: "Metro",
+            primaryColor: "#00BCD4",
+            lovelaceBackground: "center / cover no-repeat url('/local/metro-bg.jpg')"
+        )
+        store.themesCatalog = HAThemesCatalog(defaultTheme: "default", defaultDarkTheme: "Metro", themes: [serverTheme])
+        store.setServerThemeSelection(AppStore.followHAServerThemeSentinel)
+
+        #expect(store.effectiveServerTheme?.name == "Metro")
+        #expect(store.effectiveBackgroundImageSource == "/local/metro-bg.jpg")
+
+        let popupStack = LovelaceCardConfig(
+            json: [
+                "type": .string("vertical-stack"),
+                "cards": .array([
+                    .object([
+                        "type": .string("custom:bubble-card"),
+                        "card_type": .string("pop-up"),
+                        "hash": .string("#kitchen"),
+                        "name": .string("Kitchen"),
+                    ]),
+                    .object([
+                        "type": .string("tile"),
+                        "entity": .string("light.kitchen"),
+                    ]),
+                ]),
+            ],
+            idPrefix: "b1"
+        )
+        store.lovelaceConfig = LovelaceDashboardConfig(
+            title: "Home",
+            backgroundImagePath: "/api/image/serve/dash123/original",
+            views: [
+                LovelaceViewConfig(id: "main", title: "Main", path: "main", cards: [popupStack]),
+            ]
+        )
+        // View/Dashboard wallpaper overrides theme wallpaper
+        #expect(store.effectiveBackgroundImageSource == "/api/image/serve/dash123/original")
+
+        // Bubble #hash navigation opens popup overlay instead of changing views
+        store.navigateToLovelacePath("#kitchen")
+        if case .bubblePopup(let p) = store.activeOverlay {
+            #expect(p.hash == "#kitchen")
+        } else {
+            Issue.record("Expected BubblePopupPresentation on #kitchen navigation")
+        }
+
+        // Diagnostic & config entities are excluded from primary user views
+        store.entityRegistry["sensor.rssi"] = HAEntityRegistryEntry(
+            entityID: "sensor.rssi",
+            areaID: "living",
+            entityCategory: "diagnostic"
+        )
+        #expect(!store.isPrimaryVisibleEntity("sensor.rssi"))
+    }
 }

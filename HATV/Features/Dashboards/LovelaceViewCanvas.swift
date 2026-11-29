@@ -113,17 +113,26 @@ struct LovelaceViewCanvas: View {
     @ViewBuilder
     private var masonryCanvas: some View {
         let visibleCards = viewConfig.cards.filter { $0.isVisible(using: store.entity(for:)) }
-        let columns = LovelaceLayoutEngine.distributeMasonryColumns(cards: visibleCards, columnCount: 3)
+        let columnCount = max(1, min(viewConfig.maxColumns, max(1, visibleCards.count)))
+        let columns = LovelaceLayoutEngine.distributeMasonryColumns(cards: visibleCards, columnCount: columnCount)
 
-        HStack(alignment: .top, spacing: 16) {
-            ForEach(Array(columns.enumerated()), id: \.offset) { _, colCards in
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach(colCards) { card in
-                        LovelaceCardRouterView(card: card, store: store)
+        if visibleCards.isEmpty {
+            HATVEmptyStateView(
+                symbolName: "eye.slash",
+                title: viewConfig.title,
+                message: "No cards match the current visibility conditions."
+            )
+        } else {
+            HStack(alignment: .top, spacing: 16) {
+                ForEach(Array(columns.enumerated()), id: \.offset) { _, colCards in
+                    VStack(alignment: .leading, spacing: 14) {
+                        ForEach(colCards) { card in
+                            LovelaceCardRouterView(card: card, store: store)
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .focusSection()
                 }
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                .focusSection()
             }
         }
     }

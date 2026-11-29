@@ -46,13 +46,14 @@ struct AreaSummaryCardView: View {
         let tempText = temperatureSummary(configuredSensors: configuredSensors, areaEntities: areaEntities, climate: roomClimate)
         let humidityText = humiditySummary(configuredSensors: configuredSensors, areaEntities: areaEntities, climate: roomClimate)
         let climateHeating = roomClimate.map { $0.hvacAction == "heating" || ($0.state == "heat" && $0.isActive) } ?? false
+        let climateCooling = roomClimate.map { $0.hvacAction == "cooling" || ($0.state == "cool" && $0.isActive) } ?? false
         let openAlert = areaEntities.contains {
             $0.domain == .binarySensor && $0.isActive && ["door", "window", "garage_door", "motion", "occupancy"].contains($0.deviceClass ?? "")
         }
 
-        let isRoomActive = lightsOn > 0 || climateHeating || (primaryEntity?.isActive == true)
+        let isRoomActive = lightsOn > 0 || climateHeating || climateCooling || (primaryEntity?.isActive == true)
         let accent: Color = HAEntityColor.resolveLovelaceColor(card.color, fallbackEntity: primaryEntity)
-            ?? (lightsOn > 0 ? .haActiveAmber : (climateHeating ? .haClimateHeat : .haPrimary))
+            ?? (lightsOn > 0 ? .haActiveAmber : (climateHeating ? .haClimateHeat : (climateCooling ? .haClimateCool : .haPrimary)))
 
         let rawTitle = card.raw["area_name"]?.stringValue
             ?? card.title
@@ -61,6 +62,7 @@ struct AreaSummaryCardView: View {
             ?? card.areaID?.replacingOccurrences(of: "_", with: " ").capitalized
             ?? "Room"
         let displayTitle = store.resolveTemplateText(rawTitle) ?? rawTitle
+        let areaPictureSource = card.imagePath ?? area?.picture
 
         let symbol = HAIconResolver.symbolName(
             forRawIcon: card.icon ?? area?.icon ?? primaryEntity?.icon,
@@ -87,6 +89,10 @@ struct AreaSummaryCardView: View {
                             LiveCameraSnapshotView(entityID: roomCamera.entityID, store: store, refreshInterval: 8.0)
                                 .opacity(0.42)
                             LinearGradient(colors: [.black.opacity(0.35), .black.opacity(0.82)], startPoint: .top, endPoint: .bottom)
+                        } else if let areaPictureSource, !areaPictureSource.isEmpty {
+                            HAAuthenticatedImageView(source: areaPictureSource, store: store)
+                                .opacity(0.36)
+                            LinearGradient(colors: [.black.opacity(0.35), .black.opacity(0.82)], startPoint: .top, endPoint: .bottom)
                         }
 
                         VStack(alignment: .leading, spacing: 12) {
@@ -108,6 +114,8 @@ struct AreaSummaryCardView: View {
                                     }
                                     if climateHeating {
                                         miniBadge(icon: "flame.fill", text: roomClimate?.targetTemperature.map { "\($0.formatted(.number.precision(.fractionLength(0...1))))°" }, tint: .haClimateHeat)
+                                    } else if climateCooling {
+                                        miniBadge(icon: "snowflake", text: roomClimate?.targetTemperature.map { "\($0.formatted(.number.precision(.fractionLength(0...1))))°" }, tint: .haClimateCool)
                                     }
                                     if openAlert {
                                         miniBadge(icon: "sensor.tag.radiowaves.forward.fill", text: nil, tint: .haWarning)

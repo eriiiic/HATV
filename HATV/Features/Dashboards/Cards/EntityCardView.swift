@@ -26,7 +26,13 @@ struct EntityCardView: View {
         let symbol = card.icon.flatMap { HAIconResolver.symbolName(forRawIcon: $0) }
             ?? entity.map(HAIconResolver.symbolName(for:))
             ?? "circle.fill"
-        let unit = card.unit ?? entity?.unitOfMeasurement
+        let unit: String? = card.attribute != nil ? card.unit : (card.unit ?? entity?.unitOfMeasurement)
+        let isNumericDisplay: Bool = {
+            if let attr = card.attribute {
+                return entity?.attributes[attr]?.doubleValue != nil
+            }
+            return entity?.numericState != nil
+        }()
 
         let rawValue: String = {
             if let attr = card.attribute, let val = entity?.attributes[attr] {
@@ -51,7 +57,7 @@ struct EntityCardView: View {
                 HStack(alignment: .top) {
                     Text(card.title ?? entity?.friendlyName ?? card.entityID ?? "Entity")
                         .font(HATypography.bodyMedium)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondary)
                         .lineLimit(1)
 
                     Spacer(minLength: 8)
@@ -64,13 +70,13 @@ struct EntityCardView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text(rawValue)
                         .font(HATypography.entityValue)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.primary)
                         .lineLimit(1)
 
-                    if let unit, !unit.isEmpty, entity?.numericState != nil {
+                    if let unit, !unit.isEmpty, isNumericDisplay {
                         Text(unit)
                             .font(HATypography.body)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondary)
                             .lineLimit(1)
                     }
                 }

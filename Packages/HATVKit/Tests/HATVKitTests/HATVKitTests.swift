@@ -290,4 +290,103 @@ struct HATVKitTests {
         #expect(parsedWS.points.last?.value == 6.7)
         #expect(parsedWS.segments.count == 1)
     }
+
+    @Test("HA server themes, media-source:// wallpapers, weather dates, and Advanced Camera Card resolve accurately")
+    func serverThemesWallpapersWeatherAndAdvancedCamera() {
+        // 1. CSS colors (#RGB, #RRGGBBAA, rgb, rgba) & HAThemeConfiguration
+        #expect(HAEntityColor.resolveLovelaceColor("#09F") != nil)
+        #expect(HAEntityColor.resolveLovelaceColor("#1C1C1CE6") != nil)
+        #expect(HAEntityColor.resolveLovelaceColor("rgb(28, 28, 30)") != nil)
+        #expect(HAEntityColor.resolveLovelaceColor("rgba(28, 28, 30, 0.72)") != nil)
+
+        let chaletTheme = HAServerTheme(
+            name: "Chalet Dark",
+            primaryColor: "#FF9800",
+            primaryBackgroundColor: "#0D1117",
+            cardBackgroundColor: "rgba(22, 27, 34, 0.85)",
+            cardBorderRadius: 20,
+            lovelaceBackground: #"center / cover no-repeat url("/local/wallpapers/chalet (winter).jpg")"#
+        )
+        let catalog = HAThemesCatalog(defaultTheme: "default", defaultDarkTheme: "Chalet Dark", themes: [chaletTheme])
+        #expect(catalog.activeDefaultTheme?.name == "Chalet Dark")
+        let themeConfig = HAThemeConfiguration(backgroundPreset: .haDefault, colorPreset: .haClassic, serverTheme: chaletTheme)
+        #expect(themeConfig.cardCornerRadius == 20)
+        #expect(themeConfig.primaryBackgroundColor != nil)
+
+        // 2. HA 2024.8+ media-source:// & metadata.thumbnail & parens CSS URL extraction
+        let uploadBG = LovelaceViewConfig.extractBackgroundImagePath(
+            from: .object([
+                "image": .object([
+                    "media_content_id": .string("media-source://image_upload/9f8e7d6c"),
+                    "metadata": .object(["thumbnail": .string("/api/image/serve/9f8e7d6c/256x256")]),
+                ]),
+            ])
+        )
+        #expect(uploadBG == "/api/image/serve/9f8e7d6c/original")
+        #expect(LovelaceViewConfig.cleanCSSURL(chaletTheme.lovelaceBackground ?? "") == "/local/wallpapers/chalet (winter).jpg")
+        #expect(LovelaceViewConfig.cleanCSSURL("hacsfiles/themes/bg.png") == "/hacsfiles/themes/bg.png")
+
+        // 3. Weather condition humanization, cardinal bearing, and flexible ISO / date-only forecast parsing
+        #expect(HAEntitySnapshot.humanizedWeatherCondition("partlycloudy") == "Partly Cloudy")
+        #expect(HAEntitySnapshot.cardinalDirection(forDegrees: 0) == "N")
+        #expect(HAEntitySnapshot.cardinalDirection(forDegrees: 225) == "SW")
+        #expect(HAKitSessionClient.parseISODate("2026-11-29") != nil)
+        #expect(HAKitSessionClient.parseISODate("2026-11-29T14:00:00") != nil)
+
+        let forecastEntries = HAKitSessionClient.parseForecastItems([
+            [
+                "datetime": "2026-11-29",
+                "condition": "snowy",
+                "temperature": NSNumber(value: 4.2),
+                "templow": NSNumber(value: -3.5),
+                "precipitation": NSNumber(value: 6.4),
+                "precipitation_probability": NSNumber(value: 80),
+            ],
+        ])
+        #expect(forecastEntries.count == 1)
+        #expect(forecastEntries[0].precipitation == 6.4)
+        #expect(forecastEntries[0].lowTemperature == -3.5)
+
+        // 4. Advanced Camera Card, Weather Cards, Layout Wrapper, Array Visibility & Bubble Pop-Up
+        #expect(LovelaceCardKind(rawType: "custom:advanced-camera-card") == .advancedCamera)
+        #expect(LovelaceCardKind(rawType: "custom:frigate-card") == .advancedCamera)
+        #expect(LovelaceCardKind(rawType: "custom:clock-weather-card") == .clockWeather)
+        #expect(LovelaceCardKind(rawType: "custom:meteofrance-weather-card") == .clockWeather)
+        #expect(LovelaceCardKind(rawType: "custom:windrose-card") == .windrose)
+        #expect(LovelaceCardKind(rawType: "custom:mod-card") == .layoutWrapper)
+        #expect(LovelaceCardKind(rawType: "webpage") == .webpage)
+
+        let arrayVisCard = LovelaceCardConfig(
+            json: [
+                "type": .string("tile"),
+                "entity": .string("alarm_control_panel.home"),
+                "visibility": .array([
+                    .object([
+                        "condition": .string("state"),
+                        "entity": .string("alarm_control_panel.home"),
+                        "state": .array([.string("armed_away"), .string("armed_home")]),
+                    ]),
+                ]),
+            ],
+            idPrefix: "vis"
+        )
+        #expect(arrayVisCard.isVisible { _ in HAEntitySnapshot(entityID: "alarm_control_panel.home", state: "armed_home") })
+        #expect(!arrayVisCard.isVisible { _ in HAEntitySnapshot(entityID: "alarm_control_panel.home", state: "disarmed") })
+
+        let bubblePopup = LovelaceCardConfig(
+            json: [
+                "type": .string("vertical-stack"),
+                "cards": .array([
+                    .object([
+                        "type": .string("custom:bubble-card"),
+                        "card_type": .string("pop-up"),
+                        "hash": .string("#salon"),
+                    ]),
+                ]),
+            ],
+            idPrefix: "popup"
+        )
+        #expect(bubblePopup.isHiddenBubblePopup)
+        #expect(bubblePopup.bubblePopupHash == "#salon")
+    }
 }

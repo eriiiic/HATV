@@ -5,34 +5,53 @@ import HATVModels
 import SwiftUI
 
 /// Graceful native fallback for unrecognized `custom:*` (HACS) cards.
-/// Automatically inspects `area`, `entity`, `entities`, `childCards`, and `tap_action`
-/// so custom cards stay genuinely interactive and styled like native Home Assistant tiles.
+/// Automatically routes domain-specific custom cards (`weather.*`, `camera.*`, `climate.*`, `media_player.*`)
+/// to their rich native views, or renders interactive Home Assistant tiles/stacks.
 struct FallbackCardView: View {
     let card: LovelaceCardConfig
     @Bindable var store: AppStore
 
     var body: some View {
-        if card.areaID != nil {
+        if card.raw["cameras"]?.arrayValue != nil {
+            AdvancedCameraCardView(card: card, store: store)
+        } else if card.areaID != nil {
             AreaSummaryCardView(card: card, store: store)
-        } else if !card.childCards.isEmpty {
+        } else if !card.childCards.isEmpty || !card.stateSwitchCards.isEmpty {
             StackCardView(card: card, store: store)
         } else if let entityID = card.entityID, let entity = store.entity(for: entityID) {
-            HATVEntityTile(
-                entity: entity,
-                customTitle: card.title.flatMap { store.resolveTemplateText($0) ?? $0 },
-                customSubtitle: card.subtitle.flatMap { store.resolveTemplateText($0) ?? $0 },
-                customIcon: card.icon,
-                customColor: HAEntityColor.resolveLovelaceColor(card.color, fallbackEntity: entity),
-                vertical: card.vertical,
-                onTap: {
-                    Task {
-                        await store.executeLovelaceAction(card.tapAction, fallbackEntityID: entity.entityID)
+            switch entity.domain {
+            case .weather:
+                WeatherForecastCardView(card: card, store: store)
+            case .camera:
+                CameraPreviewCardView(card: card, store: store)
+            case .climate:
+                ThermostatCardView(card: card, store: store)
+            case .mediaPlayer:
+                MediaControlCardView(card: card, store: store)
+            default:
+                HATVEntityTile(
+                    entity: entity,
+                    customTitle: card.title.flatMap { store.resolveTemplateText($0) ?? $0 },
+                    customSubtitle: card.subtitle.flatMap { store.resolveTemplateText($0) ?? $0 },
+                    customIcon: card.icon,
+                    customColor: HAEntityColor.resolveLovelaceColor(card.color, fallbackEntity: entity),
+                    vertical: card.vertical,
+                    hasFeatures: !card.features.isEmpty,
+                    onTap: {
+                        Task {
+                            await store.executeLovelaceAction(card.tapAction, fallbackEntityID: entity.entityID)
+                        }
+                    },
+                    onLongPress: {
+                        store.moreInfoPresentation = .init(entityID: entity.entityID)
+                    },
+                    features: {
+                        if !card.features.isEmpty {
+                            CardFeaturesBarView(features: card.features, entity: entity, store: store)
+                        }
                     }
-                },
-                onLongPress: {
-                    store.moreInfoPresentation = .init(entityID: entity.entityID)
-                }
-            )
+                )
+            }
         } else if !card.entities.isEmpty {
             EntitiesCardView(card: card, store: store)
         } else {
@@ -49,18 +68,18 @@ struct FallbackCardView: View {
                         .overlay {
                             Image(systemName: HAIconResolver.symbolName(forRawIcon: card.icon, fallback: "square.grid.2x2.fill"))
                                 .font(.system(size: HATVMetrics.haTileIconGlyphSize, weight: .semibold))
-                                .foregroundStyle(.haPrimary)
+                                .foregroundStyle(Color.haPrimary)
                         }
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(cleanName)
                             .font(HATypography.tilePrimary)
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(Color.primary)
                             .lineLimit(1)
                         if let subtitle = card.subtitle ?? card.entityID {
                             Text(store.resolveTemplateText(subtitle) ?? subtitle)
                                 .font(HATypography.tileSecondary)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.secondary)
                                 .lineLimit(1)
                         }
                     }

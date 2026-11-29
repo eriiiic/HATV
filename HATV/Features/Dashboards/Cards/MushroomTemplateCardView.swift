@@ -5,15 +5,20 @@ import HATVModels
 import SwiftUI
 
 /// Renders HACS `custom:mushroom-template-card` using live Home Assistant WebSocket Jinja2 template rendering
-/// (`primary`, `secondary`, `icon`, `icon_color`, `badge_icon`, `badge_color`) styled identically to `HATileCard`.
+/// (`primary`, `secondary`, `icon`, `icon_color`, `badge_icon`, `badge_color`) and optional inline `features`.
 struct MushroomTemplateCardView: View {
     let card: LovelaceCardConfig
     @Bindable var store: AppStore
 
     var body: some View {
         let entity = card.entityID.flatMap(store.entity(for:))
-        let primaryText = resolveDisplay(card.primaryTemplate ?? card.title, fallback: entity?.friendlyName ?? "Status")
-        let secondaryText = resolveDisplay(card.secondaryTemplate ?? card.subtitle, fallback: entity?.formattedState)
+        let primaryText = resolveDisplay(card.primaryTemplate ?? card.title, fallback: entity?.friendlyName ?? "")
+        let secondaryText: String = {
+            if let explicitSecondary = card.secondaryTemplate ?? card.subtitle {
+                return resolveDisplay(explicitSecondary, fallback: "")
+            }
+            return ""
+        }()
         let rawIcon = card.icon.flatMap { store.resolveTemplateText($0) ?? ($0.contains("{{") ? nil : $0) }
         let symbol: String = rawIcon.flatMap { HAIconResolver.symbolName(forRawIcon: $0) }
             ?? entity.map(HAIconResolver.symbolName(for:))
@@ -31,7 +36,7 @@ struct MushroomTemplateCardView: View {
         let rawBadgeColor = card.badgeColor.flatMap { store.resolveTemplateText($0) ?? ($0.contains("{{") ? nil : $0) }
         let badgeTint = HAEntityColor.resolveLovelaceColor(rawBadgeColor, fallbackEntity: entity) ?? .haWarning
 
-        Button {
+        let mainButton = Button {
             Task {
                 if let tap = card.tapAction {
                     await store.executeLovelaceAction(tap, fallbackEntityID: entity?.entityID)
@@ -44,14 +49,16 @@ struct MushroomTemplateCardView: View {
                 VStack(spacing: 8) {
                     iconCircle(symbol: symbol, accent: accent, isActive: isActive, badgeSymbol: resolvedBadgeIcon, badgeTint: badgeTint)
                     VStack(spacing: 2) {
-                        Text(primaryText)
-                            .font(HATypography.tilePrimary)
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
+                        if !primaryText.isEmpty {
+                            Text(primaryText)
+                                .font(HATypography.tilePrimary)
+                                .foregroundStyle(Color.primary)
+                                .lineLimit(1)
+                        }
                         if !secondaryText.isEmpty {
                             Text(secondaryText)
                                 .font(HATypography.tileSecondary)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.secondary)
                                 .lineLimit(2)
                         }
                     }
@@ -64,14 +71,16 @@ struct MushroomTemplateCardView: View {
                     iconCircle(symbol: symbol, accent: accent, isActive: isActive, badgeSymbol: resolvedBadgeIcon, badgeTint: badgeTint)
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(primaryText)
-                            .font(HATypography.tilePrimary)
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
+                        if !primaryText.isEmpty {
+                            Text(primaryText)
+                                .font(HATypography.tilePrimary)
+                                .foregroundStyle(Color.primary)
+                                .lineLimit(1)
+                        }
                         if !secondaryText.isEmpty {
                             Text(secondaryText)
                                 .font(HATypography.tileSecondary)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.secondary)
                                 .lineLimit(2)
                         }
                     }
@@ -83,7 +92,6 @@ struct MushroomTemplateCardView: View {
                 .frame(maxWidth: .infinity, minHeight: HATVMetrics.haTileRowHeight, alignment: .leading)
             }
         }
-        .buttonStyle(HAFocusableSurfaceButtonStyle(accent: accent))
         .contextMenu {
             if let entity {
                 Button {
@@ -92,6 +100,21 @@ struct MushroomTemplateCardView: View {
                     Label("More Info & Controls", systemImage: "slider.horizontal.3")
                 }
             }
+        }
+
+        if let entity, !card.features.isEmpty {
+            HACardSurface(padding: 0) {
+                VStack(spacing: 0) {
+                    mainButton
+                        .buttonStyle(HAFocusableSurfaceButtonStyle(accent: accent, fillOpacity: 0.01))
+                    CardFeaturesBarView(features: card.features, entity: entity, store: store)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 10)
+                }
+            }
+        } else {
+            mainButton
+                .buttonStyle(HAFocusableSurfaceButtonStyle(accent: accent))
         }
     }
 
@@ -119,7 +142,7 @@ struct MushroomTemplateCardView: View {
                     .overlay {
                         Image(systemName: badgeSymbol)
                             .font(.system(size: 8, weight: .bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Color.white)
                     }
                     .offset(x: 3, y: -3)
             }
@@ -148,8 +171,6 @@ struct MushroomTemplateCardView: View {
                     "secondary": .string("Confort · 20.5 °C"),
                     "icon": .string("mdi:radiator"),
                     "icon_color": .string("orange"),
-                    "badge_icon": .string("mdi:fire"),
-                    "badge_color": .string("deep-orange"),
                 ],
                 idPrefix: "mt"
             ),

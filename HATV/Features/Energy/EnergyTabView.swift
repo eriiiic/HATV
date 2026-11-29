@@ -632,21 +632,10 @@ struct EnergyTabView: View {
     }
 
     private func sumSeries(ids: [String], hours: Int) -> Double {
-        var total = 0.0
-        for id in ids {
+        ids.reduce(0.0) { total, id in
             let pts = store.energySeries(for: id, hours: hours)
-            guard !pts.isEmpty else { continue }
-            let isMonotonicCumulative = pts.count >= 2
-                && zip(pts, pts.dropFirst()).allSatisfy { $1.value >= $0.value - 0.001 }
-                && (pts.last?.value ?? 0) > (pts.first?.value ?? 0) * 1.5
-                && (pts.first?.value ?? 0) > 50
-            if isMonotonicCumulative, let first = pts.first, let last = pts.last {
-                total += max(0, last.value - first.value)
-            } else {
-                total += pts.reduce(0) { $0 + max(0, $1.value) }
-            }
+            return total + pts.reduce(0.0) { $0 + max(0, $1.value) }
         }
-        return total
     }
 
     private func bucketSeries(
@@ -661,21 +650,9 @@ struct EnergyTabView: View {
         let cal = Calendar.current
         for id in ids {
             let pts = store.energySeries(for: id, hours: hours)
-            guard !pts.isEmpty else { continue }
-            let isMonotonicCumulative = pts.count >= 2
-                && zip(pts, pts.dropFirst()).allSatisfy { $1.value >= $0.value - 0.001 }
-                && (pts.last?.value ?? 0) > (pts.first?.value ?? 0) * 1.5
-                && (pts.first?.value ?? 0) > 50
-            if isMonotonicCumulative {
-                for (prev, curr) in zip(pts, pts.dropFirst()) {
-                    let keyDate = cal.dateInterval(of: unit, for: curr.timestamp)?.start ?? curr.timestamp
-                    buckets[keyDate, default: 0] += max(0, curr.value - prev.value)
-                }
-            } else {
-                for pt in pts {
-                    let keyDate = cal.dateInterval(of: unit, for: pt.timestamp)?.start ?? pt.timestamp
-                    buckets[keyDate, default: 0] += max(0, pt.value)
-                }
+            for pt in pts {
+                let keyDate = cal.dateInterval(of: unit, for: pt.timestamp)?.start ?? pt.timestamp
+                buckets[keyDate, default: 0] += max(0, pt.value)
             }
         }
 

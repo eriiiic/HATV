@@ -50,12 +50,13 @@ struct SettingsTabView: View {
                                 )
                             }
 
-                            HStack(spacing: 36) {
+                            HStack(spacing: 32) {
                                 diagnosticMetric(title: "Home Assistant", value: store.instanceConfig?.version ?? "—")
                                 diagnosticMetric(title: "Time Zone", value: store.instanceConfig?.timeZone ?? "—")
                                 diagnosticMetric(title: "Entities", value: "\(store.entities.count)")
                                 diagnosticMetric(title: "Areas", value: "\(store.areas.count)")
                                 diagnosticMetric(title: "Cameras", value: "\(store.allCameras.count)")
+                                diagnosticMetric(title: "HA Themes", value: "\(store.themesCatalog.themes.count)")
                                 Spacer()
                                 Button {
                                     store.reconnect()
@@ -77,7 +78,7 @@ struct SettingsTabView: View {
                                         .font(HATypography.cardTitle)
                                     Text("HA Lovelace reproduces your Home Assistant layout faithfully; TV Smart Home shows curated room & control summaries.")
                                         .font(HATypography.caption)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(Color.secondary)
                                 }
                                 Spacer()
                                 Button("HA Lovelace") {
@@ -106,9 +107,11 @@ struct SettingsTabView: View {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text("Background & Color Theme")
                                         .font(HATypography.cardTitle)
-                                    Text("\(store.backgroundPreset.title) · \(store.colorThemePreset.title)")
+                                    let activeThemeSummary = store.effectiveServerTheme.map { "HA Theme: \($0.name)" } ?? store.colorThemePreset.title
+                                    let wallpaperSuffix = store.effectiveBackgroundImageSource != nil ? " · HA Wallpaper Active" : ""
+                                    Text("\(store.backgroundPreset.title) · \(activeThemeSummary)\(wallpaperSuffix)")
                                         .font(HATypography.caption)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(Color.secondary)
                                 }
                                 Spacer()
                                 Button {

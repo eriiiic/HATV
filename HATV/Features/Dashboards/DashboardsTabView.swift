@@ -5,11 +5,12 @@ import HATVModels
 import SwiftUI
 
 /// Primary Dashboards tab offering both **HA Faithful Layout** (rendering Lovelace views, sections,
-/// masonry columns, badges, and cards just like Home Assistant on iPhone/Android/Web) and
-/// **TV Native Layout** (curated Apple TV smart-home overview).
+/// masonry columns, built-in HA strategies, badges, and cards just like Home Assistant on iPhone/Android/Web)
+/// and **TV Native Layout** (curated Apple TV smart-home overview), plus Quick Entity Search & Theme Picker.
 struct DashboardsTabView: View {
     @Bindable var store: AppStore
     @State private var isShowingThemePicker = false
+    @State private var isShowingQuickSearch = false
 
     var body: some View {
         NavigationStack {
@@ -52,8 +53,15 @@ struct DashboardsTabView: View {
 
                         Spacer()
 
-                        // Mode Toggle: HA Faithful vs TV Native
+                        // Mode Toggle + Quick Search + Theme Picker
                         HStack(spacing: 8) {
+                            Button {
+                                isShowingQuickSearch = true
+                            } label: {
+                                Image(systemName: "magnifyingglass")
+                            }
+                            .buttonStyle(HAPillButtonStyle())
+
                             Button {
                                 store.setDashboardRenderStyle(.haFaithful)
                             } label: {
@@ -81,7 +89,8 @@ struct DashboardsTabView: View {
                             Button {
                                 isShowingThemePicker = true
                             } label: {
-                                Label(store.backgroundPreset.shortTitle, systemImage: "paintbrush.fill")
+                                Label(themeButtonLabel, systemImage: "paintbrush.fill")
+                                    .lineLimit(1)
                             }
                             .buttonStyle(HAPillButtonStyle())
                         }
@@ -143,22 +152,7 @@ struct DashboardsTabView: View {
                     }
 
                     // Active Content
-                    if store.dashboardRenderStyle == .tvCurated {
-                        TVSmartHomeView(store: store)
-                    } else if store.isLoadingDashboard {
-                        HStack(spacing: 12) {
-                            ProgressView()
-                                .tint(.haAccent)
-                            Text("Loading Lovelace dashboard…")
-                                .font(HATypography.bodyMedium)
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 260)
-                    } else if let view = store.currentLovelaceView, view.hasContent {
-                        LovelaceViewCanvas(viewConfig: view, store: store)
-                    } else {
-                        TVSmartHomeView(store: store)
-                    }
+                    activeDashboardBody
                 }
                 .padding(.horizontal, HATVMetrics.screenHorizontalPadding)
                 .padding(.vertical, HATVMetrics.screenVerticalPadding)
@@ -171,7 +165,87 @@ struct DashboardsTabView: View {
             .fullScreenCover(isPresented: $isShowingThemePicker) {
                 ThemePickerSheetView(store: store)
             }
+            .fullScreenCover(isPresented: $isShowingQuickSearch) {
+                QuickEntitySearchSheetView(store: store)
+            }
         }
+    }
+
+    @ViewBuilder
+    private var activeDashboardBody: some View {
+        if store.dashboardRenderStyle == .tvCurated {
+            TVSmartHomeView(store: store)
+        } else if store.isLoadingDashboard {
+            HStack(spacing: 12) {
+                ProgressView()
+                    .tint(.haAccent)
+                Text("Loading Lovelace dashboard…")
+                    .font(HATypography.bodyMedium)
+                    .foregroundStyle(Color.secondary)
+            }
+            .frame(maxWidth: .infinity, minHeight: 260)
+        } else if let view = store.currentLovelaceView {
+            if view.hasContent {
+                LovelaceViewCanvas(viewConfig: view, store: store)
+            } else if view.isStrategyGenerated {
+                strategyGeneratedCanvas(strategyType: view.strategyType ?? store.lovelaceConfig?.strategyType, viewTitle: view.title)
+            } else {
+                HATVEmptyStateView(
+                    symbolName: "rectangle.3.group",
+                    title: view.title,
+                    message: "This Lovelace view currently has no cards configured."
+                )
+            }
+        } else if store.lovelaceConfig?.isStrategyGenerated == true {
+            strategyGeneratedCanvas(strategyType: store.lovelaceConfig?.strategyType, viewTitle: store.selectedDashboard.title)
+        } else {
+            TVSmartHomeView(store: store)
+        }
+    }
+
+    /// Synthesizes built-in Home Assistant `src/panels/lovelace/strategies` (`areas`, `map`, `energy`, `home`, `original-states`)!
+    @ViewBuilder
+    private func strategyGeneratedCanvas(strategyType: String?, viewTitle: String) -> some View {
+        let lower = strategyType?.lowercased() ?? ""
+        if lower.contains("map") {
+            MapAndCalendarCardView(
+                card: LovelaceCardConfig(json: ["type": .string("map"), "title": .string(viewTitle)], idPrefix: "strat-map"),
+                store: store
+            )
+        } else if lower.contains("area") {
+            let columns = [GridItem(.adaptive(minimum: 340, maximum: 460), spacing: 14)]
+            LazyVGrid(columns: columns, spacing: 14) {
+                ForEach(store.areas) { area in
+                    AreaSummaryCardView(
+                        card: LovelaceCardConfig(
+                            json: ["type": .string("area"), "area": .string(area.areaID)],
+                            idPrefix: "strat-area-\(area.areaID)"
+                        ),
+                        store: store
+                    )
+                }
+            }
+        } else if lower.contains("energy") {
+            VStack(spacing: 14) {
+                EnergyUsageCardView(
+                    card: LovelaceCardConfig(json: ["type": .string("energy-distribution")], idPrefix: "strat-ed"),
+                    store: store
+                )
+                EnergyUsageCardView(
+                    card: LovelaceCardConfig(json: ["type": .string("energy-usage-graph")], idPrefix: "strat-eu"),
+                    store: store
+                )
+            }
+        } else {
+            TVSmartHomeView(store: store)
+        }
+    }
+
+    private var themeButtonLabel: String {
+        if store.backgroundPreset == .haDefault, let serverTheme = store.effectiveServerTheme {
+            return serverTheme.name
+        }
+        return store.backgroundPreset.shortTitle
     }
 
     private var headerTitle: String {

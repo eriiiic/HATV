@@ -13,7 +13,7 @@ struct CameraPreviewCardView: View {
     var body: some View {
         let entityID = card.entityID
         let entity = entityID.flatMap(store.entity(for:))
-        let staticURL = (card.imagePath ?? entity?.entityPicturePath).flatMap(store.resolvedMediaURL(for:))
+        let staticSource = card.imagePath ?? entity?.entityPicturePath
         let glanceRows = card.entities.prefix(6).compactMap { row -> (LovelaceEntityRowConfig, HAEntitySnapshot)? in
             guard let snap = store.entity(for: row.entityID) else { return nil }
             return (row, snap)
@@ -33,7 +33,7 @@ struct CameraPreviewCardView: View {
                     }
                 } label: {
                     ZStack(alignment: .bottomLeading) {
-                        mediaBackdrop(entityID: entityID, entity: entity, staticURL: staticURL)
+                        mediaBackdrop(entityID: entityID, entity: entity, staticSource: staticSource)
                             .frame(maxWidth: .infinity)
                             .frame(height: 220)
                             .clipped()
@@ -48,13 +48,13 @@ struct CameraPreviewCardView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(titleText(entity: entity))
                                     .font(HATypography.cardTitle)
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(Color.white)
                                     .lineLimit(1)
 
                                 if let subtitle = statusSubtitle(entity: entity) {
                                     Text(subtitle)
                                         .font(HATypography.caption)
-                                        .foregroundStyle(.white.opacity(0.76))
+                                        .foregroundStyle(Color.white.opacity(0.76))
                                         .lineLimit(1)
                                 }
                             }
@@ -68,7 +68,7 @@ struct CameraPreviewCardView: View {
                                         .frame(width: 7, height: 7)
                                     Text("LIVE")
                                         .font(HATypography.overline)
-                                        .foregroundStyle(.white)
+                                        .foregroundStyle(Color.white)
                                 }
                                 .padding(.horizontal, 9)
                                 .padding(.vertical, 5)
@@ -114,7 +114,7 @@ struct CameraPreviewCardView: View {
                                             .lineLimit(1)
                                     }
                                 }
-                                .foregroundStyle(glanceEntity.isActive ? accent : .secondary)
+                                .foregroundStyle(glanceEntity.isActive ? accent : Color.secondary)
                                 .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(HAPillButtonStyle(isSelected: glanceEntity.isActive, tint: accent, cornerRadius: 8))
@@ -128,43 +128,12 @@ struct CameraPreviewCardView: View {
     }
 
     @ViewBuilder
-    private func mediaBackdrop(entityID: String?, entity: HAEntitySnapshot?, staticURL: URL?) -> some View {
+    private func mediaBackdrop(entityID: String?, entity: HAEntitySnapshot?, staticSource: String?) -> some View {
         if let entityID, entity?.domain == .camera {
             LiveCameraSnapshotView(entityID: entityID, store: store, refreshInterval: 6.0)
-        } else if let staticURL {
-            Color(red: 0.07, green: 0.08, blue: 0.11)
-                .overlay {
-                    AsyncImage(url: staticURL) { phase in
-                        switch phase {
-                        case .success(let image):
-                            image
-                                .resizable()
-                                .scaledToFill()
-                        default:
-                            placeholderBackdrop
-                        }
-                    }
-                }
-                .clipped()
-        } else if card.kind == .weatherRadar {
-            ZStack {
-                LinearGradient(
-                    colors: [
-                        Color(red: 0.06, green: 0.16, blue: 0.26),
-                        Color(red: 0.04, green: 0.09, blue: 0.15),
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                ForEach([60.0, 115.0, 170.0], id: \.self) { diameter in
-                    Circle()
-                        .strokeBorder(Color.haAccent.opacity(0.22), lineWidth: 1)
-                        .frame(width: diameter, height: diameter)
-                }
-                Image(systemName: "cloud.Bolt.rain.fill".lowercased())
-                    .font(.system(size: 36, weight: .semibold))
-                    .foregroundStyle(.haAccent)
-                    .symbolRenderingMode(.hierarchical)
+        } else if let staticSource, !staticSource.isEmpty {
+            HAAuthenticatedImageView(source: staticSource, store: store) {
+                placeholderBackdrop
             }
         } else {
             placeholderBackdrop

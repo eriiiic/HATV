@@ -40,34 +40,33 @@ public enum HATVMetrics {
 }
 
 /// Theme-reactive Home Assistant background supporting:
-/// - Home Assistant's authentic `#111111` dark canvas + live Lovelace view `background` wallpaper URL (`haDefault`)
+/// - Home Assistant's `#111111` / server-theme `primary-background-color` + authenticated wallpaper view (`haDefault`)
 /// - OLED Pure Black, Liquid Cyan, Warm Chalet Amber, Northern Aurora, Alpine Dusk, and Graphite presets.
-public struct HATVAmbientBackground: View {
+public struct HATVAmbientBackground<Wallpaper: View>: View {
     @Environment(\.haTheme) private var theme
-    private let lovelaceBackgroundURL: URL?
+    private let hasWallpaper: Bool
+    private let wallpaper: Wallpaper
 
-    public init(lovelaceBackgroundURL: URL? = nil) {
-        self.lovelaceBackgroundURL = lovelaceBackgroundURL
+    public init(
+        hasWallpaper: Bool = false,
+        @ViewBuilder wallpaper: () -> Wallpaper
+    ) {
+        self.hasWallpaper = hasWallpaper
+        self.wallpaper = wallpaper()
     }
 
     public var body: some View {
         ZStack {
             presetBackdrop
 
-            if theme.backgroundPreset == .haDefault, let lovelaceBackgroundURL {
+            if theme.backgroundPreset == .haDefault, hasWallpaper {
                 Color.clear
                     .overlay {
-                        AsyncImage(url: lovelaceBackgroundURL) { phase in
-                            if case .success(let image) = phase {
-                                image
-                                    .resizable()
-                                    .scaledToFill()
-                            }
-                        }
+                        wallpaper
                     }
                     .clipped()
                     .overlay {
-                        Color.black.opacity(0.36)
+                        Color.black.opacity(0.32)
                     }
             }
         }
@@ -78,8 +77,7 @@ public struct HATVAmbientBackground: View {
     private var presetBackdrop: some View {
         switch theme.backgroundPreset {
         case .haDefault, .unknown:
-            // Home Assistant official dark theme `--primary-background-color: #111111`
-            Color(red: 17.0 / 255.0, green: 17.0 / 255.0, blue: 17.0 / 255.0)
+            theme.primaryBackgroundColor ?? Color(red: 17.0 / 255.0, green: 17.0 / 255.0, blue: 17.0 / 255.0)
 
         case .oledBlack:
             Color.black
@@ -173,7 +171,14 @@ public struct HATVAmbientBackground: View {
     }
 }
 
+public extension HATVAmbientBackground where Wallpaper == EmptyView {
+    init() {
+        self.init(hasWallpaper: false, wallpaper: { EmptyView() })
+    }
+}
+
 /// Authentic Home Assistant `ha-card` container (`#1C1C1C` or active theme surface with crisp `1pt` divider border).
+/// Intentionally avoids clipping outer child focus halos so nested tvOS focusable buttons glow cleanly.
 public struct HACardSurface<Content: View>: View {
     @Environment(\.haTheme) private var theme
     private let tint: Color?
@@ -207,7 +212,6 @@ public struct HACardSurface<Content: View>: View {
                     }
                 }
             }
-            .clipShape(shape)
             .overlay {
                 shape.strokeBorder(
                     tint?.opacity(0.30) ?? Color.white.opacity(theme.cardBorderOpacity),

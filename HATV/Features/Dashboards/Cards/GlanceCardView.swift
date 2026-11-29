@@ -4,7 +4,8 @@ import HATVLovelace
 import HATVModels
 import SwiftUI
 
-/// Authentic Home Assistant `hui-glance-card` (`HAGlanceCard` in `home-assistant/iOS`).
+/// Authentic Home Assistant `hui-glance-card` (`HAGlanceCard` in `home-assistant/iOS`)
+/// honoring `show_name`, `show_state`, `show_icon`, and `state_color`.
 struct GlanceCardView: View {
     let card: LovelaceCardConfig
     @Bindable var store: AppStore
@@ -12,11 +13,15 @@ struct GlanceCardView: View {
     var body: some View {
         let colCount = max(2, min(card.columns ?? min(max(card.entities.count, 2), 5), 5))
         let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: colCount)
+        let showName = card.raw["show_name"]?.boolValue ?? true
+        let showIcon = card.raw["show_icon"]?.boolValue ?? true
+        let showState = card.raw["show_state"]?.boolValue ?? true
+        let useStateColor = card.raw["state_color"]?.boolValue ?? true
 
         HACardSurface {
             VStack(alignment: .leading, spacing: 12) {
                 if let title = card.title, !title.isEmpty {
-                    Text(title)
+                    Text(store.resolveTemplateText(title) ?? title)
                         .font(HATypography.cardTitle)
                         .lineLimit(1)
                 }
@@ -31,7 +36,7 @@ struct GlanceCardView: View {
 
                         Button {
                             Task {
-                                if let tap = row.tapAction {
+                                if let tap = row.tapAction ?? card.tapAction {
                                     await store.executeLovelaceAction(tap, fallbackEntityID: row.entityID)
                                 } else {
                                     store.moreInfoPresentation = .init(entityID: row.entityID)
@@ -39,20 +44,26 @@ struct GlanceCardView: View {
                             }
                         } label: {
                             VStack(spacing: 6) {
-                                Text(row.name ?? entity?.friendlyName ?? row.entityID)
-                                    .font(HATypography.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
+                                if showName {
+                                    Text(row.name ?? entity?.friendlyName ?? row.entityID)
+                                        .font(HATypography.caption)
+                                        .foregroundStyle(Color.secondary)
+                                        .lineLimit(1)
+                                }
 
-                                Image(systemName: symbol)
-                                    .font(.system(size: 22, weight: .semibold))
-                                    .foregroundStyle(entity?.isActive == true ? accent : .secondary)
-                                    .frame(height: 28)
+                                if showIcon {
+                                    Image(systemName: symbol)
+                                        .font(.system(size: 22, weight: .semibold))
+                                        .foregroundStyle((entity?.isActive == true && useStateColor) ? accent : Color.secondary)
+                                        .frame(height: 28)
+                                }
 
-                                Text(entity?.formattedState ?? "—")
-                                    .font(HATypography.captionBold)
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
+                                if showState {
+                                    Text(entity?.formattedState ?? "—")
+                                        .font(HATypography.captionBold)
+                                        .foregroundStyle(Color.primary)
+                                        .lineLimit(1)
+                                }
                             }
                             .padding(.vertical, 10)
                             .padding(.horizontal, 6)
@@ -63,6 +74,7 @@ struct GlanceCardView: View {
                 }
             }
         }
+        .focusSection()
     }
 }
 

@@ -38,6 +38,9 @@ struct EntitiesCardView: View {
     }
 
     private var filteredRows: [LovelaceEntityRowConfig] {
+        if card.entities.isEmpty, let filterObj = card.raw["filter"]?.objectValue {
+            return evaluateAutoEntitiesFilter(filterObj)
+        }
         guard card.kind == .entityFilter, !card.stateFilter.isEmpty else {
             return card.entities
         }
@@ -46,6 +49,53 @@ struct EntitiesCardView: View {
             guard let state = store.entity(for: row.entityID)?.state.lowercased() else { return false }
             return allowed.contains(state)
         }
+    }
+
+    private func evaluateAutoEntitiesFilter(_ filterObj: HAJSONObject) -> [LovelaceEntityRowConfig] {
+        let includes = filterObj["include"]?.arrayValue?.compactMap(\.objectValue) ?? []
+        let excludes = filterObj["exclude"]?.arrayValue?.compactMap(\.objectValue) ?? []
+        guard !includes.isEmpty else { return [] }
+
+        var matched: [HAEntitySnapshot] = []
+        for rule in includes {
+            for entity in store.entities.values where matchesAutoEntityRule(entity, rule: rule) {
+                if !matched.contains(where: { $0.entityID == entity.entityID }) {
+                    matched.append(entity)
+                }
+            }
+        }
+        matched.removeAll { entity in
+            excludes.contains { matchesAutoEntityRule(entity, rule: $0) }
+        }
+        matched.sort { $0.friendlyName.localizedCaseInsensitiveCompare($1.friendlyName) == .orderedAscending }
+        return matched.prefix(24).enumerated().map { idx, snap in
+            LovelaceEntityRowConfig(id: "auto-\(idx)-\(snap.entityID)", entityID: snap.entityID)
+        }
+    }
+
+    private func matchesAutoEntityRule(_ entity: HAEntitySnapshot, rule: HAJSONObject) -> Bool {
+        if let domain = rule["domain"]?.stringValue, entity.domain.rawValue != domain.lowercased() {
+            return false
+        }
+        if let state = rule["state"]?.stringValue, entity.state.caseInsensitiveCompare(state) != .orderedSame {
+            return false
+        }
+        if let dc = rule["attributes"]?.objectValue?["device_class"]?.stringValue,
+           entity.deviceClass?.caseInsensitiveCompare(dc) != .orderedSame {
+            return false
+        }
+        if let areaRule = rule["area"]?.stringValue,
+           let targetArea = store.resolveArea(matching: areaRule),
+           store.areaID(for: entity.entityID) != targetArea.areaID {
+            return false
+        }
+        if let pattern = rule["entity_id"]?.stringValue {
+            let regexPattern = "^" + NSRegularExpression.escapedPattern(for: pattern).replacingOccurrences(of: "\\*", with: ".*") + "$"
+            if entity.entityID.range(of: regexPattern, options: [.regularExpression, .caseInsensitive]) == nil {
+                return false
+            }
+        }
+        return true
     }
 
     @ViewBuilder

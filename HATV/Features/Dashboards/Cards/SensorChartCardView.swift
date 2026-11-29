@@ -107,7 +107,7 @@ struct SensorChartCardView: View {
                             yStart: .value("Baseline", domain.lowerBound),
                             yEnd: .value("Value", point.value)
                         )
-                        .interpolationMethod(.catmullRom)
+                        .interpolationMethod(.monotone)
                         .foregroundStyle(
                             LinearGradient(
                                 colors: [accent.opacity(0.32), accent.opacity(0.02)],
@@ -120,7 +120,7 @@ struct SensorChartCardView: View {
                             x: .value("Time", point.timestamp),
                             y: .value("Value", point.value)
                         )
-                        .interpolationMethod(.catmullRom)
+                        .interpolationMethod(.monotone)
                         .foregroundStyle(accent)
                         .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
                     }
@@ -131,7 +131,7 @@ struct SensorChartCardView: View {
                 } else {
                     Text("\(card.hoursToShow)h history")
                         .font(HATypography.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondary)
                         .frame(height: 68, alignment: .bottomLeading)
                 }
             }
@@ -157,39 +157,42 @@ struct SensorChartCardView: View {
         let allValues = seriesItems.flatMap { $0.points.map(\.value) }
         let domain = safeYDomain(for: allValues)
 
-        Button {
-            if let first = entityIDs.first {
-                store.moreInfoPresentation = .init(entityID: first)
-            }
-        } label: {
+        HACardSurface {
             VStack(alignment: .leading, spacing: 12) {
                 if let title = card.title, !title.isEmpty {
                     Text(title)
                         .font(HATypography.cardTitle)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.primary)
                         .lineLimit(1)
                 }
 
-                // Legend pills with live entity state
+                // Individual focusable legend pills so every series can open its More-Info dialog
                 LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 150), spacing: 8)],
+                    columns: [GridItem(.adaptive(minimum: 170), spacing: 8)],
                     alignment: .leading,
-                    spacing: 6
+                    spacing: 8
                 ) {
                     ForEach(seriesItems, id: \.id) { series in
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(series.color)
-                                .frame(width: 8, height: 8)
-                            Text(series.name)
-                                .font(HATypography.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                            Text(series.stateText)
-                                .font(HATypography.captionBold)
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
+                        Button {
+                            store.moreInfoPresentation = .init(entityID: series.id)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(series.color)
+                                    .frame(width: 8, height: 8)
+                                Text(series.name)
+                                    .font(HATypography.caption)
+                                    .foregroundStyle(Color.secondary)
+                                    .lineLimit(1)
+                                Spacer(minLength: 2)
+                                Text(series.stateText)
+                                    .font(HATypography.captionBold)
+                                    .foregroundStyle(Color.primary)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
+                        .buttonStyle(HAPillButtonStyle(tint: series.color, cornerRadius: 8))
                     }
                 }
 
@@ -202,7 +205,7 @@ struct SensorChartCardView: View {
                                     y: .value("Value", pt.value),
                                     series: .value("Entity", series.id)
                                 )
-                                .interpolationMethod(.catmullRom)
+                                .interpolationMethod(.monotone)
                                 .foregroundStyle(series.color)
                                 .lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round))
                             }
@@ -215,7 +218,7 @@ struct SensorChartCardView: View {
                                 .foregroundStyle(Color.white.opacity(0.08))
                             AxisValueLabel(format: .dateTime.hour().minute())
                                 .font(HATypography.overline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.secondary)
                         }
                     }
                     .chartYAxis {
@@ -224,19 +227,16 @@ struct SensorChartCardView: View {
                                 .foregroundStyle(Color.white.opacity(0.08))
                             AxisValueLabel()
                                 .font(HATypography.overline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.secondary)
                         }
                     }
                     .frame(height: 150)
                 } else {
-                    // Categorical timeline fallback when entities are binary/state rather than numeric
                     categoricalMultiTimeline(entityIDs: entityIDs)
                 }
             }
-            .padding(HATVMetrics.cardPadding)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .buttonStyle(HAFocusableSurfaceButtonStyle(accent: .haPrimary))
+        .focusSection()
     }
 
     @ViewBuilder

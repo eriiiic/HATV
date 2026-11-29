@@ -1,4 +1,5 @@
 import AVKit
+import Combine
 import HATVDesignSystem
 import HATVModels
 import SwiftUI
@@ -16,6 +17,7 @@ struct CameraMosaicCellView: View {
 
     @Environment(\.isFocused) private var isFocused
     @State private var player: AVPlayer?
+    @State private var statusCancellable: AnyCancellable?
     @State private var hlsFailed = false
 
     var body: some View {
@@ -55,7 +57,7 @@ struct CameraMosaicCellView: View {
                                     .frame(width: 8, height: 8)
                                 Text((preferLiveHLS && !hlsFailed && player != nil) ? "LIVE" : "SNAP")
                                     .font(HATypography.overline)
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(Color.white)
                             }
                             .padding(.horizontal, 9)
                             .padding(.vertical, 5)
@@ -66,7 +68,7 @@ struct CameraMosaicCellView: View {
                             if isAudioEnabled && preferLiveHLS && !hlsFailed {
                                 Image(systemName: "speaker.wave.2.fill")
                                     .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(.haAccent)
+                                    .foregroundStyle(Color.haAccent)
                                     .padding(7)
                                     .background(.black.opacity(0.58), in: Circle())
                             }
@@ -79,19 +81,19 @@ struct CameraMosaicCellView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(entity?.friendlyName ?? cameraID)
                                     .font(isSpotlight ? HATypography.cardTitle : HATypography.tilePrimary)
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(Color.white)
                                     .lineLimit(1)
                                 if let areaName {
                                     Text(areaName)
                                         .font(HATypography.caption)
-                                        .foregroundStyle(.white.opacity(0.74))
+                                        .foregroundStyle(Color.white.opacity(0.74))
                                         .lineLimit(1)
                                 }
                             }
                             Spacer()
                             Image(systemName: "arrow.up.left.and.arrow.down.right")
                                 .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.8))
+                                .foregroundStyle(Color.white.opacity(0.8))
                         }
                         .padding(12)
                     }
@@ -124,25 +126,40 @@ struct CameraMosaicCellView: View {
             player?.isMuted = !enabled
         }
         .onDisappear {
-            player?.pause()
-            player = nil
+            tearDownPlayer()
         }
     }
 
     private func configureStream() async {
-        player?.pause()
-        player = nil
+        tearDownPlayer()
         hlsFailed = false
 
         guard preferLiveHLS else { return }
-        if let streamURL = await store.fetchCameraHLSStreamURL(for: cameraID) {
-            let avPlayer = AVPlayer(url: streamURL)
+        if let streamURL = await store.fetchCameraHLSStreamURL(for: cameraID), !Task.isCancelled {
+            let item = AVPlayerItem(url: streamURL)
+            statusCancellable = item.publisher(for: \.status)
+                .receive(on: RunLoop.main)
+                .sink { status in
+                    if status == .failed {
+                        hlsFailed = true
+                        tearDownPlayer()
+                    }
+                }
+            let avPlayer = AVPlayer(playerItem: item)
             avPlayer.isMuted = !isAudioEnabled
             avPlayer.play()
             player = avPlayer
         } else {
             hlsFailed = true
         }
+    }
+
+    private func tearDownPlayer() {
+        statusCancellable?.cancel()
+        statusCancellable = nil
+        player?.pause()
+        player?.replaceCurrentItem(with: nil)
+        player = nil
     }
 }
 

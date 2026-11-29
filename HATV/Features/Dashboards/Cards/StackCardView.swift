@@ -3,14 +3,30 @@ import HATVLovelace
 import HATVModels
 import SwiftUI
 
-/// Renders container Lovelace cards (`grid`, `horizontal-stack`, `vertical-stack`, `conditional`,
-/// `custom:stack-in-card`, `custom:vertical-stack-in-card`, `custom:mod-card`, `custom:layout-card`).
+/// Renders container Lovelace cards (`grid`, `horizontal-stack`, `vertical-stack`, `conditional`, `state-switch`,
+/// `custom:stack-in-card`, `custom:vertical-stack-in-card`, `custom:mod-card`, and `custom:layout-card`).
 struct StackCardView: View {
     let card: LovelaceCardConfig
     @Bindable var store: AppStore
 
+    private var resolvedChildren: [LovelaceCardConfig] {
+        if !card.stateSwitchCards.isEmpty {
+            let selectorEntity = card.entityID.flatMap(store.entity(for:))
+            let stateKey = selectorEntity?.state ?? ""
+            let matched = card.stateSwitchCards[stateKey]
+                ?? card.stateSwitchCards[stateKey.lowercased()]
+                ?? card.raw["default"]?.stringValue.flatMap { card.stateSwitchCards[$0] }
+                ?? card.stateSwitchCards["default"]
+            if let matched, matched.isVisible(using: store.entity(for:)) {
+                return [matched]
+            }
+            return []
+        }
+        return card.childCards.filter { $0.isVisible(using: store.entity(for:)) }
+    }
+
     var body: some View {
-        let visibleChildren = card.childCards.filter { $0.isVisible(using: store.entity(for:)) }
+        let visibleChildren = resolvedChildren
 
         if !visibleChildren.isEmpty {
             let content = VStack(alignment: .leading, spacing: 12) {

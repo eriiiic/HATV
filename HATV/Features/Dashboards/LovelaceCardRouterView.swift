@@ -4,12 +4,28 @@ import HATVModels
 import SwiftUI
 
 /// Routes every Home Assistant native Lovelace & HACS Mushroom/community `LovelaceCardConfig`
-/// to its faithful native SwiftUI view.
+/// to its faithful native SwiftUI view, including per-card `theme:` overrides (`applyThemesOnElement`).
 struct LovelaceCardRouterView: View {
+    @Environment(\.haTheme) private var parentTheme
     let card: LovelaceCardConfig
     @Bindable var store: AppStore
 
     var body: some View {
+        let cardOverrideTheme = card.raw["theme"]?.stringValue.flatMap { store.themesCatalog.theme(named: $0) }
+        let effectiveTheme = cardOverrideTheme.map {
+            HAThemeConfiguration(
+                backgroundPreset: parentTheme.backgroundPreset,
+                colorPreset: parentTheme.colorPreset,
+                serverTheme: $0
+            )
+        } ?? parentTheme
+
+        routedCard
+            .environment(\.haTheme, effectiveTheme)
+    }
+
+    @ViewBuilder
+    private var routedCard: some View {
         switch card.kind {
         case .heading, .mushroomTitle:
             HeadingCardView(card: card, store: store)
@@ -36,10 +52,16 @@ struct LovelaceCardRouterView: View {
         case .mediaControl, .mushroomMediaPlayer:
             MediaControlCardView(card: card, store: store)
 
-        case .weatherForecast, .hourlyWeather, .weatherChart:
+        case .weatherForecast, .hourlyWeather, .weatherChart, .clockWeather, .windrose:
             WeatherForecastCardView(card: card, store: store)
 
-        case .picture, .pictureEntity, .pictureGlance, .weatherRadar:
+        case .weatherRadar:
+            WeatherRadarCardView(card: card, store: store)
+
+        case .advancedCamera:
+            AdvancedCameraCardView(card: card, store: store)
+
+        case .picture, .pictureEntity, .pictureGlance:
             CameraPreviewCardView(card: card, store: store)
 
         case .sensor, .historyGraph, .statisticsGraph, .miniGraph, .apexCharts:
@@ -67,10 +89,10 @@ struct LovelaceCardRouterView: View {
         case .map, .calendar, .plantStatus, .emptyState:
             MapAndCalendarCardView(card: card, store: store)
 
-        case .grid, .horizontalStack, .verticalStack, .conditional, .stackInCard:
+        case .grid, .horizontalStack, .verticalStack, .conditional, .stackInCard, .layoutWrapper:
             StackCardView(card: card, store: store)
 
-        case .markdown:
+        case .markdown, .webpage:
             MarkdownCardView(card: card, store: store)
 
         case .custom, .unknown:

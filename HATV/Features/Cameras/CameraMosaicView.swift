@@ -231,11 +231,7 @@ struct CameraMosaicView: View {
                 if let promoteAction {
                     promoteAction()
                 } else {
-                    dismiss()
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(250))
-                        store.presentCamera(entityID: cameraID, within: orderedIDs)
-                    }
+                    store.presentCamera(entityID: cameraID, within: orderedIDs)
                 }
             },
             onPromoteToSpotlight: promoteAction
