@@ -114,7 +114,7 @@ struct SettingsTabView: View {
                                 HStack(spacing: 16) {
                                     Image(systemName: isCurrent ? "checkmark.circle.fill" : "server.rack")
                                         .font(.system(size: 22, weight: .semibold))
-                                        .foregroundStyle(isCurrent ? .haAccent : .secondary)
+                                        .foregroundStyle(isCurrent ? Color.haAccent : Color.secondary)
 
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(profile.name)

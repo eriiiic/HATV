@@ -187,7 +187,7 @@ struct StatusAndListCardView: View {
                                 HStack(spacing: 10) {
                                     Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
                                         .font(.system(size: 15, weight: .semibold))
-                                        .foregroundStyle(item.isCompleted ? .haSuccess : .secondary)
+                                        .foregroundStyle(item.isCompleted ? Color.haSuccess : Color.secondary)
                                     Text(item.summary)
                                         .font(HATypography.tileSecondary)
                                         .strikethrough(item.isCompleted)
@@ -231,7 +231,7 @@ struct StatusAndListCardView: View {
                 HStack(spacing: 10) {
                     Image(systemName: isAbove ? "sun.max.fill" : "moon.stars.fill")
                         .font(.system(size: 24, weight: .semibold))
-                        .foregroundStyle(isAbove ? .haActiveAmber : .haMediaPurple)
+                        .foregroundStyle(isAbove ? Color.haActiveAmber : Color.haMediaPurple)
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(card.title ?? "Sun & Horizon")

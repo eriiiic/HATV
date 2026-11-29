@@ -42,7 +42,7 @@ struct CameraManageSheetView: View {
                                 HStack(spacing: 12) {
                                     Image(systemName: isHidden ? "eye.slash.fill" : "video.fill")
                                         .font(.system(size: 16, weight: .semibold))
-                                        .foregroundStyle(isHidden ? .secondary : .haAccent)
+                                        .foregroundStyle(isHidden ? Color.secondary : Color.haAccent)
                                         .frame(width: 28)
 
                                     VStack(alignment: .leading, spacing: 2) {

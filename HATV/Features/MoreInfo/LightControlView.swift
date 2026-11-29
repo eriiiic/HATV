@@ -45,7 +45,7 @@ struct LightControlView: View {
                         VStack {
                             Image(systemName: entity.isActive ? "lightbulb.fill" : "lightbulb")
                                 .font(.system(size: 24, weight: .semibold))
-                                .foregroundStyle(entity.isActive ? .white : .secondary)
+                                .foregroundStyle(entity.isActive ? Color.white : Color.secondary)
                                 .padding(.top, 18)
                             Spacer()
                             Text(entity.isActive ? "\(Int(brightness))%" : "Off")
