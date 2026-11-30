@@ -447,6 +447,79 @@ public enum HATVColorThemePreset: Equatable, Hashable, Codable, CaseIterable, Se
     }
 }
 
+/// User-selectable 10-foot reading text size scale for Apple TV (`Settings` & `Theme Picker`).
+public enum HATVTextScalePreset: Equatable, Hashable, Codable, CaseIterable, Sendable {
+    case compact
+    case standard
+    case large
+    case extraLarge
+    case unknown(String)
+
+    public static let allCases: [HATVTextScalePreset] = [
+        .compact,
+        .standard,
+        .large,
+        .extraLarge,
+    ]
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "compact": self = .compact
+        case "standard": self = .standard
+        case "large": self = .large
+        case "extraLarge": self = .extraLarge
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .compact: return "compact"
+        case .standard: return "standard"
+        case .large: return "large"
+        case .extraLarge: return "extraLarge"
+        case .unknown(let raw): return raw
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        self.init(rawValue: (try? container.decode(String.self)) ?? "standard")
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    public var title: String {
+        switch self {
+        case .compact: return "Compact (Dense HA)"
+        case .standard, .unknown: return "Balanced TV (Default)"
+        case .large: return "Large (10-Foot)"
+        case .extraLarge: return "Extra Large (Max)"
+        }
+    }
+
+    public var shortTitle: String {
+        switch self {
+        case .compact: return "Compact"
+        case .standard, .unknown: return "Balanced"
+        case .large: return "Large"
+        case .extraLarge: return "Extra Large"
+        }
+    }
+
+    public var multiplier: Double {
+        switch self {
+        case .compact: return 0.88
+        case .standard, .unknown: return 1.00
+        case .large: return 1.15
+        case .extraLarge: return 1.30
+        }
+    }
+}
+
 /// Multi-camera live mosaic grid layouts for Apple TV.
 public enum CameraMosaicLayout: Equatable, Hashable, Codable, CaseIterable, Sendable {
     case quad2x2

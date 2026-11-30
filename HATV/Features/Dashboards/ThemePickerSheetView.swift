@@ -8,8 +8,8 @@ import SwiftUI
 /// 2. Use the **Home Assistant View / Theme Wallpaper** (with live authenticated preview) or curated ambient TV backdrops.
 /// 3. Customize card surfaces & accent colors.
 struct ThemePickerSheetView: View {
-    @Environment(\.dismiss) private var dismiss
     @Bindable var store: AppStore
+    @FocusState private var isDoneFocused: Bool
 
     private let gridColumns = [
         GridItem(.adaptive(minimum: 270, maximum: 340), spacing: 12),
@@ -39,24 +39,30 @@ struct ThemePickerSheetView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("Dashboard Theme & Wallpaper")
+                            Text("Dashboard Theme, Wallpaper & Text Size")
                                 .font(HATypography.dialogTitle)
-                            Text("Apply installed Home Assistant themes & view wallpapers or customize your Apple TV palette.")
+                            Text("Apply installed Home Assistant themes & wallpapers, adjust 10-foot TV text size, or pick a custom palette.")
                                 .font(HATypography.caption)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
                         Button {
-                            dismiss()
+                            store.activeOverlay = nil
                         } label: {
                             Label("Done", systemImage: "checkmark")
                         }
                         .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
+                        .focused($isDoneFocused)
+                        .accessibilityLabel("Done customizing appearance")
                     }
                     .focusSection()
 
                     ScrollView {
                         VStack(alignment: .leading, spacing: 24) {
+                            // 0. 10-Foot TV Text Size
+                            textSizeSection
+                                .focusSection()
+
                             // 1. Home Assistant Server Themes (`frontend/get_themes`)
                             serverThemesSection
                                 .focusSection()
@@ -73,10 +79,67 @@ struct ThemePickerSheetView: View {
                     }
                 }
             }
-            .frame(width: 1120, height: 820)
+            .frame(width: 1200, height: 860)
+        }
+        .task {
+            isDoneFocused = true
         }
         .onExitCommand {
-            dismiss()
+            store.activeOverlay = nil
+        }
+    }
+
+    // MARK: - Section 0: 10-Foot TV Text Size
+
+    private var textSizeSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HATVSectionHeader(
+                title: "Text Size",
+                subtitle: "Active: \(store.textScalePreset.title) (\(Int((store.textScalePreset.multiplier * 100).rounded()))%)",
+                symbolName: "textformat.size"
+            )
+
+            LazyVGrid(columns: gridColumns, spacing: 12) {
+                ForEach(HATVTextScalePreset.allCases, id: \.self) { preset in
+                    let isSelected = store.textScalePreset == preset
+                    Button {
+                        store.setTextScalePreset(preset)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Circle()
+                                .fill(Color.haPrimary.opacity(isSelected ? 0.28 : 0.14))
+                                .frame(width: 36, height: 36)
+                                .overlay {
+                                    Image(systemName: preset.symbolName)
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(isSelected ? Color.haPrimary : Color.secondary)
+                                }
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(preset.shortTitle)
+                                    .font(HATypography.tilePrimary)
+                                    .foregroundStyle(Color.primary)
+                                    .lineLimit(1)
+                                Text("\(Int((preset.multiplier * 100).rounded()))% scale")
+                                    .font(HATypography.overline)
+                                    .foregroundStyle(Color.secondary)
+                                    .lineLimit(1)
+                            }
+
+                            Spacer(minLength: 4)
+
+                            if isSelected {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(Color.haSuccess)
+                            }
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(HAFocusableSurfaceButtonStyle(accent: isSelected ? .haSuccess : nil))
+                    .accessibilityValue(isSelected ? "Selected" : "")
+                }
+            }
         }
     }
 

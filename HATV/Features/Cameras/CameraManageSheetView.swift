@@ -5,8 +5,8 @@ import SwiftUI
 /// Centered Home Assistant modal for starring Favorite cameras, hiding unwanted/virtual cameras,
 /// and reordering camera priority for the Camera Wall and Live Mosaic.
 struct CameraManageSheetView: View {
-    @Environment(\.dismiss) private var dismiss
     @Bindable var store: AppStore
+    @FocusState private var isDoneFocused: Bool
 
     var body: some View {
         ZStack {
@@ -25,11 +25,13 @@ struct CameraManageSheetView: View {
                         }
                         Spacer()
                         Button {
-                            dismiss()
+                            store.activeOverlay = nil
                         } label: {
                             Label("Done", systemImage: "xmark")
                         }
                         .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
+                        .focused($isDoneFocused)
+                        .accessibilityLabel("Done managing cameras")
                     }
                     .focusSection()
 
@@ -44,15 +46,16 @@ struct CameraManageSheetView: View {
                                         .font(.system(size: 16, weight: .semibold))
                                         .foregroundStyle(isHidden ? Color.secondary : Color.haAccent)
                                         .frame(width: 28)
+                                        .accessibilityHidden(true)
 
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(camera.friendlyName)
                                             .font(HATypography.tilePrimary)
-                                            .foregroundStyle(isHidden ? .secondary : .primary)
+                                            .foregroundStyle(isHidden ? Color.secondary : Color.primary)
                                             .lineLimit(1)
                                         Text(store.areaName(for: camera.entityID) ?? camera.entityID)
                                             .font(HATypography.caption)
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(Color.secondary)
                                             .lineLimit(1)
                                     }
 
@@ -64,6 +67,7 @@ struct CameraManageSheetView: View {
                                         Label(isFav ? "Starred" : "Star", systemImage: isFav ? "star.fill" : "star")
                                     }
                                     .buttonStyle(HAPillButtonStyle(isSelected: isFav, tint: .haActiveAmber))
+                                    .accessibilityLabel("\(isFav ? "Unstar" : "Star") \(camera.friendlyName)")
 
                                     Button {
                                         store.toggleHiddenCamera(camera.entityID)
@@ -71,6 +75,7 @@ struct CameraManageSheetView: View {
                                         Label(isHidden ? "Hidden" : "Visible", systemImage: isHidden ? "eye.slash" : "eye")
                                     }
                                     .buttonStyle(HAPillButtonStyle(isSelected: !isHidden, tint: .haSuccess))
+                                    .accessibilityLabel("\(isHidden ? "Show" : "Hide") \(camera.friendlyName)")
 
                                     Button {
                                         store.moveCamera(entityID: camera.entityID, offset: -1)
@@ -79,6 +84,7 @@ struct CameraManageSheetView: View {
                                     }
                                     .buttonStyle(HAPillButtonStyle())
                                     .disabled(index == 0)
+                                    .accessibilityLabel("Move \(camera.friendlyName) up")
 
                                     Button {
                                         store.moveCamera(entityID: camera.entityID, offset: 1)
@@ -87,6 +93,7 @@ struct CameraManageSheetView: View {
                                     }
                                     .buttonStyle(HAPillButtonStyle())
                                     .disabled(index == store.allCameras.count - 1)
+                                    .accessibilityLabel("Move \(camera.friendlyName) down")
                                 }
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 10)
@@ -94,12 +101,16 @@ struct CameraManageSheetView: View {
                             }
                         }
                     }
+                    .focusSection()
                 }
             }
-            .frame(width: 960, height: 760)
+            .frame(width: 1020, height: 780)
+        }
+        .task {
+            isDoneFocused = true
         }
         .onExitCommand {
-            dismiss()
+            store.activeOverlay = nil
         }
     }
 }

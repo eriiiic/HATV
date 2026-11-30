@@ -1,4 +1,5 @@
 import Foundation
+import HATVDesignSystem
 import HATVLovelace
 import HATVModels
 import HATVNetworking
@@ -57,6 +58,9 @@ final class AppStore {
         case camera(CameraPresentation)
         case mosaic(MosaicPresentation)
         case bubblePopup(BubblePopupPresentation)
+        case quickSearch
+        case themePicker
+        case cameraManage
 
         var id: String {
             switch self {
@@ -64,6 +68,9 @@ final class AppStore {
             case .camera(let p): "camera:\(p.id)"
             case .mosaic(let p): "mosaic:\(p.id.uuidString)"
             case .bubblePopup(let p): "bubble:\(p.id)"
+            case .quickSearch: "quickSearch"
+            case .themePicker: "themePicker"
+            case .cameraManage: "cameraManage"
             }
         }
     }
@@ -82,12 +89,13 @@ final class AppStore {
     var devices: [HADevice] = []
     var entityRegistry: [String: HAEntityRegistryEntry] = [:]
 
-    // Dashboards, Lovelace, Server Themes & Subviews
+    // Dashboards, Lovelace, Server Themes, Typography & Subviews
     var dashboards: [HADashboardSummary] = [.defaultOverview]
     var selectedDashboard: HADashboardSummary = .defaultOverview
     var dashboardRenderStyle: DashboardRenderStyle = .haFaithful
     var backgroundPreset: HATVBackgroundPreset = .haDefault
     var colorThemePreset: HATVColorThemePreset = .haClassic
+    var textScalePreset: HATVTextScalePreset = .standard
     var themesCatalog: HAThemesCatalog = .init()
     var selectedServerThemeName: String = AppStore.followHAServerThemeSentinel
     var lovelaceConfig: LovelaceDashboardConfig?
@@ -713,6 +721,14 @@ final class AppStore {
         } else {
             selectedServerThemeName = Self.followHAServerThemeSentinel
         }
+        if let scaleRaw = defaults.string(forKey: "hatv.theme.textscale.\(serverID)") {
+            textScalePreset = HATVTextScalePreset(rawValue: scaleRaw)
+        } else if let globalScaleRaw = defaults.string(forKey: "hatv.theme.textscale.global") {
+            textScalePreset = HATVTextScalePreset(rawValue: globalScaleRaw)
+        } else {
+            textScalePreset = .standard
+        }
+        HATypography.setScalePreset(textScalePreset)
     }
 
     func setDashboardRenderStyle(_ style: DashboardRenderStyle) {
@@ -742,6 +758,15 @@ final class AppStore {
         selectedServerThemeName = selection
         if let serverID = activeServer?.id {
             defaults.set(selection, forKey: "hatv.theme.server.\(serverID)")
+        }
+    }
+
+    func setTextScalePreset(_ preset: HATVTextScalePreset) {
+        HATypography.setScalePreset(preset)
+        textScalePreset = preset
+        defaults.set(preset.rawValue, forKey: "hatv.theme.textscale.global")
+        if let serverID = activeServer?.id {
+            defaults.set(preset.rawValue, forKey: "hatv.theme.textscale.\(serverID)")
         }
     }
 

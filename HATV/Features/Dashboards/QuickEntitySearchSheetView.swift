@@ -22,11 +22,11 @@ struct QuickEntitySearchSheetView: View {
         var id: String { rawValue }
     }
 
-    @Environment(\.dismiss) private var dismiss
     @Bindable var store: AppStore
 
     @State private var query: String = ""
     @State private var selectedCategory: CategoryFilter = .all
+    @FocusState private var isSearchFocused: Bool
 
     private let gridColumns = [
         GridItem(.adaptive(minimum: 290, maximum: 360), spacing: 12),
@@ -69,23 +69,28 @@ struct QuickEntitySearchSheetView: View {
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 20, weight: .semibold))
                             .foregroundStyle(Color.haPrimary)
+                            .accessibilityHidden(true)
 
                         TextField("Search by name, entity_id, or room…", text: $query)
                             .font(HATypography.bodyMedium)
+                            .focused($isSearchFocused)
+                            .accessibilityLabel("Search entities by name, entity ID, or room")
 
                         if !query.isEmpty {
                             Button("Clear") {
                                 query = ""
                             }
                             .buttonStyle(HAPillButtonStyle())
+                            .accessibilityLabel("Clear search query")
                         }
 
                         Button {
-                            dismiss()
+                            store.activeOverlay = nil
                         } label: {
                             Label("Close", systemImage: "xmark")
                         }
                         .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
+                        .accessibilityLabel("Close Quick Search")
                     }
                     .focusSection()
 
@@ -120,19 +125,15 @@ struct QuickEntitySearchSheetView: View {
                                         onTap: {
                                             let id = entity.entityID
                                             if [.sensor, .binarySensor, .weather, .climate, .mediaPlayer, .alarmControlPanel].contains(entity.domain) {
-                                                dismiss()
                                                 store.moreInfoPresentation = .init(entityID: id)
                                             } else if entity.domain == .camera {
-                                                dismiss()
                                                 store.presentCamera(entityID: id)
                                             } else {
                                                 Task { await store.performPrimaryAction(for: entity) }
                                             }
                                         },
                                         onLongPress: {
-                                            let id = entity.entityID
-                                            dismiss()
-                                            store.moreInfoPresentation = .init(entityID: id)
+                                            store.moreInfoPresentation = .init(entityID: entity.entityID)
                                         }
                                     )
                                 }
@@ -143,10 +144,13 @@ struct QuickEntitySearchSheetView: View {
                     .focusSection()
                 }
             }
-            .frame(width: 1140, height: 820)
+            .frame(width: 1200, height: 840)
+        }
+        .task {
+            isSearchFocused = true
         }
         .onExitCommand {
-            dismiss()
+            store.activeOverlay = nil
         }
     }
 

@@ -5,6 +5,11 @@ import SwiftUI
 /// Upgraded Live Camera Menu with Multi-Camera Mosaic (`2×2`, `1+3`, `3×2`, `3×3`),
 /// Patrol Mode, All/Favorites/Area filtering, and Camera Management (Star / Hide / Reorder).
 struct CamerasTabView: View {
+    private struct AreaFilterOption: Identifiable, Hashable {
+        let id: String
+        let name: String
+    }
+
     private enum FilterMode: Hashable {
         case all
         case favorites
@@ -13,15 +18,28 @@ struct CamerasTabView: View {
 
     @Bindable var store: AppStore
     @State private var filter: FilterMode = .all
-    @State private var isManagingCameras = false
 
     private let columns = [
         GridItem(.adaptive(minimum: 440, maximum: 580), spacing: 18),
     ]
 
+    private var availableAreaFilters: [AreaFilterOption] {
+        var seen = Set<String>()
+        var options: [AreaFilterOption] = []
+        for camera in store.visibleCameras {
+            guard let areaID = store.areaID(for: camera.entityID),
+                  seen.insert(areaID).inserted,
+                  let name = store.areas.first(where: { $0.id == areaID })?.name else {
+                continue
+            }
+            options.append(AreaFilterOption(id: areaID, name: name))
+        }
+        return options.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
     var body: some View {
         let cameras = filteredCameras
-        let areaNames = Array(Set(store.visibleCameras.compactMap { store.areaName(for: $0.entityID) })).sorted()
+        let areaFilters = availableAreaFilters
 
         NavigationStack {
             ScrollView {
@@ -86,7 +104,7 @@ struct CamerasTabView: View {
 
                         if !store.allCameras.isEmpty {
                             Button {
-                                isManagingCameras = true
+                                store.activeOverlay = .cameraManage
                             } label: {
                                 Label(
                                     store.hiddenCameras.isEmpty ? "Manage" : "Manage (\(store.hiddenCameras.count) hidden)",
@@ -112,11 +130,11 @@ struct CamerasTabView: View {
                             }
                             .buttonStyle(HAPillButtonStyle(isSelected: filter == .favorites, tint: .haActiveAmber))
 
-                            ForEach(areaNames, id: \.self) { name in
-                                Button(name) {
-                                    filter = .area(name)
+                            ForEach(areaFilters) { option in
+                                Button(option.name) {
+                                    filter = .area(option.id)
                                 }
-                                .buttonStyle(HAPillButtonStyle(isSelected: filter == .area(name), tint: .haPrimary))
+                                .buttonStyle(HAPillButtonStyle(isSelected: filter == .area(option.id), tint: .haPrimary))
                             }
                         }
                         .padding(.vertical, 4)
@@ -133,7 +151,7 @@ struct CamerasTabView: View {
                                     ? "Add camera entities in Home Assistant to monitor them live here."
                                     : "All cameras are currently hidden. Open Manage to unhide them."),
                             actionTitle: store.hiddenCameras.isEmpty ? nil : "Manage Cameras",
-                            action: store.hiddenCameras.isEmpty ? nil : { isManagingCameras = true }
+                            action: store.hiddenCameras.isEmpty ? nil : { store.activeOverlay = .cameraManage }
                         )
                     } else {
                         LazyVGrid(columns: columns, spacing: 18) {
@@ -164,9 +182,6 @@ struct CamerasTabView: View {
                 .padding(.horizontal, HATVMetrics.screenHorizontalPadding)
                 .padding(.vertical, HATVMetrics.screenVerticalPadding)
             }
-            .fullScreenCover(isPresented: $isManagingCameras) {
-                CameraManageSheetView(store: store)
-            }
         }
     }
 
@@ -187,8 +202,8 @@ struct CamerasTabView: View {
             return store.visibleCameras
         case .favorites:
             return store.favoriteCameras
-        case .area(let name):
-            return store.visibleCameras.filter { store.areaName(for: $0.entityID) == name }
+        case .area(let areaID):
+            return store.visibleCameras.filter { store.areaID(for: $0.entityID) == areaID }
         }
     }
 }

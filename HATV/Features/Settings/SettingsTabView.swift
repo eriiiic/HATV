@@ -11,7 +11,6 @@ struct SettingsTabView: View {
     let serverProfiles: [ServerProfile]
 
     @State private var isAddingServer = false
-    @State private var isShowingThemePicker = false
 
     var body: some View {
         NavigationStack {
@@ -21,7 +20,7 @@ struct SettingsTabView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Settings")
                                 .font(HATypography.pageTitle)
-                            Text("Home Assistant servers, appearance themes, dashboard layout mode, and diagnostics")
+                            Text("Home Assistant servers, appearance themes, text size, dashboard layout mode, and diagnostics")
                                 .font(HATypography.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -51,7 +50,7 @@ struct SettingsTabView: View {
                             }
 
                             HStack(spacing: 28) {
-                                diagnosticMetric(title: "HATV Build", value: "2026.11 (v2.3)")
+                                diagnosticMetric(title: "HATV Build", value: appVersionLabel)
                                 diagnosticMetric(title: "Home Assistant", value: store.instanceConfig?.version ?? "—")
                                 diagnosticMetric(title: "Entities", value: "\(store.entities.count)")
                                 diagnosticMetric(title: "Areas", value: "\(store.areas.count)")
@@ -105,6 +104,32 @@ struct SettingsTabView: View {
 
                             HStack(spacing: 20) {
                                 VStack(alignment: .leading, spacing: 3) {
+                                    Text("Text Size")
+                                        .font(HATypography.cardTitle)
+                                    Text("Calibrated for 10-foot Apple TV viewing (\(store.textScalePreset.title)).")
+                                        .font(HATypography.caption)
+                                        .foregroundStyle(Color.secondary)
+                                }
+                                Spacer()
+                                HStack(spacing: 10) {
+                                    ForEach(HATVTextScalePreset.allCases, id: \.self) { preset in
+                                        Button(preset.shortTitle) {
+                                            store.setTextScalePreset(preset)
+                                        }
+                                        .buttonStyle(
+                                            HAPillButtonStyle(
+                                                isSelected: store.textScalePreset == preset,
+                                                tint: .haPrimary
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+
+                            Divider().overlay(Color.white.opacity(0.08))
+
+                            HStack(spacing: 20) {
+                                VStack(alignment: .leading, spacing: 3) {
                                     Text("Background & Color Theme")
                                         .font(HATypography.cardTitle)
                                     let activeThemeSummary = store.effectiveServerTheme.map { "HA Theme: \($0.name)" } ?? store.colorThemePreset.title
@@ -115,7 +140,7 @@ struct SettingsTabView: View {
                                 }
                                 Spacer()
                                 Button {
-                                    isShowingThemePicker = true
+                                    store.activeOverlay = .themePicker
                                 } label: {
                                     Label("Customize Theme & Background", systemImage: "paintbrush.fill")
                                 }
@@ -211,10 +236,13 @@ struct SettingsTabView: View {
                     prefilledServer: nil
                 )
             }
-            .fullScreenCover(isPresented: $isShowingThemePicker) {
-                ThemePickerSheetView(store: store)
-            }
         }
+    }
+
+    private var appVersionLabel: String {
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.3"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+        return "v\(short) (\(build))"
     }
 
     private func diagnosticMetric(title: String, value: String) -> some View {
