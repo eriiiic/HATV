@@ -117,18 +117,52 @@ struct RootView: View {
             .id(store.textScalePreset)
             .preferredColorScheme(.dark)
             .environment(\.haTheme, theme)
+            .modifier(StoreAlertsModifier(store: store, isOverlayHost: true))
         }
-        .alert(
-            "Home Assistant",
-            isPresented: Binding(
-                get: { store.alertMessage != nil },
-                set: { if !$0 { store.alertMessage = nil } }
-            )
-        ) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(store.alertMessage ?? "")
-        }
+        .modifier(StoreAlertsModifier(store: store, isOverlayHost: false))
+    }
+}
+
+private struct StoreAlertsModifier: ViewModifier {
+    @Bindable var store: AppStore
+    let isOverlayHost: Bool
+
+    private var isActiveSurface: Bool {
+        isOverlayHost ? (store.activeOverlay != nil) : (store.activeOverlay == nil)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .alert(
+                "Home Assistant",
+                isPresented: Binding(
+                    get: { isActiveSurface && store.alertMessage != nil },
+                    set: { if !$0 { store.alertMessage = nil } }
+                )
+            ) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(store.alertMessage ?? "")
+            }
+            .alert(
+                store.pendingConfirmation?.title ?? "Confirm Action",
+                isPresented: Binding(
+                    get: { isActiveSurface && store.pendingConfirmation != nil },
+                    set: { if !$0 { store.pendingConfirmation = nil } }
+                ),
+                presenting: store.pendingConfirmation
+            ) { pending in
+                Button(pending.confirmTitle, role: pending.isDestructive ? .destructive : nil) {
+                    let callback = pending.onConfirm
+                    store.pendingConfirmation = nil
+                    Task { await callback() }
+                }
+                Button("Cancel", role: .cancel) {
+                    store.pendingConfirmation = nil
+                }
+            } message: { pending in
+                Text(pending.message)
+            }
     }
 }
 
@@ -153,7 +187,7 @@ private struct BubblePopupOverlayView: View {
     private var resolvedTitle: String {
         let candidate = headerPopupCard?.title ?? popup.card.title
         if let candidate, !candidate.isEmpty {
-            return store.resolveTemplateText(candidate) ?? candidate
+            return store.displayTemplateText(candidate) ?? candidate
         }
         return popup.hash.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
             .replacingOccurrences(of: "-", with: " ")

@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import HATVDesignSystem
 import HATVLovelace
@@ -123,16 +124,27 @@ final class AppStore {
     var orderedCameraIDs: [String] = []
     var preferredMosaicLayout: CameraMosaicLayout = .quad2x2
 
+    struct PendingConfirmation: Identifiable {
+        let id = UUID()
+        let title: String
+        let message: String
+        let confirmTitle: String
+        let isDestructive: Bool
+        let onConfirm: @MainActor () async -> Void
+    }
+
     // Assist
     var assistPipelines: [HAAssistPipeline] = []
     var selectedPipelineID: String?
     var assistMessages: [HAAssistMessage] = []
     var assistConversationID: String?
     var isRunningAssist = false
+    var assistTTSEnabled = false
 
     // Unified presentation & alerts (prevents tvOS fullScreenCover dismiss/present races)
     var activeOverlay: ActiveOverlay?
     var alertMessage: String?
+    var pendingConfirmation: PendingConfirmation?
 
     var moreInfoPresentation: MoreInfoPresentation? {
         get {
@@ -176,24 +188,33 @@ final class AppStore {
         }
     }
 
-    private let session: HAKitSessionClient
-    private let credentialStore: CredentialStore
-    private let defaults = UserDefaults.standard
-    private let imageCache: NSCache<NSString, UIImage> = {
+    @ObservationIgnored private let session: HAKitSessionClient
+    @ObservationIgnored private let credentialStore: CredentialStore
+    @ObservationIgnored private let defaults = UserDefaults.standard
+    @ObservationIgnored private let imageCache: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
         cache.countLimit = 96
         return cache
     }()
-    private var hasBootstrapped = false
-    private var hasLoadedInitialMetadata = false
-    private var hadDisconnectedAfterLoad = false
-    private var inFlightTemplates: Set<String> = []
-    private var inFlightForecastKeys: Set<String> = []
-    private var inFlightImages: [String: Task<UIImage?, Never>] = [:]
-    private var topShelfSyncTask: Task<Void, Never>?
-    private var lastSyncedTopShelfSnapshot: HATVTopShelfSnapshot?
-    private var modelContext: ModelContext?
-    private var pendingDeepLink: HATVDeepLink?
+    @ObservationIgnored private var hasBootstrapped = false
+    @ObservationIgnored private var hasLoadedInitialMetadata = false
+    @ObservationIgnored private var hadDisconnectedAfterLoad = false
+    @ObservationIgnored private var inFlightTemplates: Set<String> = []
+    @ObservationIgnored private var templateSubscriptionCancels: [String: @Sendable () -> Void] = [:]
+    @ObservationIgnored private var inFlightForecastKeys: Set<String> = []
+    @ObservationIgnored private var inFlightImages: [String: Task<UIImage?, Never>] = [:]
+    @ObservationIgnored private var cacheTimestamps: [String: Date] = [:]
+    @ObservationIgnored private var topShelfSyncTask: Task<Void, Never>?
+    @ObservationIgnored private var lastSyncedTopShelfSnapshot: HATVTopShelfSnapshot?
+    @ObservationIgnored private var modelContext: ModelContext?
+    @ObservationIgnored private var pendingDeepLink: HATVDeepLink?
+    @ObservationIgnored private var ttsPlayer: AVPlayer?
+
+    // Precomputed O(1) registry lookup indexes rebuilt when areas/devices/entityRegistry change
+    @ObservationIgnored private var areaByID: [String: HAArea] = [:]
+    @ObservationIgnored private var deviceByID: [String: HADevice] = [:]
+    @ObservationIgnored private var resolvedAreaIDByEntityID: [String: String] = [:]
+    @ObservationIgnored private var registryEntityIDsByAreaID: [String: [String]] = [:]
 
     init(
         session: HAKitSessionClient? = nil,
@@ -201,13 +222,22 @@ final class AppStore {
     ) {
         self.session = session ?? HAKitSessionClient()
         self.credentialStore = credentialStore
+        self.assistTTSEnabled = defaults.bool(forKey: "hatv.assist.tts.enabled")
+
+        if let globalScaleRaw = defaults.string(forKey: "hatv.theme.textscale.global") {
+            let initialScale = HATVTextScalePreset(rawValue: globalScaleRaw)
+            self.textScalePreset = initialScale
+            HATypography.setScalePreset(initialScale)
+        }
 
         self.session.onStatusChange = { [weak self] status in
             self?.handleConnectionStatusChange(status)
         }
         self.session.onEntitiesUpdated = { [weak self] updated in
-            self?.entities = updated
-            self?.scheduleTopShelfSync()
+            guard let self else { return }
+            guard updated != self.entities else { return }
+            self.entities = updated
+            self.scheduleTopShelfSync()
         }
     }
 
@@ -420,13 +450,46 @@ final class AppStore {
         entities[id]
     }
 
+    func rebuildRegistryIndexes() {
+        areaByID = Dictionary(uniqueKeysWithValues: areas.map { ($0.areaID, $0) })
+        deviceByID = Dictionary(uniqueKeysWithValues: devices.map { ($0.id, $0) })
+
+        var resolvedAreaMap: [String: String] = [:]
+        resolvedAreaMap.reserveCapacity(entityRegistry.count)
+        var groupedByArea: [String: [String]] = [:]
+
+        for (entityID, entry) in entityRegistry {
+            let resolvedArea: String?
+            if let direct = entry.areaID, !direct.isEmpty {
+                resolvedArea = direct
+            } else if let deviceID = entry.deviceID,
+                      let devArea = deviceByID[deviceID]?.areaID,
+                      !devArea.isEmpty {
+                resolvedArea = devArea
+            } else {
+                resolvedArea = nil
+            }
+
+            if let resolvedArea {
+                resolvedAreaMap[entityID] = resolvedArea
+                groupedByArea[resolvedArea, default: []].append(entityID)
+            }
+        }
+
+        resolvedAreaIDByEntityID = resolvedAreaMap
+        registryEntityIDsByAreaID = groupedByArea
+    }
+
     func areaID(for entityID: String) -> String? {
+        if let cached = resolvedAreaIDByEntityID[entityID] {
+            return cached
+        }
         if let entry = entityRegistry[entityID] {
             if let direct = entry.areaID, !direct.isEmpty {
                 return direct
             }
             if let deviceID = entry.deviceID,
-               let deviceArea = devices.first(where: { $0.id == deviceID })?.areaID,
+               let deviceArea = (deviceByID[deviceID] ?? devices.first(where: { $0.id == deviceID }))?.areaID,
                !deviceArea.isEmpty {
                 return deviceArea
             }
@@ -436,12 +499,12 @@ final class AppStore {
 
     func areaName(for entityID: String) -> String? {
         guard let id = areaID(for: entityID) else { return nil }
-        return areas.first(where: { $0.areaID == id })?.name
+        return areaByID[id]?.name ?? areas.first(where: { $0.areaID == id })?.name
     }
 
     func deviceName(for entityID: String) -> String? {
         guard let deviceID = entityRegistry[entityID]?.deviceID,
-              let device = devices.first(where: { $0.id == deviceID }) else {
+              let device = deviceByID[deviceID] ?? devices.first(where: { $0.id == deviceID }) else {
             return nil
         }
         return device.nameByUser ?? device.name
@@ -451,6 +514,9 @@ final class AppStore {
     func resolveArea(matching identifier: String?) -> HAArea? {
         guard let raw = identifier?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
             return nil
+        }
+        if let direct = areaByID[raw] {
+            return direct
         }
         if let exact = areas.first(where: { $0.areaID.caseInsensitiveCompare(raw) == .orderedSame }) {
             return exact
@@ -475,7 +541,18 @@ final class AppStore {
     }
 
     func entities(in area: HAArea) -> [HAEntitySnapshot] {
-        entities.values
+        if let indexedIDs = registryEntityIDsByAreaID[area.areaID] {
+            return indexedIDs
+                .compactMap { id -> HAEntitySnapshot? in
+                    guard isPrimaryVisibleEntity(id) else { return nil }
+                    return entities[id]
+                }
+                .sorted { $0.friendlyName.localizedCaseInsensitiveCompare($1.friendlyName) == .orderedAscending }
+        }
+        if !resolvedAreaIDByEntityID.isEmpty {
+            return []
+        }
+        return entities.values
             .filter { snapshot in
                 guard isPrimaryVisibleEntity(snapshot.entityID) else { return false }
                 return areaID(for: snapshot.entityID) == area.areaID
@@ -490,10 +567,31 @@ final class AppStore {
 
     // MARK: - Live Jinja2 Template Resolution
 
+    nonisolated static func containsJinjaTemplate(_ raw: String?) -> Bool {
+        guard let raw, !raw.isEmpty else { return false }
+        return raw.contains("{{") || raw.contains("{%")
+    }
+
+    /// Safe display helper for card titles, subtitles, and badges: never returns raw `{{ ... }}` or `{% ... %}` source.
+    func displayTemplateText(_ raw: String?, placeholder: String = "…") -> String? {
+        guard let raw, !raw.isEmpty else { return nil }
+        guard Self.containsJinjaTemplate(raw) else { return raw }
+        return resolveTemplateText(raw) ?? placeholder
+    }
+
     func resolveTemplateText(_ raw: String?) -> String? {
         guard let raw, !raw.isEmpty else { return nil }
-        guard raw.contains("{{") || raw.contains("{%") else {
+        guard Self.containsJinjaTemplate(raw) else {
             return raw
+        }
+
+        // Schedule live subscription outside synchronous SwiftUI View.body evaluation
+        if templateSubscriptionCancels[raw] == nil,
+           !inFlightTemplates.contains(raw),
+           connectionStatus.isConnected {
+            Task { @MainActor [weak self] in
+                self?.ensureTemplateSubscription(raw)
+            }
         }
 
         if let cached = renderedTemplates[raw] {
@@ -519,15 +617,28 @@ final class AppStore {
             }
         }
 
-        requestServerTemplateEvaluation(raw)
         return nil
     }
 
     func requestServerTemplateEvaluation(_ template: String) {
-        guard (template.contains("{{") || template.contains("{%")),
-              renderedTemplates[template] == nil,
+        ensureTemplateSubscription(template)
+    }
+
+    private func ensureTemplateSubscription(_ template: String) {
+        guard Self.containsJinjaTemplate(template),
+              templateSubscriptionCancels[template] == nil,
               !inFlightTemplates.contains(template),
               connectionStatus.isConnected else {
+            return
+        }
+
+        if let cancel = session.subscribeTemplate(template, onUpdate: { [weak self] rendered in
+            guard let self else { return }
+            if self.renderedTemplates[template] != rendered {
+                self.renderedTemplates[template] = rendered
+            }
+        }) {
+            templateSubscriptionCancels[template] = cancel
             return
         }
 
@@ -535,9 +646,29 @@ final class AppStore {
         Task {
             defer { inFlightTemplates.remove(template) }
             if let rendered = try? await session.renderTemplate(template) {
-                renderedTemplates[template] = rendered.trimmingCharacters(in: .whitespacesAndNewlines)
+                let trimmed = rendered.trimmingCharacters(in: .whitespacesAndNewlines)
+                if renderedTemplates[template] != trimmed {
+                    renderedTemplates[template] = trimmed
+                }
             }
         }
+    }
+
+    private func cancelAllTemplateSubscriptions() {
+        for cancel in templateSubscriptionCancels.values {
+            cancel()
+        }
+        templateSubscriptionCancels.removeAll()
+        inFlightTemplates.removeAll()
+    }
+
+    private func isCacheFresh(_ key: String, ttl: TimeInterval = 300) -> Bool {
+        guard let ts = cacheTimestamps[key] else { return false }
+        return Date().timeIntervalSince(ts) < ttl
+    }
+
+    private func markCacheFresh(_ key: String) {
+        cacheTimestamps[key] = Date()
     }
 
     // MARK: - Lifecycle & Server Management
@@ -607,6 +738,56 @@ final class AppStore {
         await activateServer(profile, in: existingProfiles + [profile], modelContext: modelContext)
     }
 
+    func updateServerCredentials(
+        profile: ServerProfile,
+        name: String,
+        localURL: URL,
+        remoteURL: URL?,
+        newToken: String?,
+        allProfiles: [ServerProfile],
+        modelContext: ModelContext
+    ) async throws {
+        self.modelContext = modelContext
+        let tokenToVerify: String
+        if let newToken, !newToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            tokenToVerify = newToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        } else if let existing = try credentialStore.loadToken(for: profile.id), !existing.isEmpty {
+            tokenToVerify = existing
+        } else {
+            throw HAKitSessionError.authenticationRejected
+        }
+
+        let config = try await session.probeServer(baseURL: localURL, token: tokenToVerify)
+        profile.name = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? config.locationName : name
+        profile.localURLString = localURL.absoluteString
+        profile.remoteURLString = remoteURL?.absoluteString
+        profile.updatedAt = .now
+        try credentialStore.save(token: tokenToVerify, for: profile.id)
+        try modelContext.save()
+
+        if activeServer?.id == profile.id {
+            self.instanceConfig = config
+            await activateServer(profile, in: allProfiles, modelContext: modelContext)
+        }
+    }
+
+    func reloadMetadataAndClearCaches() async {
+        cancelAllTemplateSubscriptions()
+        imageCache.removeAllObjects()
+        cameraPreviewURLs = [:]
+        historyCache = [:]
+        stateSegmentsCache = [:]
+        weatherForecastCache = [:]
+        logbookCache = [:]
+        todoCache = [:]
+        calendarCache = [:]
+        energyPrefs = nil
+        energySeriesCache = [:]
+        renderedTemplates = [:]
+        cacheTimestamps = [:]
+        await loadMetadataAndInitialDashboard()
+    }
+
     func activateServer(
         _ profile: ServerProfile,
         in allProfiles: [ServerProfile],
@@ -619,16 +800,19 @@ final class AppStore {
         profile.updatedAt = .now
         try? modelContext.save()
 
+        cancelAllTemplateSubscriptions()
         activeServer = profile
         loadServerScopedPreferences(for: profile.id)
         hasLoadedInitialMetadata = false
         hadDisconnectedAfterLoad = false
         imageCache.removeAllObjects()
+        cacheTimestamps = [:]
         entities = [:]
         areas = []
         floors = []
         devices = []
         entityRegistry = [:]
+        rebuildRegistryIndexes()
         themesCatalog = .init()
         cameraPreviewURLs = [:]
         historyCache = [:]
@@ -671,20 +855,41 @@ final class AppStore {
         remainingProfiles: [ServerProfile],
         modelContext: ModelContext
     ) async {
-        try? credentialStore.deleteToken(for: profile.id)
-        let wasActive = activeServer?.id == profile.id
+        let removedID = profile.id
+        try? credentialStore.deleteToken(for: removedID)
+        cleanupServerPreferences(for: removedID)
+        let wasActive = activeServer?.id == removedID
         modelContext.delete(profile)
         try? modelContext.save()
 
         if wasActive {
+            cancelAllTemplateSubscriptions()
             session.disconnect()
             activeServer = nil
+            lastSyncedTopShelfSnapshot = nil
             HATVTopShelfStore.clear()
-            if let next = remainingProfiles.first(where: { $0.id != profile.id }) {
+            if let next = remainingProfiles.first(where: { $0.id != removedID }) {
                 await activateServer(next, in: remainingProfiles, modelContext: modelContext)
             } else {
                 phase = .onboarding
             }
+        }
+    }
+
+    private func cleanupServerPreferences(for serverID: String) {
+        let prefixes = [
+            "hatv.cameras.hidden.",
+            "hatv.cameras.order.",
+            "hatv.cameras.mosaic.",
+            "hatv.dashboard.style.",
+            "hatv.dashboard.selected.",
+            "hatv.theme.bg.",
+            "hatv.theme.color.",
+            "hatv.theme.server.",
+            "hatv.theme.textscale.",
+        ]
+        for prefix in prefixes {
+            defaults.removeObject(forKey: prefix + serverID)
         }
     }
 
@@ -799,9 +1004,11 @@ final class AppStore {
                 }
             } else if hadDisconnectedAfterLoad {
                 hadDisconnectedAfterLoad = false
+                cancelAllTemplateSubscriptions()
                 cameraPreviewURLs = [:]
                 renderedTemplates = [:]
                 weatherForecastCache = [:]
+                cacheTimestamps = [:]
                 Task {
                     if let fetchedThemes = try? await session.fetchThemes() {
                         themesCatalog = fetchedThemes
@@ -811,6 +1018,7 @@ final class AppStore {
         } else {
             if hasLoadedInitialMetadata {
                 hadDisconnectedAfterLoad = true
+                cancelAllTemplateSubscriptions()
             }
             if newStatus == .rejected {
                 alertMessage = "Home Assistant rejected the access token for \(activeServer?.name ?? "this server")."
@@ -853,6 +1061,7 @@ final class AppStore {
         if let fetchedRegistry = await registryTask {
             entityRegistry = Dictionary(uniqueKeysWithValues: fetchedRegistry.map { ($0.entityID, $0) })
         }
+        rebuildRegistryIndexes()
         if let fetchedPipelines = await pipelinesTask {
             assistPipelines = fetchedPipelines
             if selectedPipelineID == nil {
@@ -985,6 +1194,7 @@ final class AppStore {
     // MARK: - Dashboards, Lovelace & Subviews
 
     func selectDashboard(_ dashboard: HADashboardSummary, persistSelection: Bool = true) async {
+        cancelAllTemplateSubscriptions()
         selectedDashboard = dashboard
         selectedViewIndex = 0
         subviewIndexStack = []
@@ -1170,13 +1380,38 @@ final class AppStore {
         domain: String,
         service: String,
         entityIDs: [String] = [],
+        areaIDs: [String] = [],
+        deviceIDs: [String] = [],
         data: HAJSONObject = [:]
     ) async {
         do {
-            try await session.callService(domain: domain, service: service, entityIDs: entityIDs, data: data)
+            try await session.callService(
+                domain: domain,
+                service: service,
+                entityIDs: entityIDs,
+                areaIDs: areaIDs,
+                deviceIDs: deviceIDs,
+                data: data
+            )
         } catch {
             alertMessage = error.localizedDescription
         }
+    }
+
+    func requestConfirmation(
+        title: String,
+        message: String,
+        confirmTitle: String = "Confirm",
+        isDestructive: Bool = false,
+        onConfirm: @escaping @MainActor () async -> Void
+    ) {
+        pendingConfirmation = PendingConfirmation(
+            title: title,
+            message: message,
+            confirmTitle: confirmTitle,
+            isDestructive: isDestructive,
+            onConfirm: onConfirm
+        )
     }
 
     // MARK: - Cameras, Mosaic, History, Logbook, Todo & Weather
@@ -1201,12 +1436,28 @@ final class AppStore {
         guard let url = components.url else { return nil }
 
         if let data = try? await session.fetchSnapshotData(from: url) {
+            cacheTopShelfCameraThumbnailIfNeeded(data, for: entityID)
             return data
         }
         // Refresh signed URL once if signature expired
         await refreshCameraPreviewURL(for: entityID)
         guard let refreshed = cameraPreviewURLs[entityID] else { return nil }
-        return try? await session.fetchSnapshotData(from: refreshed)
+        if let data = try? await session.fetchSnapshotData(from: refreshed) {
+            cacheTopShelfCameraThumbnailIfNeeded(data, for: entityID)
+            return data
+        }
+        return nil
+    }
+
+    private func cacheTopShelfCameraThumbnailIfNeeded(_ data: Data, for entityID: String) {
+        let topShelfIDs = favoriteCameras.isEmpty
+            ? Set(visibleCameras.prefix(4).map(\.entityID))
+            : Set(favoriteCameras.prefix(4).map(\.entityID))
+        guard topShelfIDs.contains(entityID) else { return }
+        let cacheKey = "topshelf-thumb:\(entityID)"
+        guard !isCacheFresh(cacheKey, ttl: 120) else { return }
+        markCacheFresh(cacheKey)
+        HATVTopShelfStore.writeCameraThumbnail(data, for: entityID)
     }
 
     func fetchCameraHLSStreamURL(for entityID: String) async -> URL? {
@@ -1275,7 +1526,8 @@ final class AppStore {
 
     func loadHistoryIfNeeded(for entityID: String, hours: Int = 24, force: Bool = false) async {
         let key = "\(entityID)#\(hours)"
-        if !force, historyCache[key] != nil || loadingHistoryKeys.contains(key) {
+        let ttlKey = "hist:\(key)"
+        if !force, (historyCache[key] != nil && isCacheFresh(ttlKey)) || loadingHistoryKeys.contains(key) {
             return
         }
         loadingHistoryKeys.insert(key)
@@ -1283,7 +1535,7 @@ final class AppStore {
 
         do {
             var fetched = try await session.fetchEntityHistory(entityID: entityID, hours: hours)
-            // If entity has a current numeric reading and history returned <= 1 sample, synthesize a clean flat line
+            // If entity has a current numeric reading and history genuinely returned <= 1 sample, synthesize a clean flat line
             if fetched.points.count < 2, let currentVal = entities[entityID]?.numericState {
                 let now = Date()
                 let start = now.addingTimeInterval(-Double(max(1, hours)) * 3600)
@@ -1296,14 +1548,41 @@ final class AppStore {
             if !fetched.segments.isEmpty {
                 stateSegmentsCache[key] = fetched.segments
             }
+            markCacheFresh(ttlKey)
         } catch {
-            if let currentVal = entities[entityID]?.numericState {
-                let now = Date()
-                let start = now.addingTimeInterval(-Double(max(1, hours)) * 3600)
-                historyCache[key] = [
-                    HAHistoryPoint(timestamp: start, value: currentVal),
-                    HAHistoryPoint(timestamp: now, value: currentVal),
-                ]
+            // Do not poison historyCache on transient WebSocket/REST errors so subsequent views retry cleanly
+        }
+    }
+
+    /// Loads long-term recorder statistics (`recorder/statistics_during_period`) for `statistics-graph` and `statistic` cards.
+    func loadRecorderStatisticsIfNeeded(
+        for entityID: String,
+        hours: Int = 168,
+        period: String? = nil,
+        preferChange: Bool = false,
+        force: Bool = false
+    ) async {
+        let key = "stat:\(entityID)#\(hours)#\(period ?? "auto")#\(preferChange ? "chg" : "mean")"
+        let ttlKey = "rec:\(key)"
+        if !force, (historyCache[key] != nil && isCacheFresh(ttlKey)) || loadingHistoryKeys.contains(key) {
+            return
+        }
+        loadingHistoryKeys.insert(key)
+        defer { loadingHistoryKeys.remove(key) }
+
+        if let stats = try? await session.fetchStatistics(
+            statisticIDs: [entityID],
+            hours: hours,
+            periodOverride: period,
+            preferChange: preferChange
+        ), let series = stats[entityID], !series.isEmpty {
+            historyCache[key] = series
+            markCacheFresh(ttlKey)
+        } else {
+            await loadHistoryIfNeeded(for: entityID, hours: hours, force: force)
+            if let fallback = historyCache["\(entityID)#\(hours)"] {
+                historyCache[key] = fallback
+                markCacheFresh(ttlKey)
             }
         }
     }
@@ -1324,7 +1603,8 @@ final class AppStore {
     func loadWeatherForecastIfNeeded(for entityID: String, type: String = "daily", force: Bool = false) async {
         let normalizedType = type.lowercased()
         let key = "\(entityID)#\(normalizedType)"
-        if !force, let existing = weatherForecastCache[key], !existing.isEmpty {
+        let ttlKey = "wx:\(key)"
+        if !force, let existing = weatherForecastCache[key], !existing.isEmpty, isCacheFresh(ttlKey) {
             return
         }
         guard !inFlightForecastKeys.contains(key) else { return }
@@ -1360,8 +1640,10 @@ final class AppStore {
             if let entries = try? await session.fetchWeatherForecast(entityID: entityID, type: candidate),
                !entries.isEmpty {
                 weatherForecastCache["\(entityID)#\(candidate)"] = entries
+                markCacheFresh("wx:\(entityID)#\(candidate)")
                 if candidate != normalizedType {
                     weatherForecastCache[key] = entries
+                    markCacheFresh(ttlKey)
                 }
                 return
             }
@@ -1370,6 +1652,7 @@ final class AppStore {
         let legacy = Self.extractLegacyAttributeForecast(from: entities[entityID])
         if !legacy.isEmpty {
             weatherForecastCache[key] = legacy
+            markCacheFresh(ttlKey)
         }
     }
 
@@ -1397,18 +1680,22 @@ final class AppStore {
         }
     }
 
-    func loadLogbookIfNeeded(for entityIDs: [String], hours: Int = 24) async {
+    func loadLogbookIfNeeded(for entityIDs: [String], hours: Int = 24, force: Bool = false) async {
         let key = entityIDs.sorted().joined(separator: ",") + "#\(hours)"
-        if logbookCache[key] != nil { return }
+        let ttlKey = "log:\(key)"
+        if !force, logbookCache[key] != nil, isCacheFresh(ttlKey) { return }
         if let entries = try? await session.fetchLogbook(entityIDs: entityIDs, hours: hours) {
             logbookCache[key] = entries
+            markCacheFresh(ttlKey)
         }
     }
 
     func loadTodoItemsIfNeeded(for entityID: String, force: Bool = false) async {
-        if !force, todoCache[entityID] != nil { return }
+        let ttlKey = "todo:\(entityID)"
+        if !force, todoCache[entityID] != nil, isCacheFresh(ttlKey) { return }
         if let items = try? await session.fetchTodoItems(entityID: entityID) {
             todoCache[entityID] = items
+            markCacheFresh(ttlKey)
         }
     }
 
@@ -1418,7 +1705,49 @@ final class AppStore {
     }
 
     func energySeries(for statisticID: String, hours: Int) -> [HAHistoryPoint] {
-        energySeriesCache["\(statisticID)#\(hours)"] ?? energySeriesCache[statisticID] ?? []
+        energySeriesCache["\(statisticID)#\(hours)"] ?? []
+    }
+
+    /// Normalizes electrical energy statistics (`Wh`, `kWh`, `MWh`, `GJ`) to `kWh` so summing multi-sensor grids or devices never mixes `Wh` and `kWh`.
+    func normalizedEnergyKWhSeries(for statisticID: String, hours: Int) -> [HAHistoryPoint] {
+        let raw = energySeries(for: statisticID, hours: hours)
+        let multiplier = Self.energyToKWhMultiplier(unit: entities[statisticID]?.unitOfMeasurement)
+        guard multiplier != 1.0 else { return raw }
+        return raw.map { HAHistoryPoint(timestamp: $0.timestamp, value: $0.value * multiplier) }
+    }
+
+    nonisolated static func energyToKWhMultiplier(unit: String?) -> Double {
+        guard let cleaned = unit?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              !cleaned.isEmpty else {
+            return 1.0
+        }
+        switch cleaned {
+        case "wh":
+            return 0.001
+        case "mwh":
+            return 1000.0
+        case "gj":
+            return 277.7777778
+        case "mj":
+            return 0.2777778
+        default:
+            return 1.0
+        }
+    }
+
+    nonisolated static func powerToWattsMultiplier(unit: String?) -> Double {
+        guard let cleaned = unit?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              !cleaned.isEmpty else {
+            return 1.0
+        }
+        switch cleaned {
+        case "mw":
+            return 0.001
+        case "kw":
+            return 1000.0
+        default:
+            return 1.0
+        }
     }
 
     func loadEnergyIfNeeded(hours: Int = 24, force: Bool = false) async {
@@ -1439,33 +1768,54 @@ final class AppStore {
         }
         guard !ids.isEmpty else { return }
 
-        let allCached = !force && ids.allSatisfy { energySeriesCache["\($0)#\(hours)"] != nil }
+        let ttlKey = "energy:\(hours)"
+        let allCached = !force && isCacheFresh(ttlKey) && ids.allSatisfy { energySeriesCache["\($0)#\(hours)"] != nil }
         if allCached { return }
 
+        let startOverride: Date? = hours == 24 ? Calendar.current.startOfDay(for: Date()) : nil
         let bucketPeriod = hours <= 48 ? "hour" : "day"
         if let stats = try? await session.fetchStatistics(
             statisticIDs: ids,
             hours: hours,
+            startDateOverride: startOverride,
             periodOverride: bucketPeriod,
             preferChange: true
         ) {
-            for (k, v) in stats {
-                energySeriesCache["\(k)#\(hours)"] = v
+            for id in ids {
+                energySeriesCache["\(id)#\(hours)"] = stats[id] ?? []
                 if hours == 24 {
-                    energySeriesCache[k] = v
+                    energySeriesCache[id] = stats[id] ?? []
                 }
             }
+            markCacheFresh(ttlKey)
         }
     }
 
-    func loadCalendarEventsIfNeeded(for entityID: String) async {
-        if calendarCache[entityID] != nil { return }
+    func loadCalendarEventsIfNeeded(for entityID: String, force: Bool = false) async {
+        let ttlKey = "cal:\(entityID)"
+        if !force, calendarCache[entityID] != nil, isCacheFresh(ttlKey) { return }
         if let events = try? await session.fetchCalendarEvents(entityID: entityID) {
             calendarCache[entityID] = events
+            markCacheFresh(ttlKey)
         }
     }
 
     // MARK: - Assist
+
+    func setSelectedAssistPipeline(_ id: String?) {
+        guard selectedPipelineID != id else { return }
+        selectedPipelineID = id
+        assistConversationID = nil
+    }
+
+    func setAssistTTSEnabled(_ enabled: Bool) {
+        assistTTSEnabled = enabled
+        defaults.set(enabled, forKey: "hatv.assist.tts.enabled")
+        if !enabled {
+            ttsPlayer?.pause()
+            ttsPlayer = nil
+        }
+    }
 
     func sendAssistPrompt(_ rawText: String) async {
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1479,16 +1829,30 @@ final class AppStore {
             let result = try await session.runAssistText(
                 text,
                 pipelineID: selectedPipelineID,
-                conversationID: assistConversationID
+                conversationID: assistConversationID,
+                enableTTS: assistTTSEnabled
             )
             assistConversationID = result.conversationID
             assistMessages.append(HAAssistMessage(role: .assistant, text: result.speech))
+            if assistTTSEnabled, let ttsURL = result.ttsAudioURL {
+                playAssistTTS(from: ttsURL)
+            }
         } catch {
             assistMessages.append(HAAssistMessage(role: .error, text: error.localizedDescription))
         }
     }
 
+    private func playAssistTTS(from url: URL) {
+        ttsPlayer?.pause()
+        let item = AVPlayerItem(url: url)
+        let player = AVPlayer(playerItem: item)
+        ttsPlayer = player
+        player.play()
+    }
+
     func clearAssistConversation() {
+        ttsPlayer?.pause()
+        ttsPlayer = nil
         assistMessages = []
         assistConversationID = nil
     }

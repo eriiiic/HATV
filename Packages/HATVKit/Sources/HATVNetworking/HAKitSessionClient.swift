@@ -1,6 +1,7 @@
 import Foundation
 @preconcurrency import HAKit
 import HATVModels
+import os
 
 public enum HAKitSessionError: LocalizedError, Sendable {
     case notConnected
@@ -152,7 +153,8 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         }
 
         Task { @MainActor [weak self] in
-            self?.updateStatus(mapped)
+            guard let self, self.connection === connection else { return }
+            self.updateStatus(mapped)
         }
     }
 
@@ -227,14 +229,26 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         domain: String,
         service: String,
         entityIDs: [String] = [],
+        areaIDs: [String] = [],
+        deviceIDs: [String] = [],
         data serviceData: HAJSONObject = [:]
     ) async throws {
         var payload: [String: Any] = [
             "domain": domain,
             "service": service,
         ]
+        var target: [String: Any] = [:]
         if !entityIDs.isEmpty {
-            payload["target"] = ["entity_id": entityIDs]
+            target["entity_id"] = entityIDs
+        }
+        if !areaIDs.isEmpty {
+            target["area_id"] = areaIDs
+        }
+        if !deviceIDs.isEmpty {
+            target["device_id"] = deviceIDs
+        }
+        if !target.isEmpty {
+            payload["target"] = target
         }
         if !serviceData.isEmpty {
             payload["service_data"] = serviceData.mapValues(\.foundationValue)
@@ -385,11 +399,29 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         return HAURLNormalizer.resolve(path: rawPath, relativeTo: baseURL)
     }
 
+    public func isSameOriginAsServer(_ url: URL) -> Bool {
+        guard let baseURL,
+              let targetScheme = url.scheme?.lowercased(),
+              let baseScheme = baseURL.scheme?.lowercased(),
+              targetScheme == baseScheme,
+              let targetHost = url.host?.lowercased(),
+              let baseHost = baseURL.host?.lowercased(),
+              targetHost == baseHost else {
+            return false
+        }
+        let defaultPort: (String) -> Int = { $0 == "https" ? 443 : 80 }
+        let targetPort = url.port ?? defaultPort(targetScheme)
+        let basePort = baseURL.port ?? defaultPort(baseScheme)
+        return targetPort == basePort
+    }
+
     public func fetchSnapshotData(from url: URL) async throws -> Data {
         var request = URLRequest(url: url)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.timeoutInterval = 12
-        if let token = currentToken, url.query?.contains("authSig=") != true {
+        if let token = currentToken,
+           isSameOriginAsServer(url),
+           url.query?.contains("authSig=") != true {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -473,6 +505,7 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         }
 
         var request = URLRequest(url: url)
+        request.timeoutInterval = 15
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
@@ -487,12 +520,13 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
     public func fetchStatistics(
         statisticIDs: [String],
         hours: Int = 24,
+        startDateOverride: Date? = nil,
         periodOverride: String? = nil,
         preferChange: Bool = false
     ) async throws -> [String: [HAHistoryPoint]] {
         guard !statisticIDs.isEmpty else { return [:] }
         let end = Date()
-        let start = end.addingTimeInterval(-Double(max(1, hours)) * 3600)
+        let start = startDateOverride ?? end.addingTimeInterval(-Double(max(1, hours)) * 3600)
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime]
         let period = periodOverride ?? (hours <= 24 ? "5minute" : (hours <= 168 ? "hour" : "day"))
@@ -663,6 +697,7 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         }
 
         var request = URLRequest(url: url)
+        request.timeoutInterval = 15
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
@@ -673,6 +708,8 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         }
 
         let dayFormatter = DateFormatter()
+        dayFormatter.locale = Locale(identifier: "en_US_POSIX")
+        dayFormatter.timeZone = .current
         dayFormatter.dateFormat = "yyyy-MM-dd"
 
         return rawArray.compactMap { item in
@@ -733,6 +770,7 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         }
 
         var request = URLRequest(url: url)
+        request.timeoutInterval = 15
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
@@ -790,6 +828,46 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         )
     }
 
+    nonisolated public static func stringifyTemplateResult(_ result: Any) -> String {
+        if result is NSNull {
+            return ""
+        }
+        if let str = result as? String {
+            return str
+        }
+        if let boolVal = result as? Bool {
+            return boolVal ? "true" : "false"
+        }
+        if let num = result as? NSNumber {
+            return num.stringValue
+        }
+        let described = String(describing: result)
+        return described == "<null>" ? "" : described
+    }
+
+    /// Subscribes continuously to a Home Assistant Jinja2 template (`render_template`) so template cards
+    /// update automatically whenever any referenced entity state changes.
+    public func subscribeTemplate(
+        _ template: String,
+        onUpdate: @escaping @MainActor (String) -> Void
+    ) -> (@Sendable () -> Void)? {
+        guard let connection else { return nil }
+        let token = connection.subscribe(
+            to: .renderTemplate(template),
+            initiated: { _ in },
+            handler: { _, event in
+                let rendered = Self.stringifyTemplateResult(event.result)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                Task { @MainActor in
+                    onUpdate(rendered)
+                }
+            }
+        )
+        return {
+            token.cancel()
+        }
+    }
+
     /// Evaluates a Jinja2 template on Home Assistant via `HAKit`'s `HATypedSubscription.renderTemplate`
     /// with timeout safety so a dropped WebSocket never leaks a continuation.
     public func renderTemplate(_ template: String) async throws -> String {
@@ -797,12 +875,14 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         return try await withCheckedThrowingContinuation { continuation in
             var resumed = false
             var activeToken: HACancellable?
+            var timeoutTask: Task<Void, Never>?
 
             activeToken = connection.subscribe(
                 to: .renderTemplate(template),
                 initiated: { result in
                     if case .failure(let error) = result, !resumed {
                         resumed = true
+                        timeoutTask?.cancel()
                         continuation.resume(throwing: error)
                     }
                 },
@@ -810,13 +890,14 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
                     token.cancel()
                     guard !resumed else { return }
                     resumed = true
-                    continuation.resume(returning: String(describing: event.result))
+                    timeoutTask?.cancel()
+                    continuation.resume(returning: Self.stringifyTemplateResult(event.result))
                 }
             )
 
-            Task { @MainActor in
+            timeoutTask = Task { @MainActor in
                 try? await Task.sleep(for: .seconds(12))
-                guard !resumed else { return }
+                guard !Task.isCancelled, !resumed else { return }
                 resumed = true
                 activeToken?.cancel()
                 continuation.resume(throwing: HAKitSessionError.invalidResponse)
@@ -894,12 +975,14 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         return try await withCheckedThrowingContinuation { continuation in
             var resumed = false
             var activeToken: HACancellable?
+            var timeoutTask: Task<Void, Never>?
 
             activeToken = connection.subscribe(
                 to: req,
                 initiated: { result in
                     if case .failure(let error) = result, !resumed {
                         resumed = true
+                        timeoutTask?.cancel()
                         continuation.resume(throwing: error)
                     }
                 },
@@ -907,6 +990,7 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
                     token.cancel()
                     guard !resumed else { return }
                     resumed = true
+                    timeoutTask?.cancel()
                     if case .dictionary(let dict) = data,
                        let rawArray = dict["forecast"] as? [[String: Any]] {
                         continuation.resume(returning: Self.parseForecastItems(rawArray))
@@ -916,9 +1000,9 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
                 }
             )
 
-            Task { @MainActor in
+            timeoutTask = Task { @MainActor in
                 try? await Task.sleep(for: .seconds(8))
-                guard !resumed else { return }
+                guard !Task.isCancelled, !resumed else { return }
                 resumed = true
                 activeToken?.cancel()
                 continuation.resume(returning: [])
@@ -966,13 +1050,15 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
     public func runAssistText(
         _ text: String,
         pipelineID: String? = nil,
-        conversationID: String? = nil
-    ) async throws -> (speech: String, conversationID: String?) {
+        conversationID: String? = nil,
+        enableTTS: Bool = false
+    ) async throws -> (speech: String, conversationID: String?, ttsAudioURL: URL?) {
         guard let connection else { throw HAKitSessionError.notConnected }
+        let serverBaseURL = self.baseURL
 
         var payload: [String: Any] = [
             "start_stage": "intent",
-            "end_stage": "intent",
+            "end_stage": enableTTS ? "tts" : "intent",
             "input": ["text": text],
         ]
         if let pipelineID {
@@ -988,13 +1074,16 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
             var didResume = false
             var speechResult = "Done."
             var returnedConversationID = conversationID
+            var returnedTTSURL: URL?
             var activeToken: HACancellable?
+            var timeoutTask: Task<Void, Never>?
 
             activeToken = connection.subscribe(
                 to: request,
                 initiated: { result in
                     if case .failure(let error) = result, !didResume {
                         didResume = true
+                        timeoutTask?.cancel()
                         continuation.resume(throwing: error)
                     }
                 },
@@ -1016,27 +1105,47 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
                            let plainSpeech = plain["speech"] as? String {
                             speechResult = plainSpeech
                         }
+                    } else if eventType == "tts-end",
+                              let eventData = event["data"] as? [String: Any],
+                              let ttsOutput = eventData["tts_output"] as? [String: Any],
+                              let serverBaseURL {
+                        if let urlPath = (ttsOutput["url_path"] as? String) ?? (ttsOutput["url"] as? String),
+                           !urlPath.isEmpty {
+                            returnedTTSURL = HAURLNormalizer.resolve(path: urlPath, relativeTo: serverBaseURL)
+                        }
                     } else if eventType == "error",
                               let eventData = event["data"] as? [String: Any] {
                         let message = eventData["message"] as? String ?? "Assist pipeline error."
+                        // If TTS stage failed after intent succeeded, gracefully return the text response
+                        if enableTTS && speechResult != "Done." {
+                            token.cancel()
+                            if !didResume {
+                                didResume = true
+                                timeoutTask?.cancel()
+                                continuation.resume(returning: (speechResult, returnedConversationID, nil))
+                            }
+                            return
+                        }
                         token.cancel()
                         if !didResume {
                             didResume = true
+                            timeoutTask?.cancel()
                             continuation.resume(throwing: HAKitSessionError.serverError(message))
                         }
                     } else if eventType == "run-end" {
                         token.cancel()
                         if !didResume {
                             didResume = true
-                            continuation.resume(returning: (speechResult, returnedConversationID))
+                            timeoutTask?.cancel()
+                            continuation.resume(returning: (speechResult, returnedConversationID, returnedTTSURL))
                         }
                     }
                 }
             )
 
-            Task { @MainActor in
+            timeoutTask = Task { @MainActor in
                 try? await Task.sleep(for: .seconds(25))
-                guard !didResume else { return }
+                guard !Task.isCancelled, !didResume else { return }
                 didResume = true
                 activeToken?.cancel()
                 continuation.resume(throwing: HAKitSessionError.serverError("Assist timed out waiting for Home Assistant."))
@@ -1046,17 +1155,59 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
 
     // MARK: - Helpers
 
+    private final class SendContinuationBox: @unchecked Sendable {
+        private let lock = OSAllocatedUnfairLock(initialState: false)
+        private let continuation: CheckedContinuation<HAData, Error>
+
+        init(continuation: CheckedContinuation<HAData, Error>) {
+            self.continuation = continuation
+        }
+
+        func resume(with result: Result<HAData, Error>) {
+            let canResume = lock.withLock { resumed -> Bool in
+                guard !resumed else { return false }
+                resumed = true
+                return true
+            }
+            if canResume {
+                continuation.resume(with: result)
+            }
+        }
+    }
+
     private func send(_ request: HARequest) async throws -> HAData {
         guard let connection else { throw HAKitSessionError.notConnected }
-        return try await withCheckedThrowingContinuation { continuation in
-            connection.send(request) { result in
-                switch result {
-                case .success(let data):
-                    continuation.resume(returning: data)
-                case .failure(let error):
-                    continuation.resume(throwing: error)
+        let boxHolder = OSAllocatedUnfairLock<SendContinuationBox?>(initialState: nil)
+
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let box = SendContinuationBox(continuation: continuation)
+                boxHolder.withLock { $0 = box }
+
+                if Task.isCancelled {
+                    box.resume(with: .failure(CancellationError()))
+                    return
+                }
+
+                let timeoutTask = Task {
+                    try? await Task.sleep(for: .seconds(20))
+                    guard !Task.isCancelled else { return }
+                    box.resume(with: .failure(HAKitSessionError.serverError("Home Assistant request timed out.")))
+                }
+
+                connection.send(request) { result in
+                    timeoutTask.cancel()
+                    switch result {
+                    case .success(let data):
+                        box.resume(with: .success(data))
+                    case .failure(let error):
+                        box.resume(with: .failure(error))
+                    }
                 }
             }
+        } onCancel: {
+            let box = boxHolder.withLock { $0 }
+            box?.resume(with: .failure(CancellationError()))
         }
     }
 
@@ -1193,14 +1344,26 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         if let d = try? isoFractionalStyle.parse(trimmed) { return d }
         if let d = try? isoStandardStyle.parse(trimmed) { return d }
 
-        // Handle local ISO strings without timezone (e.g. "2026-11-29T14:00:00") and date-only ("2026-11-29")
+        // Handle local date-only ("2026-11-29") and timezone-naive local ISO strings ("2026-11-29T14:00:00") in TimeZone.current
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+
         if trimmed.count == 10, trimmed.contains("-") {
-            return try? isoStandardStyle.parse(trimmed + "T12:00:00Z")
+            formatter.dateFormat = "yyyy-MM-dd"
+            return formatter.date(from: trimmed)
         }
-        if trimmed.count >= 16, trimmed.contains("T"), !trimmed.hasSuffix("Z"), !trimmed.dropFirst(10).contains("+"), !trimmed.dropFirst(10).contains("-") {
-            let padded = trimmed.count == 16 ? (trimmed + ":00Z") : (trimmed + "Z")
-            if let d = try? isoStandardStyle.parse(padded) { return d }
-            if let d = try? isoFractionalStyle.parse(padded) { return d }
+        if trimmed.count >= 16,
+           trimmed.contains("T"),
+           !trimmed.hasSuffix("Z"),
+           !trimmed.dropFirst(10).contains("+"),
+           !trimmed.dropFirst(10).contains("-") {
+            for pattern in ["yyyy-MM-dd'T'HH:mm:ss.SSS", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm"] {
+                formatter.dateFormat = pattern
+                if let parsed = formatter.date(from: trimmed) {
+                    return parsed
+                }
+            }
         }
         return nil
     }
