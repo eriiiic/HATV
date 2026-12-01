@@ -58,14 +58,10 @@ struct LovelaceViewCanvas: View {
     }
 
     private func sectionRowView(row: [LovelaceLayoutEngine.SectionRowItem], totalColumns: Int) -> some View {
-        let spacing: CGFloat = 20
-        let effectiveTotal = max(row.reduce(0) { $0 + $1.span }, min(totalColumns, max(1, row.count)))
-
-        return HStack(alignment: .top, spacing: spacing) {
+        HASectionRowLayout(totalColumns: max(1, totalColumns), spacing: 20) {
             ForEach(row) { item in
                 sectionContainer(section: item.section)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .layoutPriority(Double(item.span) / Double(effectiveTotal))
+                    .haSectionColumnSpan(item.span)
             }
         }
     }

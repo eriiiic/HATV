@@ -1,42 +1,117 @@
 import HATVModels
+import os
 import SwiftUI
 
-/// Calibrated Home Assistant typography tokens for tvOS (`1920×1080` logical canvas).
-/// Avoids tvOS's oversized semantic text styles (where `.largeTitle` is 76pt and `.headline` is 38pt)
-/// so cards, sections, and dialogs match Home Assistant's real proportions while remaining crisp from 10 feet.
+/// Calibrated Home Assistant typography tokens for tvOS (`1920×1080` logical canvas) with dynamic user Text Size scaling (`HATVTextScalePreset`).
+/// Balances 10-foot living-room legibility with multi-column Home Assistant Lovelace & Mushroom card density.
 public enum HATypography {
-    public static let pageTitle = Font.system(size: 28, weight: .bold)
-    public static let dialogTitle = Font.system(size: 21, weight: .semibold)
-    public static let sectionTitle = Font.system(size: 19, weight: .semibold)
-    public static let sectionSubtitle = Font.system(size: 15, weight: .medium)
-    public static let cardTitle = Font.system(size: 17, weight: .semibold)
-    public static let tilePrimary = Font.system(size: 16, weight: .medium)
-    public static let tileSecondary = Font.system(size: 13, weight: .regular)
-    public static let body = Font.system(size: 16, weight: .regular)
-    public static let bodyMedium = Font.system(size: 16, weight: .medium)
-    public static let callout = Font.system(size: 15, weight: .medium)
-    public static let caption = Font.system(size: 13, weight: .medium)
-    public static let captionBold = Font.system(size: 12, weight: .semibold)
-    public static let overline = Font.system(size: 11, weight: .bold)
-    public static let entityValue = Font.system(size: 28, weight: .bold, design: .rounded)
-    public static let bigState = Font.system(size: 36, weight: .semibold, design: .rounded)
-    public static let dialValue = Font.system(size: 42, weight: .bold, design: .rounded)
+    private static let scaleLock = OSAllocatedUnfairLock(initialState: CGFloat(1.0))
+
+    public static func setScalePreset(_ preset: HATVTextScalePreset) {
+        scaleLock.withLock { $0 = CGFloat(preset.multiplier) }
+    }
+
+    public static var currentScale: CGFloat {
+        scaleLock.withLock { $0 }
+    }
+
+    private static func scaled(_ base: CGFloat, weight: Font.Weight, design: Font.Design = .default) -> Font {
+        Font.system(size: (base * currentScale).rounded(.toNearestOrAwayFromZero), weight: weight, design: design)
+    }
+
+    public static var pageTitle: Font { scaled(32, weight: .bold) }
+    public static var dialogTitle: Font { scaled(24, weight: .semibold) }
+    public static var sectionTitle: Font { scaled(22, weight: .semibold) }
+    public static var sectionSubtitle: Font { scaled(17, weight: .medium) }
+    public static var cardTitle: Font { scaled(20, weight: .semibold) }
+    public static var tilePrimary: Font { scaled(18, weight: .medium) }
+    public static var tileSecondary: Font { scaled(15, weight: .regular) }
+    public static var body: Font { scaled(18, weight: .regular) }
+    public static var bodyMedium: Font { scaled(18, weight: .medium) }
+    public static var callout: Font { scaled(16.5, weight: .medium) }
+    public static var caption: Font { scaled(15, weight: .medium) }
+    public static var captionBold: Font { scaled(14, weight: .semibold) }
+    public static var overline: Font { scaled(13, weight: .bold) }
+    public static var entityValue: Font { scaled(30, weight: .bold, design: .rounded) }
+    public static var bigState: Font { scaled(38, weight: .semibold, design: .rounded) }
+    public static var dialValue: Font { scaled(44, weight: .bold, design: .rounded) }
 }
 
-/// Home Assistant spacing, radii, and card dimensions matching `home-assistant/frontend` on a 1080p viewport.
+/// Home Assistant spacing, radii, and card dimensions calibrated to Apple tvOS 60pt safe-zone guidelines.
 public enum HATVMetrics {
-    public static let screenHorizontalPadding: CGFloat = 44
-    public static let screenVerticalPadding: CGFloat = 28
-    public static let sectionSpacing: CGFloat = 24
-    public static let gridSpacing: CGFloat = 12
+    public static let screenHorizontalPadding: CGFloat = 60
+    public static let screenVerticalPadding: CGFloat = 36
+    public static let sectionSpacing: CGFloat = 26
+    public static let gridSpacing: CGFloat = 14
     public static let cardCornerRadius: CGFloat = 14
     public static let compactCornerRadius: CGFloat = 10
     public static let cardPadding: CGFloat = 16
-    public static let haTileRowHeight: CGFloat = 62
-    public static let haTileIconCircleSize: CGFloat = 40
-    public static let haTileIconGlyphSize: CGFloat = 20
-    public static let standardTileMinHeight: CGFloat = 128
+    public static let haTileRowHeight: CGFloat = 66
+    public static let haTileIconCircleSize: CGFloat = 42
+    public static let haTileIconGlyphSize: CGFloat = 21
+    public static let standardTileMinHeight: CGFloat = 132
     public static let largeCardMinHeight: CGFloat = 220
+}
+
+private struct HASectionSpanLayoutKey: LayoutValueKey {
+    static let defaultValue: Int = 1
+}
+
+public extension View {
+    func haSectionColumnSpan(_ span: Int) -> some View {
+        layoutValue(key: HASectionSpanLayoutKey.self, value: max(1, span))
+    }
+}
+
+/// Proportional multi-column row layout matching Home Assistant's `hui-sections-view` (`grid-column: span N`)
+/// without `.layoutPriority` starvation or `GeometryReader` vertical collapse inside a `ScrollView`.
+public struct HASectionRowLayout: Layout {
+    public let totalColumns: Int
+    public let spacing: CGFloat
+
+    public init(totalColumns: Int, spacing: CGFloat = 20) {
+        self.totalColumns = max(1, totalColumns)
+        self.spacing = spacing
+    }
+
+    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let availableWidth = proposal.width ?? 1800
+        let widths = columnWidths(availableWidth: availableWidth, subviews: subviews)
+        var maxHeight: CGFloat = 0
+        for (idx, subview) in subviews.enumerated() {
+            let size = subview.sizeThatFits(ProposedViewSize(width: widths[idx], height: nil))
+            maxHeight = max(maxHeight, size.height)
+        }
+        return CGSize(width: availableWidth, height: maxHeight)
+    }
+
+    public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let widths = columnWidths(availableWidth: bounds.width, subviews: subviews)
+        var x = bounds.minX
+        for (idx, subview) in subviews.enumerated() {
+            let w = widths[idx]
+            let size = subview.sizeThatFits(ProposedViewSize(width: w, height: nil))
+            subview.place(
+                at: CGPoint(x: x, y: bounds.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: w, height: size.height)
+            )
+            x += w + spacing
+        }
+    }
+
+    private func columnWidths(availableWidth: CGFloat, subviews: Subviews) -> [CGFloat] {
+        let spans = subviews.map { max(1, $0[HASectionSpanLayoutKey.self]) }
+        let spanSum = spans.reduce(0, +)
+        let effectiveCols = max(spanSum, min(totalColumns, max(1, subviews.count)))
+        let totalGaps = spacing * CGFloat(max(0, effectiveCols - 1))
+        let unitWidth = max(120, (availableWidth - totalGaps) / CGFloat(effectiveCols))
+        return spans.map { span in
+            unitWidth * CGFloat(span) + spacing * CGFloat(max(0, span - 1))
+        }
+    }
 }
 
 /// Multi-row wrapping flex layout matching Home Assistant's `hui-view-badges` (`flex-wrap: wrap; justify-content: center; gap: 8px`)
@@ -372,6 +447,7 @@ public struct HAFocusableSurfaceButtonStyle: ButtonStyle {
 
     private struct FocusableSurfaceBody: View {
         @Environment(\.isFocused) private var isFocused
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @Environment(\.haTheme) private var theme
         let configuration: Configuration
         let accent: Color?
@@ -383,6 +459,7 @@ public struct HAFocusableSurfaceButtonStyle: ButtonStyle {
             let resolvedRadius = cornerRadius ?? theme.cardCornerRadius
             let resolvedFillOpacity = fillOpacity ?? theme.cardFillOpacity
             let shape = RoundedRectangle(cornerRadius: resolvedRadius, style: .continuous)
+            let scale: CGFloat = reduceMotion ? 1.0 : (configuration.isPressed ? 0.98 : (isFocused ? 1.02 : 1.0))
 
             configuration.label
                 .background {
@@ -404,9 +481,9 @@ public struct HAFocusableSurfaceButtonStyle: ButtonStyle {
                     radius: isFocused ? 14 : 4,
                     y: isFocused ? 6 : 2
                 )
-                .scaleEffect(configuration.isPressed ? 0.98 : (isFocused ? 1.02 : 1.0))
-                .animation(.easeOut(duration: 0.16), value: isFocused)
-                .animation(.easeOut(duration: 0.10), value: configuration.isPressed)
+                .scaleEffect(scale)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isFocused)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: configuration.isPressed)
         }
     }
 }
@@ -438,6 +515,7 @@ public struct HAPillButtonStyle: ButtonStyle {
 
     private struct PillBody: View {
         @Environment(\.isFocused) private var isFocused
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @Environment(\.haTheme) private var theme
         let configuration: Configuration
         let isSelected: Bool
@@ -447,6 +525,8 @@ public struct HAPillButtonStyle: ButtonStyle {
         var body: some View {
             let resolvedTint = tint ?? theme.primaryAccent
             let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            let scale: CGFloat = reduceMotion ? 1.0 : (configuration.isPressed ? 0.96 : (isFocused ? 1.04 : 1.0))
+
             configuration.label
                 .font(HATypography.captionBold)
                 .foregroundStyle(isSelected ? resolvedTint : Color.primary)
@@ -467,8 +547,9 @@ public struct HAPillButtonStyle: ButtonStyle {
                         lineWidth: isFocused ? 2 : 1
                     )
                 }
-                .scaleEffect(configuration.isPressed ? 0.96 : (isFocused ? 1.04 : 1.0))
-                .animation(.easeOut(duration: 0.14), value: isFocused)
+                .scaleEffect(scale)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isFocused)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
         }
     }
 }
@@ -497,19 +578,20 @@ public struct HATVSectionHeader: View {
             HStack(alignment: .center, spacing: 10) {
                 if let symbolName {
                     Image(systemName: symbolName)
-                        .font(.system(size: isSubtitleStyle ? 15 : 18, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: isSubtitleStyle ? 16 : 19, weight: .semibold))
+                        .foregroundStyle(Color.secondary)
+                        .accessibilityHidden(true)
                 }
 
                 Text(title)
                     .font(isSubtitleStyle ? HATypography.sectionSubtitle : HATypography.sectionTitle)
-                    .foregroundStyle(isSubtitleStyle ? .secondary : .primary)
+                    .foregroundStyle(isSubtitleStyle ? Color.secondary : Color.primary)
                     .lineLimit(1)
 
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
                         .font(HATypography.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondary)
                         .lineLimit(1)
                 }
 
@@ -517,6 +599,8 @@ public struct HATVSectionHeader: View {
             }
         }
         .padding(.horizontal, 2)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -536,11 +620,12 @@ public struct HATVStatusPill: View {
     public var body: some View {
         HStack(spacing: 7) {
             Image(systemName: symbolName)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(tint)
+                .accessibilityHidden(true)
             Text(title)
                 .font(HATypography.captionBold)
-                .foregroundStyle(.primary)
+                .foregroundStyle(Color.primary)
                 .lineLimit(1)
         }
         .padding(.horizontal, 12)
@@ -549,6 +634,34 @@ public struct HATVStatusPill: View {
         .overlay {
             Capsule().strokeBorder(Color.white.opacity(theme.cardBorderOpacity), lineWidth: 1)
         }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Makes non-interactive reading/chart surfaces focusable on tvOS so users can scroll to them
+/// inside a `ScrollView` with the Siri Remote while displaying a subtle accent focus ring.
+private struct HAFocusableReadingSurfaceModifier: ViewModifier {
+    @FocusState private var isFocused: Bool
+    @Environment(\.haTheme) private var theme
+    let cornerRadius: CGFloat?
+
+    func body(content: Content) -> some View {
+        let radius = cornerRadius ?? theme.cardCornerRadius
+        content
+            .focusable(true)
+            .focused($isFocused)
+            .overlay {
+                if isFocused {
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .strokeBorder(theme.primaryAccent, lineWidth: 2.5)
+                }
+            }
+    }
+}
+
+public extension View {
+    func haFocusableReadingSurface(cornerRadius: CGFloat? = nil) -> some View {
+        modifier(HAFocusableReadingSurfaceModifier(cornerRadius: cornerRadius))
     }
 }
 

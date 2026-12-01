@@ -11,35 +11,37 @@ import SwiftUI
 struct DashboardsTabView: View {
     @Environment(\.haTheme) private var theme
     @Bindable var store: AppStore
-    @State private var isShowingThemePicker = false
-    @State private var isShowingQuickSearch = false
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if store.dashboardRenderStyle == .tvCurated {
-                        tvCuratedTopBar
-                    } else {
-                        haLovelaceTopBar
-                    }
+            ScrollViewReader { scrollProxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        Color.clear
+                            .frame(height: 0)
+                            .id("dashboard-scroll-top")
 
-                    activeDashboardBody
+                        if store.dashboardRenderStyle == .tvCurated {
+                            tvCuratedTopBar
+                        } else {
+                            haLovelaceTopBar
+                        }
+
+                        activeDashboardBody
+                    }
+                    .padding(.horizontal, HATVMetrics.screenHorizontalPadding)
+                    .padding(.vertical, 24)
                 }
-                .padding(.horizontal, HATVMetrics.screenHorizontalPadding)
-                .padding(.vertical, 22)
-            }
-            .onExitCommand {
-                if store.isShowingSubview {
-                    store.navigateBackFromSubview()
+                .onChange(of: store.activeViewIndex) { _, _ in
+                    scrollProxy.scrollTo("dashboard-scroll-top", anchor: .top)
+                }
+                .onChange(of: store.selectedDashboard.id) { _, _ in
+                    scrollProxy.scrollTo("dashboard-scroll-top", anchor: .top)
                 }
             }
-            .fullScreenCover(isPresented: $isShowingThemePicker) {
-                ThemePickerSheetView(store: store)
-            }
-            .fullScreenCover(isPresented: $isShowingQuickSearch) {
-                QuickEntitySearchSheetView(store: store)
-            }
+            .modifier(SubviewBackExitModifier(isEnabled: store.isShowingSubview) {
+                store.navigateBackFromSubview()
+            })
         }
     }
 
@@ -65,6 +67,7 @@ struct DashboardsTabView: View {
                         ForEach(primaryViews, id: \.view.id) { entry in
                             let isSelected = entry.index == store.selectedViewIndex
                             let labelText = viewTabLabel(for: entry.view)
+                            let accessibleTabName = labelText.isEmpty ? entry.view.title : labelText
                             Button {
                                 store.selectPrimaryView(index: entry.index)
                             } label: {
@@ -75,7 +78,7 @@ struct DashboardsTabView: View {
                                             fallback: "square.grid.2x2"
                                         )
                                     )
-                                    .font(.system(size: 14, weight: .semibold))
+                                    .font(.system(size: 15, weight: .semibold))
 
                                     if !labelText.isEmpty {
                                         Text(labelText)
@@ -84,6 +87,7 @@ struct DashboardsTabView: View {
                                 }
                             }
                             .buttonStyle(HAPillButtonStyle(isSelected: isSelected, tint: theme.primaryAccent))
+                            .accessibilityLabel(accessibleTabName)
                         }
                     }
                     .padding(.vertical, 4)
@@ -93,6 +97,7 @@ struct DashboardsTabView: View {
                     Image(systemName: HAIconResolver.symbolName(forRawIcon: store.selectedDashboard.icon, fallback: "house.fill"))
                         .font(.system(size: 20, weight: .semibold))
                         .foregroundStyle(theme.primaryAccent)
+                        .accessibilityHidden(true)
                     Text(store.displayTitle(for: store.selectedDashboard))
                         .font(HATypography.pageTitle)
                         .lineLimit(1)
@@ -102,12 +107,21 @@ struct DashboardsTabView: View {
             Spacer(minLength: 10)
 
             HStack(spacing: 8) {
+                if !store.connectionStatus.isConnected {
+                    HATVStatusPill(
+                        title: store.connectionStatus.label,
+                        symbolName: "arrow.triangle.2.circlepath",
+                        tint: .haWarning
+                    )
+                }
+
                 Button {
-                    isShowingQuickSearch = true
+                    store.activeOverlay = .quickSearch
                 } label: {
                     Image(systemName: "magnifyingglass")
                 }
                 .buttonStyle(HAPillButtonStyle())
+                .accessibilityLabel("Quick Entity Search")
 
                 if store.dashboards.count > 1 {
                     Menu {
@@ -132,12 +146,13 @@ struct DashboardsTabView: View {
                 }
 
                 Button {
-                    isShowingThemePicker = true
+                    store.activeOverlay = .themePicker
                 } label: {
                     Label(themeButtonLabel, systemImage: "paintbrush.fill")
                         .lineLimit(1)
                 }
                 .buttonStyle(HAPillButtonStyle())
+                .accessibilityLabel("Theme, Wallpaper, and Text Size: \(themeButtonLabel)")
 
                 Button {
                     store.setDashboardRenderStyle(.tvCurated)
@@ -184,11 +199,12 @@ struct DashboardsTabView: View {
 
             HStack(spacing: 8) {
                 Button {
-                    isShowingQuickSearch = true
+                    store.activeOverlay = .quickSearch
                 } label: {
                     Image(systemName: "magnifyingglass")
                 }
                 .buttonStyle(HAPillButtonStyle())
+                .accessibilityLabel("Quick Entity Search")
 
                 Button {
                     store.setDashboardRenderStyle(.haFaithful)
@@ -198,12 +214,13 @@ struct DashboardsTabView: View {
                 .buttonStyle(HAPillButtonStyle(isSelected: true, tint: theme.primaryAccent))
 
                 Button {
-                    isShowingThemePicker = true
+                    store.activeOverlay = .themePicker
                 } label: {
                     Label(themeButtonLabel, systemImage: "paintbrush.fill")
                         .lineLimit(1)
                 }
                 .buttonStyle(HAPillButtonStyle())
+                .accessibilityLabel("Theme, Wallpaper, and Text Size: \(themeButtonLabel)")
             }
         }
         .padding(.top, 4)
@@ -464,6 +481,22 @@ struct DashboardsTabView: View {
             return path.replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ").capitalized
         }
         return view.icon != nil ? "" : view.title
+    }
+}
+
+/// Attaches `.onExitCommand` ONLY when `isEnabled == true` so primary Lovelace views allow the Siri Remote
+/// Back/Menu (`<`) button to return focus to the `.sidebarAdaptable` TabView and exit to the tvOS Home Screen.
+private struct SubviewBackExitModifier: ViewModifier {
+    let isEnabled: Bool
+    let onBack: () -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.onExitCommand(perform: onBack)
+        } else {
+            content
+        }
     }
 }
 

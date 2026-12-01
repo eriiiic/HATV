@@ -8,15 +8,18 @@ public struct HAThemeConfiguration: Equatable, Sendable {
     public let backgroundPreset: HATVBackgroundPreset
     public let colorPreset: HATVColorThemePreset
     public let serverTheme: HAServerTheme?
+    public let textScale: HATVTextScalePreset
 
     public init(
         backgroundPreset: HATVBackgroundPreset = .haDefault,
         colorPreset: HATVColorThemePreset = .haClassic,
-        serverTheme: HAServerTheme? = nil
+        serverTheme: HAServerTheme? = nil,
+        textScale: HATVTextScalePreset = .standard
     ) {
         self.backgroundPreset = backgroundPreset
         self.colorPreset = colorPreset
         self.serverTheme = serverTheme
+        self.textScale = textScale
     }
 
     public var primaryBackgroundColor: Color? {

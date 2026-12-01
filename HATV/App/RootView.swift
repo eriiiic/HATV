@@ -1,4 +1,5 @@
 import HATVDesignSystem
+import HATVIconic
 import HATVLovelace
 import HATVModels
 import HATVNetworking
@@ -6,7 +7,7 @@ import SwiftData
 import SwiftUI
 
 /// Root tvOS 26 view managing Launch, Onboarding, the native sidebar-adaptable TabView (including Energy),
-/// Home Assistant server theme + authenticated wallpaper propagation, More-Info dialogs, Bubble pop-ups, and Live Camera Mosaic.
+/// Home Assistant server theme + authenticated wallpaper + 10-foot Text Size propagation, and unified modal overlays.
 struct RootView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \ServerProfile.createdAt) private var serverProfiles: [ServerProfile]
@@ -16,7 +17,8 @@ struct RootView: View {
         let theme = HAThemeConfiguration(
             backgroundPreset: store.backgroundPreset,
             colorPreset: store.colorThemePreset,
-            serverTheme: store.effectiveServerTheme
+            serverTheme: store.effectiveServerTheme,
+            textScale: store.textScalePreset
         )
         let bgSource = store.effectiveBackgroundImageSource
 
@@ -28,53 +30,58 @@ struct RootView: View {
                 HAAuthenticatedImageView(source: bgSource, store: store)
             }
 
-            switch store.phase {
-            case .launching:
-                VStack(spacing: 18) {
-                    Image(systemName: "house.fill")
-                        .font(.system(size: 56, weight: .semibold))
-                        .foregroundStyle(.haAccent)
-                        .symbolRenderingMode(.hierarchical)
+            Group {
+                switch store.phase {
+                case .launching:
+                    VStack(spacing: 18) {
+                        Image(systemName: "house.fill")
+                            .font(.system(size: 56, weight: .semibold))
+                            .foregroundStyle(.haAccent)
+                            .symbolRenderingMode(.hierarchical)
+                            .accessibilityHidden(true)
 
-                    Text("Home Assistant")
-                        .font(HATypography.pageTitle)
+                        Text("Home Assistant")
+                            .font(HATypography.pageTitle)
 
-                    ProgressView()
-                        .tint(.haAccent)
+                        ProgressView()
+                            .tint(.haAccent)
+                    }
+
+                case .onboarding:
+                    OnboardingView(store: store, existingProfiles: serverProfiles)
+
+                case .ready:
+                    TabView(selection: $store.selectedTab) {
+                        Tab(AppTab.dashboards.title, systemImage: AppTab.dashboards.symbolName, value: .dashboards) {
+                            DashboardsTabView(store: store)
+                        }
+
+                        Tab(AppTab.energy.title, systemImage: AppTab.energy.symbolName, value: .energy) {
+                            EnergyTabView(store: store)
+                        }
+
+                        Tab(AppTab.areas.title, systemImage: AppTab.areas.symbolName, value: .areas) {
+                            AreasTabView(store: store)
+                        }
+
+                        Tab(AppTab.cameras.title, systemImage: AppTab.cameras.symbolName, value: .cameras) {
+                            CamerasTabView(store: store)
+                        }
+
+                        Tab(AppTab.assist.title, systemImage: AppTab.assist.symbolName, value: .assist) {
+                            AssistTabView(store: store)
+                        }
+
+                        Tab(AppTab.settings.title, systemImage: AppTab.settings.symbolName, value: .settings) {
+                            SettingsTabView(store: store, serverProfiles: serverProfiles)
+                        }
+                    }
+                    .tabViewStyle(.sidebarAdaptable)
                 }
-
-            case .onboarding:
-                OnboardingView(store: store, existingProfiles: serverProfiles)
-
-            case .ready:
-                TabView(selection: $store.selectedTab) {
-                    Tab(AppTab.dashboards.title, systemImage: AppTab.dashboards.symbolName, value: .dashboards) {
-                        DashboardsTabView(store: store)
-                    }
-
-                    Tab(AppTab.energy.title, systemImage: AppTab.energy.symbolName, value: .energy) {
-                        EnergyTabView(store: store)
-                    }
-
-                    Tab(AppTab.areas.title, systemImage: AppTab.areas.symbolName, value: .areas) {
-                        AreasTabView(store: store)
-                    }
-
-                    Tab(AppTab.cameras.title, systemImage: AppTab.cameras.symbolName, value: .cameras) {
-                        CamerasTabView(store: store)
-                    }
-
-                    Tab(AppTab.assist.title, systemImage: AppTab.assist.symbolName, value: .assist) {
-                        AssistTabView(store: store)
-                    }
-
-                    Tab(AppTab.settings.title, systemImage: AppTab.settings.symbolName, value: .settings) {
-                        SettingsTabView(store: store, serverProfiles: serverProfiles)
-                    }
-                }
-                .tabViewStyle(.sidebarAdaptable)
             }
+            .id(store.textScalePreset)
         }
+        .preferredColorScheme(.dark)
         .environment(\.haTheme, theme)
         .task {
             await store.bootstrap(profiles: serverProfiles, modelContext: modelContext)
@@ -96,62 +103,159 @@ struct RootView: View {
 
                 case .bubblePopup(let popup):
                     BubblePopupOverlayView(popup: popup, store: store)
+
+                case .quickSearch:
+                    QuickEntitySearchSheetView(store: store)
+
+                case .themePicker:
+                    ThemePickerSheetView(store: store)
+
+                case .cameraManage:
+                    CameraManageSheetView(store: store)
                 }
             }
+            .id(store.textScalePreset)
+            .preferredColorScheme(.dark)
             .environment(\.haTheme, theme)
+            .modifier(StoreAlertsModifier(store: store, isOverlayHost: true))
         }
-        .alert(
-            "Home Assistant",
-            isPresented: Binding(
-                get: { store.alertMessage != nil },
-                set: { if !$0 { store.alertMessage = nil } }
-            )
-        ) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(store.alertMessage ?? "")
-        }
+        .modifier(StoreAlertsModifier(store: store, isOverlayHost: false))
+    }
+}
+
+private struct StoreAlertsModifier: ViewModifier {
+    @Bindable var store: AppStore
+    let isOverlayHost: Bool
+
+    private var isActiveSurface: Bool {
+        isOverlayHost ? (store.activeOverlay != nil) : (store.activeOverlay == nil)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .alert(
+                "Home Assistant",
+                isPresented: Binding(
+                    get: { isActiveSurface && store.alertMessage != nil },
+                    set: { if !$0 { store.alertMessage = nil } }
+                )
+            ) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(store.alertMessage ?? "")
+            }
+            .alert(
+                store.pendingConfirmation?.title ?? "Confirm Action",
+                isPresented: Binding(
+                    get: { isActiveSurface && store.pendingConfirmation != nil },
+                    set: { if !$0 { store.pendingConfirmation = nil } }
+                ),
+                presenting: store.pendingConfirmation
+            ) { pending in
+                Button(pending.confirmTitle, role: pending.isDestructive ? .destructive : nil) {
+                    let callback = pending.onConfirm
+                    store.pendingConfirmation = nil
+                    Task { await callback() }
+                }
+                Button("Cancel", role: .cancel) {
+                    store.pendingConfirmation = nil
+                }
+            } message: { pending in
+                Text(pending.message)
+            }
     }
 }
 
 private struct BubblePopupOverlayView: View {
+    enum FocusArea: Hashable {
+        case content
+        case headerToggle
+        case close
+    }
+
     let popup: AppStore.BubblePopupPresentation
     let store: AppStore
+    @FocusState private var focusArea: FocusArea?
+
+    private var headerPopupCard: LovelaceCardConfig? {
+        if popup.card.kind == .verticalStack {
+            return popup.card.childCards.first
+        }
+        return popup.card
+    }
+
+    private var resolvedTitle: String {
+        let candidate = headerPopupCard?.title ?? popup.card.title
+        if let candidate, !candidate.isEmpty {
+            return store.displayTemplateText(candidate) ?? candidate
+        }
+        return popup.hash.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+            .replacingOccurrences(of: "-", with: " ")
+            .replacingOccurrences(of: "_", with: " ")
+            .capitalized
+    }
 
     var body: some View {
+        let headerEntity = headerPopupCard?.entityID.flatMap(store.entity(for:))
+        let contentCards = popup.card.kind == .verticalStack
+            ? Array(popup.card.childCards.dropFirst())
+            : popup.card.childCards
+
         ZStack {
             Color.black.opacity(0.78)
                 .ignoresSafeArea()
 
             HACardSurface(cornerRadius: 22, padding: 24) {
                 VStack(alignment: .leading, spacing: 16) {
-                    HStack {
-                        Text(popup.card.title ?? popup.hash)
+                    HStack(spacing: 12) {
+                        Text(resolvedTitle)
                             .font(HATypography.dialogTitle)
+                            .lineLimit(1)
+
                         Spacer()
+
+                        if let headerEntity {
+                            let accent = HAEntityColor.accent(for: headerEntity)
+                            Button {
+                                Task { await store.performPrimaryAction(for: headerEntity) }
+                            } label: {
+                                Label(
+                                    "\(headerEntity.friendlyName) · \(headerEntity.formattedState)",
+                                    systemImage: HAIconResolver.symbolName(for: headerEntity)
+                                )
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: headerEntity.isActive, tint: accent))
+                            .focused($focusArea, equals: .headerToggle)
+                        }
+
                         Button {
                             store.activeOverlay = nil
                         } label: {
                             Image(systemName: "xmark")
                                 .font(.system(size: 16, weight: .bold))
-                                .frame(width: 38, height: 38)
+                                .frame(width: 40, height: 40)
                         }
-                        .buttonStyle(HAFocusableSurfaceButtonStyle(cornerRadius: 19))
+                        .buttonStyle(HAFocusableSurfaceButtonStyle(cornerRadius: 20))
+                        .accessibilityLabel("Close Popup")
+                        .focused($focusArea, equals: .close)
                     }
+                    .focusSection()
 
                     ScrollView {
                         VStack(alignment: .leading, spacing: 12) {
-                            let contentCards = popup.card.kind == .verticalStack
-                                ? Array(popup.card.childCards.dropFirst())
-                                : popup.card.childCards
                             ForEach(contentCards) { child in
                                 LovelaceCardRouterView(card: child, store: store)
                             }
                         }
                     }
+                    .focused($focusArea, equals: .content)
+                    .focusSection()
                 }
             }
-            .frame(width: 960, height: 760)
+            .frame(width: 1000, height: 780)
+        }
+        .onAppear {
+            focusArea = contentCards.isEmpty ? (headerEntity != nil ? .headerToggle : .close) : .content
         }
         .onExitCommand {
             store.activeOverlay = nil

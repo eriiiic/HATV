@@ -49,6 +49,15 @@ public struct HATVTopShelfSnapshot: Codable, Equatable, Sendable {
         self.favoriteCameras = favoriteCameras
         self.updatedAt = updatedAt
     }
+    public static func == (lhs: HATVTopShelfSnapshot, rhs: HATVTopShelfSnapshot) -> Bool {
+        lhs.locationName == rhs.locationName
+            && lhs.dashboardTitle == rhs.dashboardTitle
+            && lhs.lightsOnCount == rhs.lightsOnCount
+            && lhs.activeClimateCount == rhs.activeClimateCount
+            && lhs.activeMediaCount == rhs.activeMediaCount
+            && lhs.totalCamerasCount == rhs.totalCamerasCount
+            && lhs.favoriteCameras == rhs.favoriteCameras
+    }
 }
 
 public enum HATVDeepLink: Equatable, Hashable, Sendable {
@@ -140,5 +149,46 @@ public enum HATVTopShelfStore {
 
     public static func clear(suiteName: String = HATVTopShelfConstants.appGroupIdentifier) {
         UserDefaults(suiteName: suiteName)?.removeObject(forKey: HATVTopShelfConstants.snapshotDefaultsKey)
+        if let dir = cameraSnapshotDirectory(appGroupIdentifier: suiteName) {
+            try? FileManager.default.removeItem(at: dir)
+        }
+    }
+
+    public static func cameraSnapshotDirectory(
+        appGroupIdentifier: String = HATVTopShelfConstants.appGroupIdentifier
+    ) -> URL? {
+        guard let container = FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: appGroupIdentifier
+        ) else {
+            return nil
+        }
+        return container
+            .appendingPathComponent("Library", isDirectory: true)
+            .appendingPathComponent("Caches", isDirectory: true)
+            .appendingPathComponent("TopShelfCameraThumbnails", isDirectory: true)
+    }
+
+    public static func cameraSnapshotFileURL(
+        for entityID: String,
+        appGroupIdentifier: String = HATVTopShelfConstants.appGroupIdentifier
+    ) -> URL? {
+        guard let dir = cameraSnapshotDirectory(appGroupIdentifier: appGroupIdentifier) else {
+            return nil
+        }
+        let safe = entityID.replacingOccurrences(of: "[^a-zA-Z0-9._-]", with: "_", options: .regularExpression)
+        return dir.appendingPathComponent("\(safe).jpg")
+    }
+
+    public static func writeCameraThumbnail(
+        _ imageData: Data,
+        for entityID: String,
+        appGroupIdentifier: String = HATVTopShelfConstants.appGroupIdentifier
+    ) {
+        guard let fileURL = cameraSnapshotFileURL(for: entityID, appGroupIdentifier: appGroupIdentifier) else {
+            return
+        }
+        let dir = fileURL.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? imageData.write(to: fileURL, options: .atomic)
     }
 }

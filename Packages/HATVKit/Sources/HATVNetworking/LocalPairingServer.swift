@@ -3,6 +3,7 @@ import Foundation
 import HATVModels
 import Network
 import Observation
+import os
 
 /// Lightweight local HTTP pairing server running on Apple TV during onboarding.
 /// Displays a QR code that opens a clean mobile page on the user's iPhone over LAN so they can
@@ -14,12 +15,25 @@ public final class LocalPairingServer {
     public private(set) var pinCode: String = ""
     public private(set) var isRunning = false
     public private(set) var lastError: String?
-    public var prefilledServerURL: URL?
+    public var prefilledServerURL: URL? {
+        didSet {
+            let updated = prefilledServerURL?.absoluteString ?? ""
+            sharedState.withLock { $0.prefilledURL = updated }
+        }
+    }
 
     public var onCredentialsReceived: (@MainActor (PairedCredentials) -> Void)?
 
+    private struct SharedPairingState: Sendable {
+        var expectedPin: String = ""
+        var prefilledURL: String = ""
+        var failedAttempts: Int = 0
+    }
+
     private var listener: NWListener?
+    private var activePort: UInt16?
     private let queue = DispatchQueue(label: "app.delattre.me.HATV.pairing")
+    private let sharedState = OSAllocatedUnfairLock(initialState: SharedPairingState())
 
     public init() {}
 
@@ -28,25 +42,27 @@ public final class LocalPairingServer {
         self.prefilledServerURL = prefilledServerURL
         self.lastError = nil
 
-        let generatedPin = String(format: "%06d", Int.random(in: 100_000...999_999))
+        let generatedPin = Self.generateRandomPin()
         self.pinCode = generatedPin
+        let prefilled = prefilledServerURL?.absoluteString ?? ""
+        sharedState.withLock {
+            $0.expectedPin = generatedPin
+            $0.prefilledURL = prefilled
+            $0.failedAttempts = 0
+        }
 
         do {
             let listener = try NWListener(using: .tcp)
             self.listener = listener
 
             listener.stateUpdateHandler = { [weak self] state in
-                Task { @MainActor in
-                    guard let self else { return }
+                Task { @MainActor [weak self] in
+                    guard let self, self.listener === listener else { return }
                     switch state {
                     case .ready:
                         self.isRunning = true
-                        if let port = listener.port?.rawValue,
-                           let ip = Self.localIPv4Address() {
-                            self.pairingURL = URL(string: "http://\(ip):\(port)/?pin=\(generatedPin)")
-                        } else {
-                            self.lastError = "Unable to determine Apple TV local Wi-Fi IP address."
-                        }
+                        self.activePort = listener.port?.rawValue
+                        self.refreshPairingURL()
                     case .failed(let error):
                         self.isRunning = false
                         self.lastError = error.localizedDescription
@@ -58,9 +74,8 @@ public final class LocalPairingServer {
                 }
             }
 
-            let prefilled = prefilledServerURL?.absoluteString ?? ""
             listener.newConnectionHandler = { [weak self] connection in
-                self?.handle(connection: connection, expectedPin: generatedPin, prefilledURL: prefilled)
+                self?.handle(connection: connection)
             }
 
             listener.start(queue: queue)
@@ -69,80 +84,221 @@ public final class LocalPairingServer {
         }
     }
 
+    /// Updates the pre-filled Home Assistant URL served to the mobile pairing form without dropping the active port or PIN.
+    public func updatePrefilledServerURL(_ url: URL?) {
+        self.prefilledServerURL = url
+    }
+
     public func stop() {
         listener?.cancel()
         listener = nil
+        activePort = nil
         isRunning = false
         pairingURL = nil
     }
 
-    nonisolated private func handle(connection: NWConnection, expectedPin: String, prefilledURL: String) {
+    private func refreshPairingURL() {
+        guard let port = activePort else { return }
+        if let ip = Self.localIPv4Address() {
+            pairingURL = URL(string: "http://\(ip):\(port)/?pin=\(pinCode)")
+            lastError = nil
+        } else {
+            pairingURL = nil
+            lastError = "Unable to determine Apple TV local network IPv4 address."
+        }
+    }
+
+    private func rotatePinAfterLockout() {
+        let newPin = Self.generateRandomPin()
+        pinCode = newPin
+        sharedState.withLock {
+            $0.expectedPin = newPin
+            $0.failedAttempts = 0
+        }
+        refreshPairingURL()
+    }
+
+    nonisolated private static func generateRandomPin() -> String {
+        String(format: "%06d", Int.random(in: 100_000...999_999))
+    }
+
+    nonisolated private func handle(connection: NWConnection) {
+        let didFinish = OSAllocatedUnfairLock(initialState: false)
         connection.start(queue: queue)
-        receiveFullHTTPRequest(on: connection, accumulated: Data()) { [weak self] rawRequest in
-            guard let self, let rawRequest else {
+
+        // Enforce 15-second connection read deadline against idle / slowloris sockets
+        queue.asyncAfter(deadline: .now() + 15) {
+            let shouldCancel = didFinish.withLock { finished -> Bool in
+                guard !finished else { return false }
+                finished = true
+                return true
+            }
+            if shouldCancel {
+                connection.cancel()
+            }
+        }
+
+        receiveFullHTTPRequest(on: connection, accumulated: Data()) { [weak self] result in
+            let canProceed = didFinish.withLock { finished -> Bool in
+                guard !finished else { return false }
+                finished = true
+                return true
+            }
+            guard canProceed else { return }
+
+            guard let self else {
                 connection.cancel()
                 return
             }
 
-            let parsed = Self.parseHTTPRequest(rawRequest)
-            if parsed.method == "POST", parsed.path.hasPrefix("/pair") {
-                let fields = Self.parseFormURLEncoded(parsed.body)
-                let submittedPin = fields["pin"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                let serverName = fields["name"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Home Assistant"
-                let urlRaw = fields["url"] ?? ""
-                let remoteRaw = fields["remote_url"] ?? ""
-                let token = fields["token"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-
-                guard submittedPin == expectedPin else {
-                    Self.sendHTML(
-                        Self.resultHTML(title: "Invalid PIN", message: "The pairing PIN did not match the code on your TV.", success: false),
-                        status: "403 Forbidden",
-                        over: connection
-                    )
-                    return
-                }
-
-                guard let baseURL = HAURLNormalizer.normalize(urlRaw), !token.isEmpty else {
-                    Self.sendHTML(
-                        Self.resultHTML(title: "Missing Details", message: "Please enter a valid Home Assistant URL and long-lived access token.", success: false),
-                        status: "400 Bad Request",
-                        over: connection
-                    )
-                    return
-                }
-
-                let remoteURL = remoteRaw.isEmpty ? nil : HAURLNormalizer.normalize(remoteRaw)
-                let credentials = PairedCredentials(
-                    serverName: serverName.isEmpty ? "Home Assistant" : serverName,
-                    baseURL: baseURL,
-                    remoteURL: remoteURL,
-                    accessToken: token
-                )
-
+            switch result {
+            case .failure(.payloadTooLarge):
                 Self.sendHTML(
-                    Self.resultHTML(title: "Sent to Apple TV", message: "Check your TV — HATV is connecting to \(credentials.serverName) now.", success: true),
-                    status: "200 OK",
+                    Self.resultHTML(
+                        title: "Request Too Large",
+                        message: "The pairing payload exceeded the maximum allowed size.",
+                        success: false
+                    ),
+                    status: "413 Payload Too Large",
                     over: connection
                 )
-
-                Task { @MainActor [weak self] in
-                    self?.onCredentialsReceived?(credentials)
-                }
-            } else {
-                let html = Self.pairingPageHTML(pin: expectedPin, prefilledURL: prefilledURL)
-                Self.sendHTML(html, status: "200 OK", over: connection)
+                return
+            case .failure(.connectionClosed):
+                connection.cancel()
+                return
+            case .success(let rawRequest):
+                self.routeHTTPRequest(rawRequest, over: connection)
             }
         }
+    }
+
+    nonisolated private func routeHTTPRequest(_ rawRequest: String, over connection: NWConnection) {
+        let parsed = Self.parseHTTPRequest(rawRequest)
+        let snapshot = sharedState.withLock { $0 }
+
+        if parsed.method == "POST", parsed.path.hasPrefix("/pair") {
+            let fields = Self.parseFormURLEncoded(parsed.body)
+            let submittedPin = fields["pin"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let serverName = fields["name"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Home Assistant"
+            let urlRaw = fields["url"] ?? ""
+            let remoteRaw = fields["remote_url"] ?? ""
+            let token = fields["token"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+
+            guard !snapshot.expectedPin.isEmpty, submittedPin == snapshot.expectedPin else {
+                recordFailedPinAttempt()
+                Self.sendHTML(
+                    Self.resultHTML(
+                        title: "Invalid PIN",
+                        message: "The pairing PIN did not match the code on your Apple TV. Re-scan the QR code on your TV if the PIN refreshed.",
+                        success: false
+                    ),
+                    status: "403 Forbidden",
+                    over: connection
+                )
+                return
+            }
+
+            guard let baseURL = HAURLNormalizer.normalize(urlRaw), !token.isEmpty else {
+                Self.sendHTML(
+                    Self.resultHTML(
+                        title: "Missing Details",
+                        message: "Please enter a valid Home Assistant URL and long-lived access token.",
+                        success: false
+                    ),
+                    status: "400 Bad Request",
+                    over: connection
+                )
+                return
+            }
+
+            let trimmedRemote = remoteRaw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let remoteURL: URL?
+            if trimmedRemote.isEmpty {
+                remoteURL = nil
+            } else if let normalizedRemote = HAURLNormalizer.normalize(trimmedRemote) {
+                remoteURL = normalizedRemote
+            } else {
+                Self.sendHTML(
+                    Self.resultHTML(
+                        title: "Invalid Remote URL",
+                        message: "The optional Remote URL could not be parsed. Leave it blank or enter a valid https:// address.",
+                        success: false
+                    ),
+                    status: "400 Bad Request",
+                    over: connection
+                )
+                return
+            }
+
+            let credentials = PairedCredentials(
+                serverName: serverName.isEmpty ? "Home Assistant" : serverName,
+                baseURL: baseURL,
+                remoteURL: remoteURL,
+                accessToken: token
+            )
+
+            Self.sendHTML(
+                Self.resultHTML(
+                    title: "Sent to Apple TV",
+                    message: "Check your TV — HATV is connecting to \(credentials.serverName) now.",
+                    success: true
+                ),
+                status: "200 OK",
+                over: connection
+            )
+
+            Task { @MainActor [weak self] in
+                self?.onCredentialsReceived?(credentials)
+            }
+        } else {
+            let queryPin = Self.queryParameter("pin", inPath: parsed.path)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !snapshot.expectedPin.isEmpty, queryPin == snapshot.expectedPin else {
+                if !queryPin.isEmpty {
+                    recordFailedPinAttempt()
+                }
+                Self.sendHTML(
+                    Self.resultHTML(
+                        title: "Scan QR Code on Apple TV",
+                        message: "To pair securely, point your iPhone or Android camera at the QR code shown on your Apple TV screen.",
+                        success: false
+                    ),
+                    status: "403 Forbidden",
+                    over: connection
+                )
+                return
+            }
+
+            let html = Self.pairingPageHTML(pin: snapshot.expectedPin, prefilledURL: snapshot.prefilledURL)
+            Self.sendHTML(html, status: "200 OK", over: connection)
+        }
+    }
+
+    nonisolated private func recordFailedPinAttempt() {
+        let shouldRotate = sharedState.withLock { state -> Bool in
+            state.failedAttempts += 1
+            return state.failedAttempts >= 5
+        }
+        if shouldRotate {
+            Task { @MainActor [weak self] in
+                self?.rotatePinAfterLockout()
+            }
+        }
+    }
+
+    private enum ReceiveError: Error {
+        case connectionClosed
+        case payloadTooLarge
     }
 
     nonisolated private func receiveFullHTTPRequest(
         on connection: NWConnection,
         accumulated: Data,
-        completion: @escaping @Sendable (String?) -> Void
+        completion: @escaping @Sendable (Result<String, ReceiveError>) -> Void
     ) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, isComplete, error in
             if error != nil {
-                completion(nil)
+                completion(.failure(.connectionClosed))
                 return
             }
 
@@ -151,22 +307,40 @@ public final class LocalPairingServer {
                 buffer.append(data)
             }
 
+            if buffer.count > 262_144 {
+                completion(.failure(.payloadTooLarge))
+                return
+            }
+
             if let separatorRange = buffer.range(of: Data("\r\n\r\n".utf8)) {
                 let headerData = buffer[..<separatorRange.lowerBound]
                 let bodyCount = buffer.count - separatorRange.upperBound
                 let expectedLength = Self.contentLength(fromHeaderData: headerData)
 
+                if expectedLength > 262_144 {
+                    completion(.failure(.payloadTooLarge))
+                    return
+                }
+
                 if bodyCount >= expectedLength || isComplete {
-                    completion(String(data: buffer, encoding: .utf8))
+                    if let decoded = String(data: buffer, encoding: .utf8) {
+                        completion(.success(decoded))
+                    } else {
+                        completion(.failure(.connectionClosed))
+                    }
                     return
                 }
             } else if isComplete {
-                completion(String(data: buffer, encoding: .utf8))
+                if let decoded = String(data: buffer, encoding: .utf8), !decoded.isEmpty {
+                    completion(.success(decoded))
+                } else {
+                    completion(.failure(.connectionClosed))
+                }
                 return
             }
 
-            guard let self, buffer.count < 262_144 else {
-                completion(String(data: buffer, encoding: .utf8))
+            guard let self else {
+                completion(.failure(.connectionClosed))
                 return
             }
             self.receiveFullHTTPRequest(on: connection, accumulated: buffer, completion: completion)
@@ -191,6 +365,8 @@ public final class LocalPairingServer {
         let headers = [
             "HTTP/1.1 \(status)",
             "Content-Type: text/html; charset=utf-8",
+            "Cache-Control: no-store, no-cache, must-revalidate",
+            "X-Frame-Options: DENY",
             "Content-Length: \(bodyData.count)",
             "Connection: close",
             "",
@@ -202,6 +378,28 @@ public final class LocalPairingServer {
         connection.send(content: response, completion: .contentProcessed { _ in
             connection.cancel()
         })
+    }
+
+    nonisolated public static func queryParameter(_ name: String, inPath path: String) -> String? {
+        let normalized = path.hasPrefix("/") ? path : "/" + path
+        let components = URLComponents(string: "http://localhost" + normalized)
+        return components?.queryItems?.first(where: { $0.name == name })?.value
+    }
+
+    nonisolated public static func escapeHTML(_ raw: String) -> String {
+        var out = ""
+        out.reserveCapacity(raw.count)
+        for ch in raw {
+            switch ch {
+            case "&": out.append("&amp;")
+            case "<": out.append("&lt;")
+            case ">": out.append("&gt;")
+            case "\"": out.append("&quot;")
+            case "'": out.append("&#39;")
+            default: out.append(ch)
+            }
+        }
+        return out
     }
 
     nonisolated public static func parseHTTPRequest(_ raw: String) -> (method: String, path: String, body: String) {
@@ -237,36 +435,50 @@ public final class LocalPairingServer {
         var cursor: UnsafeMutablePointer<ifaddrs>? = firstAddr
         while let current = cursor {
             let interface = current.pointee
-            let addrFamily = interface.ifa_addr.pointee.sa_family
-            if addrFamily == UInt8(AF_INET) {
+            cursor = interface.ifa_next
+
+            let flags = Int32(interface.ifa_flags)
+            guard (flags & IFF_UP) != 0,
+                  (flags & IFF_LOOPBACK) == 0,
+                  let addrPtr = interface.ifa_addr else {
+                continue
+            }
+
+            if addrPtr.pointee.sa_family == UInt8(AF_INET) {
                 let name = String(cString: interface.ifa_name)
                 var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-                getnameinfo(
-                    interface.ifa_addr,
-                    socklen_t(interface.ifa_addr.pointee.sa_len),
+                let rc = getnameinfo(
+                    addrPtr,
+                    socklen_t(addrPtr.pointee.sa_len),
                     &hostname,
                     socklen_t(hostname.count),
                     nil,
                     0,
                     NI_NUMERICHOST
                 )
+                guard rc == 0 else { continue }
                 let address = String(cString: hostname)
+                guard !address.isEmpty,
+                      address != "127.0.0.1",
+                      !address.hasPrefix("169.254.") else {
+                    continue
+                }
                 if name == "en0" || name == "en1" {
                     return address
                 }
-                if address != "127.0.0.1" {
+                if fallback == nil {
                     fallback = address
                 }
             }
-            cursor = interface.ifa_next
         }
         return fallback
     }
 
     nonisolated private static func pairingPageHTML(pin: String, prefilledURL: String) -> String {
-        let escapedURL = prefilledURL.replacingOccurrences(of: "\"", with: "&quot;")
+        let escapedPin = escapeHTML(pin)
+        let escapedURL = escapeHTML(prefilledURL)
         let profileLink = prefilledURL.isEmpty ? "" : """
-        <a class="secondary" href="\(escapedURL)/profile/security" target="_blank">Open Home Assistant Security Profile ↗</a>
+        <a class="secondary" href="\(escapedURL)/profile/security" target="_blank" rel="noopener noreferrer">Open Home Assistant Security Profile ↗</a>
         """
         return """
         <!doctype html>
@@ -292,10 +504,10 @@ public final class LocalPairingServer {
         <body>
           <div class="card">
             <h1>Home Assistant for Apple TV</h1>
-            <p>Confirm PIN <span class="pin">\(pin)</span> matches your TV, then enter your server URL and a Long-Lived Access Token from your Home Assistant Profile → Security tab.</p>
+            <p>Confirm PIN <span class="pin">\(escapedPin)</span> matches your TV, then enter your server URL and a Long-Lived Access Token from your Home Assistant Profile → Security tab.</p>
             \(profileLink)
-            <form method="POST" action="/pair">
-              <input type="hidden" name="pin" value="\(pin)" />
+            <form method="POST" action="/pair" autocomplete="off">
+              <input type="hidden" name="pin" value="\(escapedPin)" />
               <label>Server Name</label>
               <input name="name" value="Home Assistant" placeholder="Home" />
               <label>Local Server URL</label>
@@ -314,13 +526,15 @@ public final class LocalPairingServer {
 
     nonisolated private static func resultHTML(title: String, message: String, success: Bool) -> String {
         let color = success ? "#43A047" : "#DB4437"
+        let safeTitle = escapeHTML(title)
+        let safeMessage = escapeHTML(message)
         return """
         <!doctype html>
         <html lang="en">
         <head>
           <meta charset="utf-8" />
           <meta name="viewport" content="width=device-width,initial-scale=1" />
-          <title>\(title)</title>
+          <title>\(safeTitle)</title>
           <style>
             body { font-family: -apple-system, sans-serif; background: #07111c; color: #fff; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 24px; }
             .card { max-width: 420px; text-align: center; background: rgba(255,255,255,0.06); border: 1px solid \(color); border-radius: 22px; padding: 28px; }
@@ -328,7 +542,7 @@ public final class LocalPairingServer {
             p { color: #c9d6e2; line-height: 1.5; }
           </style>
         </head>
-        <body><div class="card"><h1>\(title)</h1><p>\(message)</p></div></body>
+        <body><div class="card"><h1>\(safeTitle)</h1><p>\(safeMessage)</p></div></body>
         </html>
         """
     }

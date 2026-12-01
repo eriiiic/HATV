@@ -15,7 +15,6 @@ struct HAAuthenticatedImageView<Placeholder: View>: View {
     private let placeholder: Placeholder
 
     @State private var loadedImage: UIImage?
-    @State private var isLoading = false
 
     init(
         source: String?,
@@ -55,8 +54,6 @@ struct HAAuthenticatedImageView<Placeholder: View>: View {
                 loadedImage = cached
                 return
             }
-            isLoading = true
-            defer { isLoading = false }
             let fetched = await store.fetchAuthenticatedImage(for: source)
             if !Task.isCancelled {
                 withAnimation(.easeOut(duration: 0.18)) {
