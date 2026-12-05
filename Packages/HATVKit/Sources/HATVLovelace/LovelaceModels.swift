@@ -368,6 +368,7 @@ public struct LovelaceEntityRowConfig: Identifiable, Equatable, Hashable, Sendab
     public let attribute: String?
     public let actionName: String?
     public let tapAction: LovelaceAction?
+    public let holdAction: LovelaceAction?
 
     public init(
         id: String? = nil,
@@ -378,7 +379,8 @@ public struct LovelaceEntityRowConfig: Identifiable, Equatable, Hashable, Sendab
         secondaryInfo: String? = nil,
         attribute: String? = nil,
         actionName: String? = nil,
-        tapAction: LovelaceAction? = nil
+        tapAction: LovelaceAction? = nil,
+        holdAction: LovelaceAction? = nil
     ) {
         self.id = id ?? entityID
         self.rowType = rowType
@@ -389,6 +391,7 @@ public struct LovelaceEntityRowConfig: Identifiable, Equatable, Hashable, Sendab
         self.attribute = attribute
         self.actionName = actionName
         self.tapAction = tapAction
+        self.holdAction = holdAction
     }
 
     public static func parse(from value: HAJSONValue, index: Int) -> LovelaceEntityRowConfig? {
@@ -422,6 +425,9 @@ public struct LovelaceEntityRowConfig: Identifiable, Equatable, Hashable, Sendab
             } else {
                 nil
             }
+            let hold = obj["hold_action"]?.objectValue.flatMap {
+                LovelaceAction(raw: $0, defaultEntityID: entityID.isEmpty ? nil : entityID)
+            }
             return LovelaceEntityRowConfig(
                 id: "btn-\(index)-\(entityID)",
                 rowType: "button",
@@ -429,7 +435,8 @@ public struct LovelaceEntityRowConfig: Identifiable, Equatable, Hashable, Sendab
                 name: obj["name"]?.stringValue,
                 icon: obj["icon"]?.stringValue,
                 actionName: obj["action_name"]?.stringValue,
-                tapAction: tap
+                tapAction: tap,
+                holdAction: hold
             )
         }
 
@@ -438,6 +445,7 @@ public struct LovelaceEntityRowConfig: Identifiable, Equatable, Hashable, Sendab
             return nil
         }
         let tap = obj["tap_action"]?.objectValue.flatMap { LovelaceAction(raw: $0, defaultEntityID: entityID) }
+        let hold = obj["hold_action"]?.objectValue.flatMap { LovelaceAction(raw: $0, defaultEntityID: entityID) }
         return LovelaceEntityRowConfig(
             id: "\(index)-\(entityID)",
             rowType: rowType,
@@ -447,7 +455,8 @@ public struct LovelaceEntityRowConfig: Identifiable, Equatable, Hashable, Sendab
             secondaryInfo: obj["secondary_info"]?.stringValue,
             attribute: obj["attribute"]?.stringValue,
             actionName: obj["action_name"]?.stringValue,
-            tapAction: tap
+            tapAction: tap,
+            holdAction: hold
         )
     }
 }
@@ -463,15 +472,23 @@ public struct LovelaceVisibilityCondition: Equatable, Hashable, Sendable {
     public let subConditions: [LovelaceVisibilityCondition]
 
     public func isSatisfied(using lookup: (String) -> HAEntitySnapshot?) -> Bool {
+        isSatisfied(candidateEntity: nil, using: lookup)
+    }
+
+    public func isSatisfied(
+        candidateEntity: HAEntitySnapshot?,
+        using lookup: (String) -> HAEntitySnapshot?
+    ) -> Bool {
         switch conditionType {
         case "and":
-            return subConditions.allSatisfy { $0.isSatisfied(using: lookup) }
+            return subConditions.allSatisfy { $0.isSatisfied(candidateEntity: candidateEntity, using: lookup) }
         case "or":
-            return subConditions.isEmpty || subConditions.contains { $0.isSatisfied(using: lookup) }
+            return subConditions.isEmpty || subConditions.contains { $0.isSatisfied(candidateEntity: candidateEntity, using: lookup) }
         case "not":
-            return !subConditions.contains { $0.isSatisfied(using: lookup) }
+            return !subConditions.contains { $0.isSatisfied(candidateEntity: candidateEntity, using: lookup) }
         case "numeric_state":
-            guard let entityID, let numeric = lookup(entityID)?.numericState else { return false }
+            let target = entityID.flatMap(lookup) ?? candidateEntity
+            guard let numeric = target?.numericState else { return false }
             if let above = numericAbove, numeric <= above { return false }
             if let below = numericBelow, numeric >= below { return false }
             return true
@@ -488,8 +505,9 @@ public struct LovelaceVisibilityCondition: Equatable, Hashable, Sendable {
             }
             return true
         default:
-            guard let entityID, let currentState = lookup(entityID)?.state else {
-                return entityID == nil
+            let target = entityID.flatMap(lookup) ?? candidateEntity
+            guard let currentState = target?.state else {
+                return entityID == nil && candidateEntity == nil
             }
             if !expectedStates.isEmpty, !expectedStates.contains(currentState) {
                 return false
@@ -576,6 +594,7 @@ public struct LovelaceCardConfig: Identifiable, Equatable, Sendable {
     public let isSidebarCard: Bool
     public let entities: [LovelaceEntityRowConfig]
     public let stateFilter: [String]
+    public let entityFilterConditions: [LovelaceVisibilityCondition]
     public let features: [LovelaceCardFeature]
     public let chips: [LovelaceChipConfig]
     public let headingBadges: [LovelaceBadgeConfig]
@@ -694,6 +713,13 @@ public struct LovelaceCardConfig: Identifiable, Equatable, Sendable {
             return val.objectValue?["value"]?.stringValue
         }
 
+        if resolvedKind == .entityFilter {
+            self.entityFilterConditions = (json["conditions"]?.arrayValue ?? [])
+                .compactMap(LovelaceVisibilityCondition.parse(from:))
+        } else {
+            self.entityFilterConditions = []
+        }
+
         let explicitFeatures = (json["features"]?.arrayValue?.compactMap(\.objectValue) ?? [])
             .compactMap(LovelaceCardFeature.parse(from:))
         let mushroomFeatures = LovelaceCardFeature.synthesizeMushroomFeatures(kind: resolvedKind, json: json)
@@ -701,7 +727,7 @@ public struct LovelaceCardConfig: Identifiable, Equatable, Sendable {
 
         let rawChips = json["chips"]?.arrayValue ?? []
         self.chips = rawChips.enumerated().compactMap { idx, val in
-            LovelaceChipConfig.parse(from: val, index: idx)
+            LovelaceChipConfig.parse(from: val, index: idx, idPrefix: "\(idPrefix)-chip")
         }
 
         let rawHeadingBadges = json["badges"]?.arrayValue ?? []
@@ -756,8 +782,9 @@ public struct LovelaceCardConfig: Identifiable, Equatable, Sendable {
             LovelaceAction(raw: $0, defaultEntityID: defaultEntity)
         }
 
-        let rawConditions = (json["visibility"]?.arrayValue ?? []) + (json["conditions"]?.arrayValue ?? [])
-        self.visibilityConditions = rawConditions.compactMap(LovelaceVisibilityCondition.parse(from:))
+        let rawVisibility = json["visibility"]?.arrayValue ?? []
+        let conditionalExtra = resolvedKind == .conditional ? (json["conditions"]?.arrayValue ?? []) : []
+        self.visibilityConditions = (rawVisibility + conditionalExtra).compactMap(LovelaceVisibilityCondition.parse(from:))
 
         self.content = json["content"]?.stringValue ?? json["url"]?.stringValue
         self.imagePath = LovelaceViewConfig.extractBackgroundImagePath(from: HAJSONValue.object(["image": json["image"] ?? .null]))

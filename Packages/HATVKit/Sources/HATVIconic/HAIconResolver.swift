@@ -34,77 +34,94 @@ public enum HAIconResolver {
             return exact
         }
 
-        // Prefix heuristics for common MDI families
-        if normalized.contains("lightbulb") || normalized.contains("lamp") || normalized.contains("ceiling-light") || normalized.contains("chandelier") {
-            return "lightbulb.fill"
+        let tokens = Set(normalized.split(separator: "-").map(String.init))
+        let isOffVariant = tokens.contains("off") || tokens.contains("outline")
+
+        // Token-safe MDI family heuristics (prevents "card" -> "car.fill" or "wheelchair" -> "desktopcomputer")
+        if tokens.contains("lightbulb") || tokens.contains("lamp") || normalized.contains("ceiling-light") || tokens.contains("chandelier") {
+            return isOffVariant ? "lightbulb" : "lightbulb.fill"
         }
-        if normalized.contains("thermometer") || normalized.contains("thermostat") {
+        if tokens.contains("thermometer") || tokens.contains("thermostat") {
             return "thermometer.medium"
         }
-        if normalized.contains("camera") || normalized.contains("cctv") {
-            return "video.fill"
+        if tokens.contains("camera") || tokens.contains("cctv") || tokens.contains("webcam") {
+            return isOffVariant ? "video.slash.fill" : "video.fill"
         }
-        if normalized.contains("door") {
-            return normalized.contains("open") ? "door.left.hand.open" : "door.left.hand.closed"
+        if tokens.contains("garage") {
+            return tokens.contains("open") ? "door.garage.open" : "door.garage.closed"
         }
-        if normalized.contains("window") {
-            return normalized.contains("open") ? "window.vertical.open" : "window.vertical.closed"
+        if tokens.contains("door") {
+            return tokens.contains("open") ? "door.left.hand.open" : "door.left.hand.closed"
         }
-        if normalized.contains("garage") {
-            return normalized.contains("open") ? "door.garage.open" : "door.garage.closed"
+        if tokens.contains("window") {
+            return tokens.contains("open") ? "window.vertical.open" : "window.vertical.closed"
         }
-        if normalized.contains("blinds") || normalized.contains("curtains") || normalized.contains("roller-shade") {
-            return "blinds.horizontal.closed"
+        if tokens.contains("blinds") || tokens.contains("curtains") || normalized.contains("roller-shade") || tokens.contains("shutter") {
+            return tokens.contains("open") ? "blinds.horizontal.open" : "blinds.horizontal.closed"
         }
-        if normalized.contains("lock") {
-            return normalized.contains("open") ? "lock.open.fill" : "lock.fill"
+        if tokens.contains("valve") || tokens.contains("pipe") {
+            return "spigot.fill"
         }
-        if normalized.contains("television") || normalized.contains("tv") {
-            return "tv.fill"
+        if tokens.contains("lock") {
+            return tokens.contains("open") || tokens.contains("unlocked") ? "lock.open.fill" : "lock.fill"
         }
-        if normalized.contains("speaker") || normalized.contains("music") {
+        if tokens.contains("television") || tokens.contains("tv") {
+            return isOffVariant ? "tv" : "tv.fill"
+        }
+        if tokens.contains("speaker") || tokens.contains("music") || tokens.contains("soundbar") {
             return "hifispeaker.fill"
         }
-        if normalized.contains("fan") {
-            return "fan.fill"
+        if tokens.contains("fan") {
+            return isOffVariant ? "fan" : "fan.fill"
         }
-        if normalized.contains("battery") {
+        if tokens.contains("battery") {
+            if tokens.contains("charging") { return "battery.100percent.bolt" }
+            if tokens.contains("low") || tokens.contains("alert") { return "battery.25percent" }
             return "battery.75percent"
         }
-        if normalized.contains("weather") {
+        if normalized.hasPrefix("weather-") || tokens.contains("weather") {
             return weatherSymbolName(for: normalized.replacingOccurrences(of: "weather-", with: ""))
         }
-        if normalized.contains("sofa") || normalized.contains("couch") {
+        if tokens.contains("sofa") || tokens.contains("couch") {
             return "sofa.fill"
         }
-        if normalized.contains("bed") {
+        if tokens.contains("bed") {
             return "bed.double.fill"
         }
-        if normalized.contains("shower") || normalized.contains("bathtub") {
+        if tokens.contains("shower") || tokens.contains("bathtub") {
             return "shower.fill"
         }
-        if normalized.contains("silverware") || normalized.contains("stove") || normalized.contains("fridge") {
+        if tokens.contains("silverware") || tokens.contains("stove") || tokens.contains("fridge") || tokens.contains("kitchen") {
             return "fork.knife"
         }
-        if normalized.contains("desk") || normalized.contains("chair") || normalized.contains("office") {
+        if tokens.contains("desk") || tokens.contains("office") || tokens.contains("monitor") || tokens.contains("laptop") {
             return "desktopcomputer"
         }
-        if normalized.contains("car") {
+        if tokens.contains("chair") && !tokens.contains("wheelchair") {
+            return "chair.lounge.fill"
+        }
+        if tokens.contains("car") || tokens.contains("automobile") {
             return "car.fill"
         }
-        if normalized.contains("shield") || normalized.contains("security") {
-            return "shield.lefthalf.filled"
+        if tokens.contains("shield") || tokens.contains("security") {
+            return isOffVariant ? "shield.slash.fill" : "shield.lefthalf.filled"
         }
-        if normalized.contains("power") || normalized.contains("flash") || normalized.contains("lightning") {
+        if tokens.contains("power") || tokens.contains("flash") || tokens.contains("lightning") {
             return "bolt.fill"
         }
-        if normalized.contains("water") || normalized.contains("droplet") {
-            return "drop.fill"
+        if tokens.contains("water") || tokens.contains("droplet") {
+            return isOffVariant ? "drop" : "drop.fill"
         }
-        if normalized.contains("fire") || normalized.contains("flame") {
+        if tokens.contains("fire") || tokens.contains("flame") {
             return "flame.fill"
         }
-        if normalized.contains("home") || normalized.contains("house") {
+        if tokens.contains("package") || tokens.contains("update") {
+            return tokens.contains("check") ? "checkmark.circle.fill" : "arrow.down.circle.fill"
+        }
+        if tokens.contains("leaf") || tokens.contains("sprout") || tokens.contains("plant") {
+            return "leaf.fill"
+        }
+        if tokens.contains("home") || tokens.contains("house") {
             return "house.fill"
         }
 
@@ -163,22 +180,27 @@ public enum HAIconResolver {
             return "gearshape.2.fill"
         case .binarySensor:
             return binarySensorSymbol(deviceClass: deviceClass, isActive: isActive)
-        case .button, .inputButton:
+        case .button, .inputButton, .event:
             return "button.programmable"
-        case .calendar:
+        case .calendar, .date:
             return "calendar"
         case .camera:
             return "video.fill"
+        case .image:
+            return "photo.fill"
         case .climate:
             switch state.lowercased() {
             case "heat": return "flame.fill"
             case "cool": return "snowflake"
+            case "heat_cool", "auto": return "thermometer.and.liquid.waves"
             case "off": return "power"
             default: return "thermometer.medium"
             }
+        case .counter:
+            return "number.circle.fill"
         case .cover:
             switch deviceClass?.lowercased() {
-            case "garage": return isActive ? "door.garage.open" : "door.garage.closed"
+            case "garage", "gate": return isActive ? "door.garage.open" : "door.garage.closed"
             case "curtain": return isActive ? "curtains.open" : "curtains.closed"
             case "blind", "shade", "shutter": return isActive ? "blinds.horizontal.open" : "blinds.horizontal.closed"
             default: return isActive ? "door.left.hand.open" : "door.left.hand.closed"
@@ -195,12 +217,19 @@ public enum HAIconResolver {
             return "slider.horizontal.3"
         case .inputSelect, .select:
             return "list.bullet.circle.fill"
+        case .lawnMower:
+            return "leaf.arrow.triangle.circlepath"
         case .light:
             return isActive ? "lightbulb.fill" : "lightbulb"
         case .lock:
+            if state.lowercased() == "jammed" {
+                return "exclamationmark.lock.fill"
+            }
             return isActive ? "lock.open.fill" : "lock.fill"
         case .mediaPlayer:
             return isActive ? "play.tv.fill" : "tv"
+        case .plant:
+            return "leaf.fill"
         case .remote:
             return "appletvremote.gen4.fill"
         case .scene:
@@ -209,8 +238,14 @@ public enum HAIconResolver {
             return "play.rectangle.fill"
         case .sensor:
             return sensorSymbol(deviceClass: deviceClass)
+        case .siren:
+            return "light.beacon.max.fill"
         case .sun:
             return state.lowercased() == "above_horizon" ? "sun.max.fill" : "moon.fill"
+        case .text:
+            return "text.bubble.fill"
+        case .time:
+            return "clock.fill"
         case .timer:
             return "timer"
         case .todo:
@@ -219,6 +254,8 @@ public enum HAIconResolver {
             return "arrow.down.circle.fill"
         case .vacuum:
             return "fan.floor.fill"
+        case .valve:
+            return "spigot.fill"
         case .waterHeater:
             return "flame.fill"
         case .weather:
@@ -243,6 +280,7 @@ public enum HAIconResolver {
         case "plug", "power": return "powerplug.fill"
         case "lock": return isActive ? "lock.open.fill" : "lock.fill"
         case "sound": return "waveform"
+        case "problem", "safety", "tamper": return "exclamationmark.triangle.fill"
         default: return isActive ? "circle.inset.filled" : "circle"
         }
     }
@@ -289,11 +327,15 @@ public enum HAIconResolver {
         "desk": "desktopcomputer",
         "office-building": "building.2.fill",
         "garage": "door.garage.closed",
+        "garage-open": "door.garage.open",
         "tree": "tree.fill",
         "flower": "camera.macro",
+        "sprout": "leaf.fill",
         "pool": "figure.pool.swim",
         "stairs": "stairs",
         "lightbulb": "lightbulb.fill",
+        "lightbulb-off": "lightbulb",
+        "lightbulb-outline": "lightbulb",
         "lightbulb-group": "lightbulb.max.fill",
         "lamps": "lamp.table.fill",
         "floor-lamp": "lamp.floor.fill",
@@ -304,7 +346,9 @@ public enum HAIconResolver {
         "fire": "flame.fill",
         "snowflake": "snowflake",
         "fan": "fan.fill",
+        "fan-off": "fan",
         "television": "tv.fill",
+        "television-off": "tv",
         "speaker": "hifispeaker.fill",
         "cast": "airplayvideo",
         "music": "music.note",
@@ -312,18 +356,26 @@ public enum HAIconResolver {
         "gamepad-variant": "gamecontroller.fill",
         "cctv": "video.fill",
         "video": "video.fill",
+        "video-off": "video.slash.fill",
         "doorbell-video": "video.doorbell.fill",
         "lock": "lock.fill",
         "lock-open": "lock.open.fill",
+        "lock-alert": "exclamationmark.lock.fill",
         "shield-home": "shield.lefthalf.filled",
+        "shield-check": "checkmark.shield.fill",
+        "shield-off": "shield.slash.fill",
         "alarm-light": "light.beacon.max.fill",
+        "bullhorn": "megaphone.fill",
         "motion-sensor": "figure.walk.motion",
         "flash": "bolt.fill",
         "solar-power": "sun.max.trianglebadge.exclamationmark.fill",
+        "solar-panel": "sun.max.fill",
         "transmission-tower": "bolt.horizontal.circle.fill",
         "battery": "battery.75percent",
         "ev-station": "ev.charger.fill",
         "water-percent": "humidity.fill",
+        "pipe-valve": "spigot.fill",
+        "valve": "spigot.fill",
         "weather-sunny": "sun.max.fill",
         "weather-night": "moon.stars.fill",
         "weather-partly-cloudy": "cloud.sun.fill",
@@ -333,8 +385,12 @@ public enum HAIconResolver {
         "weather-snowy": "cloud.snow.fill",
         "weather-windy": "wind",
         "robot-vacuum": "fan.floor.fill",
+        "robot-mower": "leaf.arrow.triangle.circlepath",
+        "package-up": "arrow.down.circle.fill",
+        "package-check": "checkmark.circle.fill",
         "power": "power",
         "power-plug": "powerplug.fill",
+        "power-plug-off": "powerplug",
         "script-text": "play.rectangle.fill",
         "palette": "paintpalette.fill",
         "auto-fix": "sparkles",
@@ -342,10 +398,17 @@ public enum HAIconResolver {
         "comment-processing": "bubble.left.and.bubble.right.fill",
         "cog": "gearshape.fill",
         "account": "person.fill",
+        "account-check": "person.fill.checkmark",
         "bell": "bell.fill",
         "calendar": "calendar",
         "clock": "clock.fill",
         "chart-line": "chart.xyaxis.line",
         "gauge": "gauge.with.dots.needle.50percent",
+        "alert": "exclamationmark.triangle.fill",
+        "alert-circle": "exclamationmark.circle.fill",
+        "check-circle": "checkmark.circle.fill",
+        "information": "info.circle.fill",
+        "wifi": "wifi",
+        "wifi-off": "wifi.slash",
     ]
 }

@@ -72,30 +72,33 @@ public enum HAEntityColor {
             case "heat": return .haClimateHeat
             case "cool": return .haClimateCool
             case "dry": return .haWarning
+            case "heat_cool", "auto": return .haPrimary
             default: return .haClimateHeat
             }
         case .fan, .humidifier:
             return .haAccent
         case .mediaPlayer, .remote, .scene, .script:
             return .haMediaPurple
-        case .cover:
+        case .cover, .valve:
             return .haInfo
         case .lock:
-            return .haWarning
+            return entity.state.lowercased() == "jammed" ? .haError : .haWarning
+        case .siren, .plant:
+            return .haError
         case .alarmControlPanel:
             return entity.state.lowercased() == "triggered" ? .haError : .haSuccess
         case .binarySensor:
             switch entity.deviceClass?.lowercased() {
-            case "smoke", "gas", "carbon_monoxide", "problem", "safety":
+            case "smoke", "gas", "carbon_monoxide", "problem", "safety", "tamper":
                 return .haError
             case "moisture", "door", "window", "garage_door", "motion", "occupancy":
                 return .haWarning
             default:
                 return .haAccent
             }
-        case .person, .deviceTracker:
+        case .person, .deviceTracker, .lawnMower:
             return .haSuccess
-        case .camera:
+        case .camera, .image:
             return .haPrimary
         case .weather:
             return .haAccent

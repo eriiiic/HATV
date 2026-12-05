@@ -7,7 +7,8 @@ import SwiftUI
 
 /// Renders all native Home Assistant Lovelace `energy-*` cards (`energy-distribution`, `energy-usage-graph`,
 /// `energy-solar-graph`, `energy-gas-graph`, `energy-water-graph`, `energy-devices-graph`, `energy-sources-table`,
-/// `energy-*-gauge`, and `energy-date-selection`).
+/// `energy-solar-consumed-gauge`, `energy-grid-neutrality-gauge`, `energy-self-sufficiency-gauge`,
+/// `energy-carbon-consumed-gauge`, and `energy-date-selection`).
 struct EnergyUsageCardView: View {
     let card: LovelaceCardConfig
     @Bindable var store: AppStore
@@ -16,7 +17,7 @@ struct EnergyUsageCardView: View {
         let id: String
         let timestamp: Date
         let category: String
-        let kWh: Double
+        let value: Double
         let color: Color
     }
 
@@ -30,32 +31,40 @@ struct EnergyUsageCardView: View {
                 distributionCard(hours: hours)
             case .energySolarGraph:
                 singleSourceGraph(
-                    title: card.title ?? "Solar Production",
+                    title: store.displayTemplateText(card.title) ?? "Solar Production",
                     icon: "sun.max.fill",
                     ids: store.energyPrefs?.solarIDs ?? [],
+                    unit: "kWh",
+                    normalizeToKWh: true,
                     tint: .haActiveAmber,
                     hours: hours
                 )
             case .energyGasGraph:
+                let gasIDs = store.energyPrefs?.gasIDs ?? []
                 singleSourceGraph(
-                    title: card.title ?? "Gas Consumption",
+                    title: store.displayTemplateText(card.title) ?? "Gas Consumption",
                     icon: "flame.fill",
-                    ids: store.energyPrefs?.gasIDs ?? [],
+                    ids: gasIDs,
+                    unit: resourceUnit(for: gasIDs.first, fallback: "m³"),
+                    normalizeToKWh: false,
                     tint: .haClimateHeat,
                     hours: hours
                 )
             case .energyWaterGraph:
+                let waterIDs = store.energyPrefs?.waterIDs ?? []
                 singleSourceGraph(
-                    title: card.title ?? "Water Consumption",
+                    title: store.displayTemplateText(card.title) ?? "Water Consumption",
                     icon: "drop.fill",
-                    ids: store.energyPrefs?.waterIDs ?? [],
+                    ids: waterIDs,
+                    unit: resourceUnit(for: waterIDs.first, fallback: "L"),
+                    normalizeToKWh: false,
                     tint: .haInfo,
                     hours: hours
                 )
             case .energyDevicesGraph, .energySourcesTable:
-                devicesSummaryCard(hours: hours)
+                devicesSummaryCard(hours: hours, embedded: false)
             case .energyGauge:
-                selfSufficiencyGaugeCard(hours: hours)
+                energyGaugeCard(hours: hours)
             default:
                 usageGraphCard(hours: hours)
             }
@@ -67,7 +76,7 @@ struct EnergyUsageCardView: View {
 
     private var dateSelectionStrip: some View {
         HStack(spacing: 8) {
-            ForEach([(24, "Today (24h)"), (168, "7 Days"), (720, "30 Days")], id: \.0) { opt in
+            ForEach([(24, "Today"), (168, "7 Days"), (720, "30 Days")], id: \.0) { opt in
                 Button(opt.1) {
                     store.energyPeriodHours = opt.0
                 }
@@ -84,17 +93,19 @@ struct EnergyUsageCardView: View {
 
     private func distributionCard(hours: Int) -> some View {
         let prefs = store.energyPrefs
-        let grid = sumTotal(ids: prefs?.gridConsumptionIDs ?? [], hours: hours)
-        let returned = sumTotal(ids: prefs?.gridReturnIDs ?? [], hours: hours)
-        let solar = sumTotal(ids: prefs?.solarIDs ?? [], hours: hours)
-        let home = max(0, grid + max(0, solar - returned))
+        let grid = sumKWh(ids: prefs?.gridConsumptionIDs ?? [], hours: hours)
+        let returned = sumKWh(ids: prefs?.gridReturnIDs ?? [], hours: hours)
+        let solar = sumKWh(ids: prefs?.solarIDs ?? [], hours: hours)
+        let batteryOut = sumKWh(ids: prefs?.batteryFromIDs ?? [], hours: hours)
+        let batteryIn = sumKWh(ids: prefs?.batteryToIDs ?? [], hours: hours)
+        let home = max(0, grid + max(0, max(0, solar - returned) + batteryOut - batteryIn))
 
         return Button {
             store.selectedTab = .energy
         } label: {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Label(card.title ?? "Energy Distribution", systemImage: "point.3.connected.trianglepath.dotted")
+                    Label(store.displayTemplateText(card.title) ?? "Energy Distribution", systemImage: "point.3.connected.trianglepath.dotted")
                         .font(HATypography.cardTitle)
                     Spacer()
                     Image(systemName: "arrow.up.right")
@@ -119,14 +130,39 @@ struct EnergyUsageCardView: View {
         .buttonStyle(HAFocusableSurfaceButtonStyle(accent: .haPrimary))
     }
 
-    private func selfSufficiencyGaugeCard(hours: Int) -> some View {
+    private func energyGaugeCard(hours: Int) -> some View {
         let prefs = store.energyPrefs
-        let grid = sumTotal(ids: prefs?.gridConsumptionIDs ?? [], hours: hours)
-        let returned = sumTotal(ids: prefs?.gridReturnIDs ?? [], hours: hours)
-        let solar = sumTotal(ids: prefs?.solarIDs ?? [], hours: hours)
-        let selfConsumed = max(0, solar - returned)
-        let home = max(0.01, grid + selfConsumed)
-        let pct = min(100, max(0, (selfConsumed / home) * 100.0))
+        let rawType = card.rawType.lowercased()
+        let grid = sumKWh(ids: prefs?.gridConsumptionIDs ?? [], hours: hours)
+        let returned = sumKWh(ids: prefs?.gridReturnIDs ?? [], hours: hours)
+        let solar = sumKWh(ids: prefs?.solarIDs ?? [], hours: hours)
+        let batteryOut = sumKWh(ids: prefs?.batteryFromIDs ?? [], hours: hours)
+        let batteryIn = sumKWh(ids: prefs?.batteryToIDs ?? [], hours: hours)
+        let selfConsumedSolar = max(0, solar - returned)
+        let netSelf = max(0, selfConsumedSolar + batteryOut - batteryIn)
+        let home = max(0.01, grid + netSelf)
+
+        let (defaultTitle, valueLabel, progress, tint): (String, String, Double, Color) = {
+            if rawType.contains("solar-consumed") {
+                let pct = solar > 0.01 ? min(100, max(0, (selfConsumedSolar / solar) * 100.0)) : 0
+                return ("Self-Consumed Solar", "\(Int(pct.rounded()))%", pct / 100.0, .haActiveAmber)
+            }
+            if rawType.contains("grid-neutrality") {
+                let net = returned - grid
+                let span = max(0.01, grid + returned)
+                let norm = min(1, max(0, (net + span) / (2 * span)))
+                let sign = net >= 0 ? "+" : ""
+                return ("Grid Neutrality", "\(sign)\(net.formatted(.number.precision(.fractionLength(0...1))))", norm, net >= 0 ? .haSuccess : .haPrimary)
+            }
+            if rawType.contains("carbon") {
+                let lowCarbonShare = min(100, max(0, (netSelf / home) * 100.0))
+                return ("Low-Carbon Home Share", "\(Int(lowCarbonShare.rounded()))%", lowCarbonShare / 100.0, .haSuccess)
+            }
+            let pct = min(100, max(0, (netSelf / home) * 100.0))
+            return ("Self-Sufficiency", "\(Int(pct.rounded()))%", pct / 100.0, .haSuccess)
+        }()
+
+        let resolvedTitle = store.displayTemplateText(card.title) ?? defaultTitle
 
         return Button {
             store.selectedTab = .energy
@@ -138,34 +174,53 @@ struct EnergyUsageCardView: View {
                         .stroke(Color.white.opacity(0.12), style: StrokeStyle(lineWidth: 10, lineCap: .round))
                         .rotationEffect(.degrees(90))
                     Circle()
-                        .trim(from: 0.15, to: 0.15 + 0.70 * (pct / 100.0))
-                        .stroke(Color.haSuccess, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                        .trim(from: 0.15, to: 0.15 + 0.70 * min(max(progress, 0), 1))
+                        .stroke(tint, style: StrokeStyle(lineWidth: 10, lineCap: .round))
                         .rotationEffect(.degrees(90))
-                    Text("\(Int(pct.rounded()))%")
-                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                    Text(valueLabel)
+                        .font(HATypography.cardTitle.monospacedDigit())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 }
                 .frame(width: 96, height: 96)
 
-                Text(card.title ?? "Self-Sufficiency")
+                Text(resolvedTitle)
                     .font(HATypography.tilePrimary)
                     .lineLimit(1)
             }
             .padding(HATVMetrics.cardPadding)
             .frame(maxWidth: .infinity)
         }
-        .buttonStyle(HAFocusableSurfaceButtonStyle(accent: .haSuccess))
+        .buttonStyle(HAFocusableSurfaceButtonStyle(accent: tint))
+        .accessibilityLabel("\(resolvedTitle): \(valueLabel)")
     }
 
     private func usageGraphCard(hours: Int) -> some View {
         let prefs = store.energyPrefs
         let bucketUnit: Calendar.Component = hours <= 48 ? .hour : .day
-        let gridSeries = sumBuckets(ids: prefs?.gridConsumptionIDs ?? [], category: "Grid", color: .haPrimary, hours: hours, unit: bucketUnit)
-        let solarSeries = sumBuckets(ids: prefs?.solarIDs ?? [], category: "Solar", color: .haActiveAmber, hours: hours, unit: bucketUnit)
-        let returnSeries = sumBuckets(ids: prefs?.gridReturnIDs ?? [], category: "Returned", color: .haMediaPurple, hours: hours, unit: bucketUnit)
+        let gridDict = bucketDictionary(ids: prefs?.gridConsumptionIDs ?? [], hours: hours, unit: bucketUnit, normalizeToKWh: true)
+        let solarDict = bucketDictionary(ids: prefs?.solarIDs ?? [], hours: hours, unit: bucketUnit, normalizeToKWh: true)
+        let returnDict = bucketDictionary(ids: prefs?.gridReturnIDs ?? [], hours: hours, unit: bucketUnit, normalizeToKWh: true)
 
-        let totalGrid = gridSeries.reduce(0) { $0 + max(0, $1.kWh) }
-        let totalSolar = solarSeries.reduce(0) { $0 + max(0, $1.kWh) }
-        let allBuckets = gridSeries + solarSeries + returnSeries
+        let totalGrid = gridDict.values.reduce(0, +)
+        let totalSolar = solarDict.values.reduce(0, +)
+        let allDates = Set(gridDict.keys).union(solarDict.keys).union(returnDict.keys).sorted()
+        var allBuckets: [EnergyBucket] = []
+        for date in allDates {
+            let gVal = gridDict[date] ?? 0
+            let sVal = solarDict[date] ?? 0
+            let rVal = returnDict[date] ?? 0
+            let selfSolar = max(0, sVal - rVal)
+            if gVal > 0 {
+                allBuckets.append(EnergyBucket(id: "g-\(date.timeIntervalSince1970)", timestamp: date, category: "Grid", value: gVal, color: .haPrimary))
+            }
+            if selfSolar > 0 {
+                allBuckets.append(EnergyBucket(id: "s-\(date.timeIntervalSince1970)", timestamp: date, category: "Solar", value: selfSolar, color: .haActiveAmber))
+            }
+            if rVal > 0 {
+                allBuckets.append(EnergyBucket(id: "r-\(date.timeIntervalSince1970)", timestamp: date, category: "Returned", value: -rVal, color: .haMediaPurple))
+            }
+        }
 
         return HACardSurface {
             VStack(alignment: .leading, spacing: 14) {
@@ -174,7 +229,7 @@ struct EnergyUsageCardView: View {
                         .font(.system(size: 20, weight: .semibold))
                         .foregroundStyle(.haActiveAmber)
 
-                    Text(card.title ?? "Energy Usage")
+                    Text(store.displayTemplateText(card.title) ?? "Energy Usage")
                         .font(HATypography.cardTitle)
                         .lineLimit(1)
 
@@ -190,7 +245,7 @@ struct EnergyUsageCardView: View {
                     Chart(allBuckets) { item in
                         BarMark(
                             x: .value("Time", item.timestamp, unit: bucketUnit),
-                            y: .value("kWh", item.kWh)
+                            y: .value("kWh", item.value)
                         )
                         .foregroundStyle(item.color)
                         .cornerRadius(3)
@@ -206,22 +261,34 @@ struct EnergyUsageCardView: View {
                     }
                     .frame(height: 150)
                 } else {
-                    devicesSummaryCard(hours: hours)
+                    devicesSummaryCard(hours: hours, embedded: true)
                 }
             }
         }
+        .haFocusableReadingSurface()
     }
 
     private func singleSourceGraph(
         title: String,
         icon: String,
         ids: [String],
+        unit: String,
+        normalizeToKWh: Bool,
         tint: Color,
         hours: Int
     ) -> some View {
         let bucketUnit: Calendar.Component = hours <= 48 ? .hour : .day
-        let series = sumBuckets(ids: ids, category: title, color: tint, hours: hours, unit: bucketUnit)
-        let total = series.reduce(0) { $0 + max(0, $1.kWh) }
+        let dict = bucketDictionary(ids: ids, hours: hours, unit: bucketUnit, normalizeToKWh: normalizeToKWh)
+        let series = dict.keys.sorted().map { date in
+            EnergyBucket(
+                id: "\(title)-\(date.timeIntervalSince1970)",
+                timestamp: date,
+                category: title,
+                value: dict[date] ?? 0,
+                color: tint
+            )
+        }
+        let total = dict.values.reduce(0, +)
 
         return HACardSurface {
             VStack(alignment: .leading, spacing: 12) {
@@ -231,7 +298,7 @@ struct EnergyUsageCardView: View {
                     Text(title)
                         .font(HATypography.cardTitle)
                     Spacer()
-                    Text("\(total.formatted(.number.precision(.fractionLength(0...1)))) kWh")
+                    Text("\(total.formatted(.number.precision(.fractionLength(0...1)))) \(unit)")
                         .font(HATypography.callout.monospacedDigit())
                         .foregroundStyle(tint)
                 }
@@ -240,7 +307,7 @@ struct EnergyUsageCardView: View {
                     Chart(series) { item in
                         BarMark(
                             x: .value("Time", item.timestamp, unit: bucketUnit),
-                            y: .value("Value", item.kWh)
+                            y: .value(unit, item.value)
                         )
                         .foregroundStyle(tint)
                         .cornerRadius(3)
@@ -250,49 +317,57 @@ struct EnergyUsageCardView: View {
                 }
             }
         }
+        .haFocusableReadingSurface()
     }
 
-    private func devicesSummaryCard(hours: Int) -> some View {
+    @ViewBuilder
+    private func devicesSummaryCard(hours: Int, embedded: Bool) -> some View {
         let configured = store.energyPrefs?.deviceConsumption ?? []
         let rows: [(id: String, name: String, text: String)] = if !configured.isEmpty {
             configured.prefix(6).map { dev in
-                let val = sumTotal(ids: [dev.statConsumption], hours: hours)
+                let val = sumKWh(ids: [dev.statConsumption], hours: hours)
                 let name = dev.name ?? store.entity(for: dev.statConsumption)?.friendlyName ?? dev.statConsumption
                 return (dev.statConsumption, name, "\(val.formatted(.number.precision(.fractionLength(0...1)))) kWh")
             }
         } else {
             store.entities.values
-                .filter { $0.domain == .sensor && ["energy", "power"].contains($0.deviceClass ?? "") && !$0.isUnavailable }
+                .filter { $0.domain == .sensor && ["energy", "power"].contains($0.deviceClass ?? "") && !$0.isUnavailable && store.isPrimaryVisibleEntity($0.entityID) }
                 .sorted { $0.friendlyName.localizedCaseInsensitiveCompare($1.friendlyName) == .orderedAscending }
                 .prefix(5)
                 .map { ($0.entityID, $0.friendlyName, $0.formattedState) }
         }
 
-        return HACardSurface {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text(card.title ?? "Device Energy")
-                        .font(HATypography.cardTitle)
-                    Spacer()
-                    Button("Energy Tab") {
-                        store.selectedTab = .energy
-                    }
-                    .buttonStyle(HAPillButtonStyle())
+        let inner = VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(store.displayTemplateText(card.title) ?? "Device Energy")
+                    .font(HATypography.cardTitle)
+                Spacer()
+                Button("Energy Tab") {
+                    store.selectedTab = .energy
                 }
+                .buttonStyle(HAPillButtonStyle())
+            }
 
-                ForEach(rows, id: \.id) { row in
-                    HStack {
-                        Text(row.name)
-                            .font(HATypography.tileSecondary)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                        Spacer()
-                        Text(row.text)
-                            .font(HATypography.captionBold.monospacedDigit())
-                            .foregroundStyle(.primary)
-                    }
-                    .padding(.vertical, 3)
+            ForEach(rows, id: \.id) { row in
+                HStack {
+                    Text(row.name)
+                        .font(HATypography.tileSecondary)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Spacer()
+                    Text(row.text)
+                        .font(HATypography.captionBold.monospacedDigit())
+                        .foregroundStyle(.primary)
                 }
+                .padding(.vertical, 3)
+            }
+        }
+
+        if embedded {
+            inner
+        } else {
+            HACardSurface {
+                inner
             }
         }
     }
@@ -327,39 +402,38 @@ struct EnergyUsageCardView: View {
         .background(tint.opacity(0.14), in: Capsule())
     }
 
-    private func sumTotal(ids: [String], hours: Int) -> Double {
+    private func sumKWh(ids: [String], hours: Int) -> Double {
         ids.reduce(0) { acc, id in
-            let pts = store.energySeries(for: id, hours: hours)
+            let pts = store.normalizedEnergyKWhSeries(for: id, hours: hours)
             return acc + pts.reduce(0) { $0 + max(0, $1.value) }
         }
     }
 
-    private func sumBuckets(
+    private func bucketDictionary(
         ids: [String],
-        category: String,
-        color: Color,
         hours: Int,
-        unit: Calendar.Component
-    ) -> [EnergyBucket] {
+        unit: Calendar.Component,
+        normalizeToKWh: Bool
+    ) -> [Date: Double] {
         var totals: [Date: Double] = [:]
         let calendar = Calendar.current
         for id in ids {
-            let points = store.energySeries(for: id, hours: hours)
+            let points = normalizeToKWh
+                ? store.normalizedEnergyKWhSeries(for: id, hours: hours)
+                : store.energySeries(for: id, hours: hours)
             for pt in points {
                 let b = calendar.dateInterval(of: unit, for: pt.timestamp)?.start ?? pt.timestamp
                 totals[b, default: 0] += max(0, pt.value)
             }
         }
-        return totals.keys.sorted().map { date in
-            let val = totals[date] ?? 0
-            return EnergyBucket(
-                id: "\(category)-\(date.timeIntervalSince1970)",
-                timestamp: date,
-                category: category,
-                kWh: category == "Returned" ? -val : val,
-                color: color
-            )
+        return totals
+    }
+
+    private func resourceUnit(for id: String?, fallback: String) -> String {
+        guard let id, let unit = store.entity(for: id)?.unitOfMeasurement, !unit.isEmpty else {
+            return fallback
         }
+        return unit
     }
 }
 

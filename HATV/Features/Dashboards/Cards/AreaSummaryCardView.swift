@@ -5,8 +5,8 @@ import HATVModels
 import SwiftUI
 
 /// Renders Home Assistant `area` cards and HACS `custom:room-summary-card` tiles with live room
-/// temperature/humidity, inline thermostat `-` / setpoint / `+` controls right on the room card,
-/// optional `show_camera` backdrop, active light badges, quick entity toggles, and subview navigation.
+/// temperature/humidity, inline single & dual-setpoint thermostat controls right on the room card,
+/// optional bounds-locked `show_camera` backdrop, active light badges, quick entity toggles, and subview navigation.
 struct AreaSummaryCardView: View {
     let card: LovelaceCardConfig
     @Bindable var store: AppStore
@@ -27,7 +27,6 @@ struct AreaSummaryCardView: View {
         let configuredSensorIDs = stringEntityIDs(from: card.raw["sensors"])
         let configuredSensors = configuredSensorIDs.compactMap(store.entity(for:))
 
-        // Discover primary thermostat/climate entity for this room so users can see & adjust heating directly on the dashboard!
         let roomClimate: HAEntitySnapshot? = {
             if let primaryEntity, primaryEntity.domain == .climate { return primaryEntity }
             if let explicitRow = card.entities.compactMap({ store.entity(for: $0.entityID) }).first(where: { $0.domain == .climate }) {
@@ -61,7 +60,7 @@ struct AreaSummaryCardView: View {
             ?? primaryEntity?.friendlyName
             ?? card.areaID?.replacingOccurrences(of: "_", with: " ").capitalized
             ?? "Room"
-        let displayTitle = store.resolveTemplateText(rawTitle) ?? rawTitle
+        let displayTitle = store.displayTemplateText(rawTitle) ?? rawTitle
         let areaPictureSource = card.imagePath ?? area?.picture
 
         let symbol = HAIconResolver.symbolName(
@@ -84,60 +83,72 @@ struct AreaSummaryCardView: View {
                         await handlePrimaryTap(area: area, primaryEntity: primaryEntity)
                     }
                 } label: {
-                    ZStack(alignment: .bottomLeading) {
-                        if let roomCamera {
-                            LiveCameraSnapshotView(entityID: roomCamera.entityID, store: store, refreshInterval: 8.0)
-                                .opacity(0.42)
-                            LinearGradient(colors: [.black.opacity(0.35), .black.opacity(0.82)], startPoint: .top, endPoint: .bottom)
-                        } else if let areaPictureSource, !areaPictureSource.isEmpty {
-                            HAAuthenticatedImageView(source: areaPictureSource, store: store)
-                                .opacity(0.36)
-                            LinearGradient(colors: [.black.opacity(0.35), .black.opacity(0.82)], startPoint: .top, endPoint: .bottom)
-                        }
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(alignment: .center, spacing: 10) {
+                            Circle()
+                                .fill(isRoomActive ? accent.opacity(0.22) : Color.white.opacity(0.08))
+                                .frame(width: 42, height: 42)
+                                .overlay {
+                                    Image(systemName: symbol)
+                                        .font(.system(size: 20, weight: .semibold))
+                                        .foregroundStyle(isRoomActive ? accent : Color.secondary)
+                                }
 
-                        VStack(alignment: .leading, spacing: 12) {
-                            HStack(alignment: .center, spacing: 10) {
-                                Circle()
-                                    .fill(isRoomActive ? accent.opacity(0.22) : Color.white.opacity(0.08))
-                                    .frame(width: 42, height: 42)
-                                    .overlay {
-                                        Image(systemName: symbol)
-                                            .font(.system(size: 20, weight: .semibold))
-                                            .foregroundStyle(isRoomActive ? accent : Color.secondary)
-                                    }
+                            Spacer(minLength: 4)
 
-                                Spacer(minLength: 4)
-
-                                HStack(spacing: 6) {
-                                    if lightsOn > 0 {
-                                        miniBadge(icon: "lightbulb.fill", text: "\(lightsOn)", tint: .haActiveAmber)
-                                    }
-                                    if climateHeating {
-                                        miniBadge(icon: "flame.fill", text: roomClimate?.targetTemperature.map { "\($0.formatted(.number.precision(.fractionLength(0...1))))°" }, tint: .haClimateHeat)
-                                    } else if climateCooling {
-                                        miniBadge(icon: "snowflake", text: roomClimate?.targetTemperature.map { "\($0.formatted(.number.precision(.fractionLength(0...1))))°" }, tint: .haClimateCool)
-                                    }
-                                    if openAlert {
-                                        miniBadge(icon: "sensor.tag.radiowaves.forward.fill", text: nil, tint: .haWarning)
-                                    }
+                            HStack(spacing: 6) {
+                                if lightsOn > 0 {
+                                    miniBadge(icon: "lightbulb.fill", text: "\(lightsOn)", tint: .haActiveAmber)
+                                }
+                                if climateHeating {
+                                    miniBadge(
+                                        icon: "flame.fill",
+                                        text: climateTargetShortText(roomClimate),
+                                        tint: .haClimateHeat
+                                    )
+                                } else if climateCooling {
+                                    miniBadge(
+                                        icon: "snowflake",
+                                        text: climateTargetShortText(roomClimate),
+                                        tint: .haClimateCool
+                                    )
+                                }
+                                if openAlert {
+                                    miniBadge(icon: "sensor.tag.radiowaves.forward.fill", text: nil, tint: .haWarning)
                                 }
                             }
+                        }
 
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(displayTitle)
-                                    .font(HATypography.cardTitle)
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(displayTitle)
+                                .font(HATypography.cardTitle)
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
 
-                                Text(secondaryLine(temp: tempText, humidity: humidityText, climate: roomClimate, areaEntities: areaEntities, lightsOn: lightsOn))
-                                    .font(HATypography.tileSecondary)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
+                            Text(secondaryLine(temp: tempText, humidity: humidityText, climate: roomClimate, areaEntities: areaEntities, lightsOn: lightsOn))
+                                .font(HATypography.tileSecondary)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, minHeight: 112, alignment: .bottomLeading)
+                    .background {
+                        if let roomCamera {
+                            ZStack {
+                                LiveCameraSnapshotView(entityID: roomCamera.entityID, store: store, refreshInterval: 8.0)
+                                    .opacity(0.42)
+                                LinearGradient(colors: [.black.opacity(0.35), .black.opacity(0.84)], startPoint: .top, endPoint: .bottom)
+                            }
+                        } else if let areaPictureSource, !areaPictureSource.isEmpty {
+                            ZStack {
+                                HAAuthenticatedImageView(source: areaPictureSource, store: store)
+                                    .opacity(0.36)
+                                LinearGradient(colors: [.black.opacity(0.35), .black.opacity(0.84)], startPoint: .top, endPoint: .bottom)
                             }
                         }
-                        .padding(14)
-                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .clipped()
                 }
                 .buttonStyle(
                     HAFocusableSurfaceButtonStyle(
@@ -146,8 +157,24 @@ struct AreaSummaryCardView: View {
                         fillOpacity: 0.01
                     )
                 )
+                .contextMenu {
+                    if let hold = card.holdAction {
+                        Button {
+                            Task { await store.executeLovelaceAction(hold, fallbackEntityID: primaryEntity?.entityID) }
+                        } label: {
+                            Label("Room Action", systemImage: "ellipsis.circle")
+                        }
+                    } else if let area {
+                        Button {
+                            store.selectedAreaID = area.areaID
+                            store.selectedTab = .areas
+                        } label: {
+                            Label("Open \(area.name)", systemImage: "square.split.bottomrightquarter")
+                        }
+                    }
+                }
 
-                // Direct Inline Room Thermostat Control Strip (adjust target setpoint or open thermostat dial right from the room card!)
+                // Direct Inline Room Thermostat Control Strip
                 if let climate = roomClimate {
                     Divider()
                         .overlay(Color.white.opacity(0.07))
@@ -179,9 +206,10 @@ struct AreaSummaryCardView: View {
                                     .frame(maxWidth: .infinity, minHeight: 28)
                             }
                             .buttonStyle(HAPillButtonStyle(isSelected: entity.isActive, tint: entityAccent, cornerRadius: 8))
+                            .accessibilityLabel("\(entity.friendlyName): \(entity.formattedState)")
                             .contextMenu {
                                 Button {
-                                    store.moreInfoPresentation = .init(entityID: entity.entityID)
+                                    Task { await store.executeHoldAction(row.holdAction, fallbackEntityID: entity.entityID) }
                                 } label: {
                                     Label(entity.friendlyName, systemImage: "slider.horizontal.3")
                                 }
@@ -194,6 +222,17 @@ struct AreaSummaryCardView: View {
             }
         }
         .focusSection()
+    }
+
+    private func climateTargetShortText(_ climate: HAEntitySnapshot?) -> String? {
+        guard let climate else { return nil }
+        if let target = climate.targetTemperature {
+            return "\(target.formatted(.number.precision(.fractionLength(0...1))))°"
+        }
+        if let low = climate.targetTemperatureLow, let high = climate.targetTemperatureHigh {
+            return "\(low.formatted(.number.precision(.fractionLength(0...1))))–\(high.formatted(.number.precision(.fractionLength(0...1))))°"
+        }
+        return nil
     }
 
     private func inlineRoomThermostatBar(climate: HAEntitySnapshot) -> some View {
@@ -219,6 +258,7 @@ struct AreaSummaryCardView: View {
                         .font(.system(size: 12, weight: .bold))
                 }
                 .buttonStyle(HAPillButtonStyle(cornerRadius: 8))
+                .accessibilityLabel("Decrease \(climate.friendlyName) temperature")
             }
 
             Button {
@@ -229,6 +269,9 @@ struct AreaSummaryCardView: View {
                         .font(.system(size: 12, weight: .semibold))
                     if let target {
                         Text("\(target.formatted(.number.precision(.fractionLength(0...1))))\(unit)")
+                            .monospacedDigit()
+                    } else if let low = climate.targetTemperatureLow, let high = climate.targetTemperatureHigh {
+                        Text("\(low.formatted(.number.precision(.fractionLength(0...1))))–\(high.formatted(.number.precision(.fractionLength(0...1))))\(unit)")
                             .monospacedDigit()
                     } else {
                         Text(climate.formattedState)
@@ -258,6 +301,7 @@ struct AreaSummaryCardView: View {
                         .font(.system(size: 12, weight: .bold))
                 }
                 .buttonStyle(HAPillButtonStyle(isSelected: climate.isActive, tint: climateTint, cornerRadius: 8))
+                .accessibilityLabel("Increase \(climate.friendlyName) temperature")
             }
         }
         .padding(.horizontal, 12)
@@ -346,15 +390,15 @@ struct AreaSummaryCardView: View {
         var parts: [String] = []
         if let temp { parts.append(temp) }
         if let humidity { parts.append(humidity) }
-        if let target = climate?.targetTemperature, climate?.isActive == true {
-            parts.append("→ \(target.formatted(.number.precision(.fractionLength(0...1))))\(climate?.temperatureUnit ?? "°")")
+        if let targetText = climateTargetShortText(climate), climate?.isActive == true {
+            parts.append("→ \(targetText)")
         }
         if parts.isEmpty {
             if lightsOn > 0 {
                 parts.append("\(lightsOn) light\(lightsOn == 1 ? "" : "s") on")
             } else if !areaEntities.isEmpty {
-                parts.append("\(areaEntities.count) devices")
-            } else if let subtitle = card.subtitle.flatMap(store.resolveTemplateText(_:)) ?? card.subtitle {
+                parts.append("\(areaEntities.count) entities")
+            } else if let subtitle = store.displayTemplateText(card.subtitle) {
                 parts.append(subtitle)
             } else {
                 parts.append("Tap to open")

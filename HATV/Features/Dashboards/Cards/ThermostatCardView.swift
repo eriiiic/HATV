@@ -5,7 +5,7 @@ import HATVModels
 import SwiftUI
 
 /// Authentic Home Assistant `hui-thermostat-card`, `custom:mushroom-climate-card`, and `custom:better-thermostat-ui-card`
-/// providing **full direct dashboard & room control** (270° horseshoe dial, `-`/`+` target setpoint buttons,
+/// providing **full direct dashboard & room control** (270° horseshoe dial, `-`/`+` single & dual-setpoint controls,
 /// HVAC mode selector, and Preset mode pills like Eco/Comfort/Away) without needing to open the More-Info popup.
 struct ThermostatCardView: View {
     let card: LovelaceCardConfig
@@ -51,6 +51,8 @@ struct ThermostatCardView: View {
         let progress = target.map { min(max(($0 - minTemp) / (maxTemp - minTemp), 0), 1) } ?? 0
         let unit = entity?.temperatureUnit ?? "°"
         let hasLiveEntity = entity != nil && entity?.isUnavailable == false
+        let svcDomain = entity?.domain == .waterHeater ? "water_heater" : "climate"
+
         let primaryText: String = {
             guard hasLiveEntity else { return "—" }
             if card.showCurrentAsPrimary, let curr = entity?.currentTemperature {
@@ -68,13 +70,14 @@ struct ThermostatCardView: View {
         let hvacModes = entity?.hvacModes ?? []
         let presets = entity?.attributes["preset_modes"]?.arrayValue?.compactMap(\.stringValue) ?? []
         let currentPreset = entity?.attributes["preset_mode"]?.stringValue
+        let resolvedTitle = store.displayTemplateText(card.title) ?? entity?.friendlyName ?? "Thermostat"
 
         return HACardSurface(tint: entity?.isActive == true ? accent : nil) {
             VStack(spacing: 14) {
                 // Header
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(card.title ?? entity?.friendlyName ?? "Thermostat")
+                        Text(resolvedTitle)
                             .font(HATypography.cardTitle)
                             .foregroundStyle(Color.primary)
                             .lineLimit(1)
@@ -109,17 +112,18 @@ struct ThermostatCardView: View {
                             Image(systemName: "slider.horizontal.3")
                         }
                         .buttonStyle(HAPillButtonStyle())
+                        .accessibilityLabel("More controls for \(resolvedTitle)")
                     }
                 }
 
-                // Center Dial + Flanking - / + Setpoint Controls
+                // Center Dial + Single or Dual Setpoint Controls
                 HStack(spacing: 18) {
                     if let entity, hasLiveEntity, let currentTarget = entity.targetTemperature {
                         Button {
                             let next = max(minTemp, currentTarget - entity.temperatureStep)
                             Task {
                                 await store.callService(
-                                    domain: "climate",
+                                    domain: svcDomain,
                                     service: "set_temperature",
                                     entityIDs: [entity.entityID],
                                     data: ["temperature": .number(next)]
@@ -131,25 +135,7 @@ struct ThermostatCardView: View {
                                 .frame(width: 22, height: 22)
                         }
                         .buttonStyle(HAPillButtonStyle(cornerRadius: 999))
-                    } else if let entity, hasLiveEntity, let low = entity.targetTemperatureLow, let high = entity.targetTemperatureHigh {
-                        Button {
-                            Task {
-                                await store.callService(
-                                    domain: "climate",
-                                    service: "set_temperature",
-                                    entityIDs: [entity.entityID],
-                                    data: [
-                                        "target_temp_low": .number(max(minTemp, low - entity.temperatureStep)),
-                                        "target_temp_high": .number(high),
-                                    ]
-                                )
-                            }
-                        } label: {
-                            Image(systemName: "minus")
-                                .font(.system(size: 16, weight: .bold))
-                                .frame(width: 22, height: 22)
-                        }
-                        .buttonStyle(HAPillButtonStyle(cornerRadius: 999))
+                        .accessibilityLabel("Decrease target temperature")
                     }
 
                     ZStack {
@@ -190,14 +176,16 @@ struct ThermostatCardView: View {
                         }
                         .padding(.horizontal, 12)
                     }
-                    .frame(width: 168, height: 168)
+                    .frame(width: 172, height: 172)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("\(resolvedTitle): \(primaryText)")
 
                     if let entity, hasLiveEntity, let currentTarget = entity.targetTemperature {
                         Button {
                             let next = min(maxTemp, currentTarget + entity.temperatureStep)
                             Task {
                                 await store.callService(
-                                    domain: "climate",
+                                    domain: svcDomain,
                                     service: "set_temperature",
                                     entityIDs: [entity.entityID],
                                     data: ["temperature": .number(next)]
@@ -209,30 +197,89 @@ struct ThermostatCardView: View {
                                 .frame(width: 22, height: 22)
                         }
                         .buttonStyle(HAPillButtonStyle(isSelected: true, tint: accent, cornerRadius: 999))
-                    } else if let entity, hasLiveEntity, let low = entity.targetTemperatureLow, let high = entity.targetTemperatureHigh {
-                        Button {
-                            Task {
-                                await store.callService(
-                                    domain: "climate",
-                                    service: "set_temperature",
-                                    entityIDs: [entity.entityID],
-                                    data: [
-                                        "target_temp_low": .number(low),
-                                        "target_temp_high": .number(min(maxTemp, high + entity.temperatureStep)),
-                                    ]
-                                )
+                        .accessibilityLabel("Increase target temperature")
+                    }
+                }
+
+                // Independent Low & High controls when in dual-setpoint `heat_cool` mode
+                if let entity,
+                   hasLiveEntity,
+                   entity.targetTemperature == nil,
+                   let low = entity.targetTemperatureLow,
+                   let high = entity.targetTemperatureHigh {
+                    HStack(spacing: 12) {
+                        HStack(spacing: 6) {
+                            Text("Low")
+                                .font(HATypography.overline)
+                                .foregroundStyle(Color.haClimateHeat)
+                            Button("-") {
+                                let nextLow = max(minTemp, low - entity.temperatureStep)
+                                Task {
+                                    await store.callService(
+                                        domain: "climate",
+                                        service: "set_temperature",
+                                        entityIDs: [entity.entityID],
+                                        data: ["target_temp_low": .number(nextLow), "target_temp_high": .number(high)]
+                                    )
+                                }
                             }
-                        } label: {
-                            Image(systemName: "plus")
-                                .font(.system(size: 16, weight: .bold))
-                                .frame(width: 22, height: 22)
+                            .buttonStyle(HAPillButtonStyle())
+                            .accessibilityLabel("Decrease heat setpoint")
+
+                            Button("+") {
+                                let nextLow = min(high - entity.temperatureStep, low + entity.temperatureStep)
+                                Task {
+                                    await store.callService(
+                                        domain: "climate",
+                                        service: "set_temperature",
+                                        entityIDs: [entity.entityID],
+                                        data: ["target_temp_low": .number(nextLow), "target_temp_high": .number(high)]
+                                    )
+                                }
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haClimateHeat))
+                            .accessibilityLabel("Increase heat setpoint")
                         }
-                        .buttonStyle(HAPillButtonStyle(isSelected: true, tint: accent, cornerRadius: 999))
+
+                        Spacer(minLength: 4)
+
+                        HStack(spacing: 6) {
+                            Text("High")
+                                .font(HATypography.overline)
+                                .foregroundStyle(Color.haClimateCool)
+                            Button("-") {
+                                let nextHigh = max(low + entity.temperatureStep, high - entity.temperatureStep)
+                                Task {
+                                    await store.callService(
+                                        domain: "climate",
+                                        service: "set_temperature",
+                                        entityIDs: [entity.entityID],
+                                        data: ["target_temp_low": .number(low), "target_temp_high": .number(nextHigh)]
+                                    )
+                                }
+                            }
+                            .buttonStyle(HAPillButtonStyle())
+                            .accessibilityLabel("Decrease cool setpoint")
+
+                            Button("+") {
+                                let nextHigh = min(maxTemp, high + entity.temperatureStep)
+                                Task {
+                                    await store.callService(
+                                        domain: "climate",
+                                        service: "set_temperature",
+                                        entityIDs: [entity.entityID],
+                                        data: ["target_temp_low": .number(low), "target_temp_high": .number(nextHigh)]
+                                    )
+                                }
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haClimateCool))
+                            .accessibilityLabel("Increase cool setpoint")
+                        }
                     }
                 }
 
                 // Direct HVAC Mode Selector right on the card
-                if let entity, !hvacModes.isEmpty,
+                if let entity, entity.domain == .climate, !hvacModes.isEmpty,
                    !card.features.contains(where: { if case .climateHvacModes = $0 { return true }; return false }) {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
@@ -261,7 +308,7 @@ struct ThermostatCardView: View {
                 }
 
                 // Direct Preset Modes (`Comfort`, `Eco`, `Away`, `Frost`, etc.) right on the card
-                if let entity, !presets.isEmpty,
+                if let entity, entity.domain == .climate, !presets.isEmpty,
                    !card.features.contains(where: { if case .climatePresetModes = $0 { return true }; return false }) {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
@@ -300,11 +347,18 @@ struct ThermostatCardView: View {
             (entity.hvacAction ?? entity.state).replacingOccurrences(of: "_", with: " ").capitalized,
             currentPreset.map { $0.replacingOccurrences(of: "_", with: " ").capitalized },
         ].compactMap { $0 }
+        let resolvedTitle = store.displayTemplateText(card.title) ?? entity.friendlyName
 
         return HACardSurface(tint: entity.isActive ? accent : nil, padding: 12) {
             VStack(alignment: .leading, spacing: 10) {
                 Button {
-                    store.moreInfoPresentation = .init(entityID: entity.entityID)
+                    Task {
+                        if let tap = card.tapAction {
+                            await store.executeLovelaceAction(tap, fallbackEntityID: entity.entityID)
+                        } else {
+                            store.moreInfoPresentation = .init(entityID: entity.entityID)
+                        }
+                    }
                 } label: {
                     HStack(spacing: 12) {
                         Circle()
@@ -320,7 +374,7 @@ struct ThermostatCardView: View {
                             }
 
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(card.title ?? entity.friendlyName)
+                            Text(resolvedTitle)
                                 .font(HATypography.tilePrimary)
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
@@ -335,6 +389,13 @@ struct ThermostatCardView: View {
                     .padding(4)
                 }
                 .buttonStyle(HAFocusableSurfaceButtonStyle(accent: accent, cornerRadius: 10, fillOpacity: 0.01))
+                .contextMenu {
+                    Button {
+                        Task { await store.executeHoldAction(card.holdAction, fallbackEntityID: entity.entityID) }
+                    } label: {
+                        Label("More Info & Controls", systemImage: "slider.horizontal.3")
+                    }
+                }
 
                 CardFeaturesBarView(features: card.features, entity: entity, store: store)
 

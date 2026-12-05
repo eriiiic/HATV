@@ -1342,8 +1342,18 @@ final class AppStore {
             await callService(domain: "input_button", service: "press", entityIDs: [entity.entityID])
         case .camera:
             presentCamera(entityID: entity.entityID)
+        case .siren:
+            await callService(domain: "homeassistant", service: "toggle", entityIDs: [entity.entityID])
         default:
             moreInfoPresentation = MoreInfoPresentation(entityID: entity.entityID)
+        }
+    }
+
+    func executeHoldAction(_ holdAction: LovelaceAction?, fallbackEntityID: String?) async {
+        if let holdAction {
+            await executeLovelaceAction(holdAction, fallbackEntityID: fallbackEntityID)
+        } else if let fallbackEntityID {
+            moreInfoPresentation = MoreInfoPresentation(entityID: fallbackEntityID)
         }
     }
 
@@ -1356,22 +1366,61 @@ final class AppStore {
         }
 
         switch action {
+        case .confirmed(let inner, let customText):
+            let entityLabel = fallbackEntityID.flatMap { entities[$0]?.friendlyName }
+            let message = customText
+                ?? (entityLabel.map { "Are you sure you want to perform this action on \($0)?" }
+                    ?? "Are you sure you want to perform this action?")
+            requestConfirmation(
+                title: "Confirm Action",
+                message: message,
+                confirmTitle: "Confirm"
+            ) { [weak self] in
+                await self?.executeLovelaceAction(inner, fallbackEntityID: fallbackEntityID)
+            }
+
         case .toggle(let entityID):
             let target = entityID ?? fallbackEntityID
             if let target {
                 await callService(domain: "homeassistant", service: "toggle", entityIDs: [target])
             }
+
         case .moreInfo(let entityID):
             if let target = entityID ?? fallbackEntityID {
                 moreInfoPresentation = MoreInfoPresentation(entityID: target)
             }
+
         case .navigate(let path):
             navigateToLovelacePath(path)
-        case .performAction(let service, let targetIDs, let data):
+
+        case .performAction(let service, let targetIDs, let areaIDs, let deviceIDs, let data):
             let parts = service.split(separator: ".", maxSplits: 1).map(String.init)
             guard parts.count == 2 else { return }
-            await callService(domain: parts[0], service: parts[1], entityIDs: targetIDs, data: data)
-        case .openURL, .none, .unknown:
+            await callService(
+                domain: parts[0],
+                service: parts[1],
+                entityIDs: targetIDs,
+                areaIDs: areaIDs,
+                deviceIDs: deviceIDs,
+                data: data
+            )
+
+        case .assist(let pipelineID, _):
+            if let pipelineID, !pipelineID.isEmpty {
+                setSelectedAssistPipeline(pipelineID)
+            }
+            activeOverlay = nil
+            selectedTab = .assist
+
+        case .openURL(let url):
+            if let deepLink = HATVDeepLink(url: url) {
+                pendingDeepLink = deepLink
+                applyPendingDeepLinkIfNeeded()
+            } else {
+                navigateToLovelacePath(url.path)
+            }
+
+        case .none, .unknown:
             break
         }
     }

@@ -5,7 +5,8 @@ import HATVModels
 import SwiftUI
 
 /// Authentic Home Assistant `hui-entities-card` and `hui-entity-filter-card` (`HAEntitiesCard` in `home-assistant/iOS`)
-/// supporting `divider`, `section`, `button`/`call-service` rows, toggle switches, and inline `-`/`+` climate/number steppers.
+/// supporting `divider`, `section`, `button`/`call-service` rows, `entity-filter` `conditions:`, `auto-entities`,
+/// toggle switches, and inline `-`/`+` single & dual-setpoint climate steppers.
 struct EntitiesCardView: View {
     let card: LovelaceCardConfig
     @Bindable var store: AppStore
@@ -18,8 +19,8 @@ struct EntitiesCardView: View {
         } else {
             HACardSurface {
                 VStack(alignment: .leading, spacing: 10) {
-                    if let title = card.title, !title.isEmpty {
-                        Text(store.resolveTemplateText(title) ?? title)
+                    if let title = store.displayTemplateText(card.title), !title.isEmpty {
+                        Text(title)
                             .font(HATypography.cardTitle)
                             .foregroundStyle(.primary)
                             .lineLimit(1)
@@ -41,13 +42,25 @@ struct EntitiesCardView: View {
         if card.entities.isEmpty, let filterObj = card.raw["filter"]?.objectValue {
             return evaluateAutoEntitiesFilter(filterObj)
         }
-        guard card.kind == .entityFilter, !card.stateFilter.isEmpty else {
+        guard card.kind == .entityFilter else {
             return card.entities
         }
-        let allowed = Set(card.stateFilter.map { $0.lowercased() })
+        let allowedStates = Set(card.stateFilter.map { $0.lowercased() })
+        let filterConds = card.entityFilterConditions
+        guard !allowedStates.isEmpty || !filterConds.isEmpty else {
+            return card.entities
+        }
+
         return card.entities.filter { row in
-            guard let state = store.entity(for: row.entityID)?.state.lowercased() else { return false }
-            return allowed.contains(state)
+            guard let snap = store.entity(for: row.entityID) else { return false }
+            if !allowedStates.isEmpty, !allowedStates.contains(snap.state.lowercased()) {
+                return false
+            }
+            if !filterConds.isEmpty,
+               !filterConds.allSatisfy({ $0.isSatisfied(candidateEntity: snap, using: store.entity(for:)) }) {
+                return false
+            }
+            return true
         }
     }
 
@@ -58,7 +71,11 @@ struct EntitiesCardView: View {
 
         var matched: [HAEntitySnapshot] = []
         for rule in includes {
+            let hasExplicitPattern = rule["entity_id"]?.stringValue != nil
             for entity in store.entities.values where matchesAutoEntityRule(entity, rule: rule) {
+                if !hasExplicitPattern, !store.isPrimaryVisibleEntity(entity.entityID) {
+                    continue
+                }
                 if !matched.contains(where: { $0.entityID == entity.entityID }) {
                     matched.append(entity)
                 }
@@ -107,12 +124,13 @@ struct EntitiesCardView: View {
                 .padding(.vertical, 4)
 
         case "section":
-            if let label = row.name, !label.isEmpty {
+            if let label = store.displayTemplateText(row.name), !label.isEmpty {
                 Text(label)
                     .font(HATypography.captionBold)
                     .foregroundStyle(.secondary)
                     .padding(.top, 8)
                     .padding(.horizontal, 8)
+                    .accessibilityAddTraits(.isHeader)
             }
 
         case "button":
@@ -122,7 +140,7 @@ struct EntitiesCardView: View {
                     .foregroundStyle(.haPrimary)
                     .frame(width: 28)
 
-                Text(row.name ?? row.entityID)
+                Text(store.displayTemplateText(row.name) ?? row.entityID)
                     .font(HATypography.tilePrimary)
                     .lineLimit(1)
 
@@ -150,6 +168,7 @@ struct EntitiesCardView: View {
         let symbol = row.icon.flatMap { HAIconResolver.symbolName(forRawIcon: $0) }
             ?? entity.map(HAIconResolver.symbolName(for:))
             ?? "circle.fill"
+        let resolvedRowName = store.displayTemplateText(row.name) ?? entity?.friendlyName ?? row.entityID
         let valueText: String = {
             if let attr = row.attribute, let val = entity?.attributes[attr] {
                 return val.stringValue ?? val.doubleValue.map { "\($0)" } ?? "—"
@@ -157,11 +176,16 @@ struct EntitiesCardView: View {
             return entity?.formattedState ?? "Unavailable"
         }()
 
-        // Climate or Number rows inside an Entities card get direct inline -/+ controls right beside the row!
-        if let entity, entity.domain == .climate, let target = entity.targetTemperature {
+        if let entity, entity.domain == .climate, (entity.targetTemperature != nil || (entity.targetTemperatureLow != nil && entity.targetTemperatureHigh != nil)) {
             HStack(spacing: 8) {
                 Button {
-                    store.moreInfoPresentation = .init(entityID: entity.entityID)
+                    Task {
+                        if let tap = row.tapAction {
+                            await store.executeLovelaceAction(tap, fallbackEntityID: entity.entityID)
+                        } else {
+                            store.moreInfoPresentation = .init(entityID: entity.entityID)
+                        }
+                    }
                 } label: {
                     HStack(spacing: 12) {
                         Image(systemName: symbol)
@@ -170,7 +194,7 @@ struct EntitiesCardView: View {
                             .frame(width: 28)
 
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(row.name ?? entity.friendlyName)
+                            Text(resolvedRowName)
                                 .font(HATypography.tilePrimary)
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
@@ -186,35 +210,47 @@ struct EntitiesCardView: View {
                 }
                 .buttonStyle(HAFocusableSurfaceButtonStyle(accent: accent, cornerRadius: 10, fillOpacity: 0.01))
 
-                Button("-") {
-                    let next = max(entity.minTemperature, target - entity.temperatureStep)
-                    Task {
-                        await store.callService(
-                            domain: "climate",
-                            service: "set_temperature",
-                            entityIDs: [entity.entityID],
-                            data: ["temperature": .number(next)]
-                        )
+                if let target = entity.targetTemperature {
+                    Button("-") {
+                        let next = max(entity.minTemperature, target - entity.temperatureStep)
+                        Task {
+                            await store.callService(
+                                domain: "climate",
+                                service: "set_temperature",
+                                entityIDs: [entity.entityID],
+                                data: ["temperature": .number(next)]
+                            )
+                        }
                     }
-                }
-                .buttonStyle(HAPillButtonStyle(cornerRadius: 8))
+                    .buttonStyle(HAPillButtonStyle(cornerRadius: 8))
+                    .accessibilityLabel("Decrease \(resolvedRowName) temperature")
 
-                Text("\(target.formatted(.number.precision(.fractionLength(0...1))))\(entity.temperatureUnit)")
-                    .font(HATypography.captionBold.monospacedDigit())
-                    .frame(minWidth: 48)
+                    Text("\(target.formatted(.number.precision(.fractionLength(0...1))))\(entity.temperatureUnit)")
+                        .font(HATypography.captionBold.monospacedDigit())
+                        .frame(minWidth: 52)
 
-                Button("+") {
-                    let next = min(entity.maxTemperature, target + entity.temperatureStep)
-                    Task {
-                        await store.callService(
-                            domain: "climate",
-                            service: "set_temperature",
-                            entityIDs: [entity.entityID],
-                            data: ["temperature": .number(next)]
-                        )
+                    Button("+") {
+                        let next = min(entity.maxTemperature, target + entity.temperatureStep)
+                        Task {
+                            await store.callService(
+                                domain: "climate",
+                                service: "set_temperature",
+                                entityIDs: [entity.entityID],
+                                data: ["temperature": .number(next)]
+                            )
+                        }
                     }
+                    .buttonStyle(HAPillButtonStyle(isSelected: entity.isActive, tint: accent, cornerRadius: 8))
+                    .accessibilityLabel("Increase \(resolvedRowName) temperature")
+                } else if let low = entity.targetTemperatureLow, let high = entity.targetTemperatureHigh {
+                    Button {
+                        store.moreInfoPresentation = .init(entityID: entity.entityID)
+                    } label: {
+                        Text("\(low.formatted(.number.precision(.fractionLength(0...1))))–\(high.formatted(.number.precision(.fractionLength(0...1))))\(entity.temperatureUnit)")
+                            .monospacedDigit()
+                    }
+                    .buttonStyle(HAPillButtonStyle(isSelected: entity.isActive, tint: accent, cornerRadius: 8))
                 }
-                .buttonStyle(HAPillButtonStyle(isSelected: entity.isActive, tint: accent, cornerRadius: 8))
             }
         } else {
             Button {
@@ -229,7 +265,7 @@ struct EntitiesCardView: View {
                         .frame(width: 28)
 
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(row.name ?? entity?.friendlyName ?? row.entityID)
+                        Text(resolvedRowName)
                             .font(HATypography.tilePrimary)
                             .foregroundStyle(.primary)
                             .lineLimit(1)
@@ -238,6 +274,11 @@ struct EntitiesCardView: View {
                             Text("\(updated, style: .relative) ago")
                                 .font(HATypography.tileSecondary)
                                 .foregroundStyle(.secondary)
+                        } else if row.secondaryInfo == "entity-id" {
+                            Text(row.entityID)
+                                .font(HATypography.overline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
                         }
                     }
 
@@ -253,6 +294,7 @@ struct EntitiesCardView: View {
                                 .frame(width: 18, height: 18)
                                 .padding(.horizontal, 2)
                         }
+                        .accessibilityHidden(true)
                     } else {
                         Text(valueText)
                             .font(HATypography.bodyMedium)
@@ -264,12 +306,16 @@ struct EntitiesCardView: View {
                 .padding(.vertical, 9)
             }
             .buttonStyle(HAFocusableSurfaceButtonStyle(accent: accent, cornerRadius: 10, fillOpacity: 0.01))
+            .accessibilityValue(entity?.domain.isToggleable == true ? (entity?.isActive == true ? "On" : "Off") : valueText)
             .contextMenu {
                 Button {
-                    store.moreInfoPresentation = .init(entityID: row.entityID)
+                    Task { await store.executeHoldAction(row.holdAction, fallbackEntityID: row.entityID) }
                 } label: {
                     Label("More Info & Graph", systemImage: "chart.xyaxis.line")
                 }
+            }
+            .onPlayPauseCommand {
+                Task { await store.executeHoldAction(row.holdAction, fallbackEntityID: row.entityID) }
             }
         }
     }

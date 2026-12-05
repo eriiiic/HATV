@@ -30,8 +30,8 @@ struct StackCardView: View {
 
         if !visibleChildren.isEmpty {
             let content = VStack(alignment: .leading, spacing: 12) {
-                if let title = card.title, !title.isEmpty {
-                    HATVSectionHeader(title: store.resolveTemplateText(title) ?? title)
+                if let title = store.displayTemplateText(card.title), !title.isEmpty {
+                    HATVSectionHeader(title: title)
                 }
 
                 switch stackOrientation {
@@ -44,7 +44,7 @@ struct StackCardView: View {
                     }
 
                 case .grid:
-                    let colCount = max(1, min(card.columns ?? 3, 4))
+                    let colCount = max(1, min(card.columns ?? 3, 8))
                     let columns = Array(
                         repeating: GridItem(.flexible(), spacing: HATVMetrics.gridSpacing, alignment: .top),
                         count: colCount

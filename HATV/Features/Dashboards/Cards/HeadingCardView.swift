@@ -11,8 +11,9 @@ struct HeadingCardView: View {
     @Bindable var store: AppStore
 
     var body: some View {
-        let title = store.resolveTemplateText(card.title) ?? card.title ?? ""
-        let subtitle = store.resolveTemplateText(card.subtitle) ?? card.subtitle
+        let title = store.displayTemplateText(card.title) ?? ""
+        let rawSubtitle = store.displayTemplateText(card.subtitle, placeholder: "")
+        let subtitle = rawSubtitle?.isEmpty == true ? nil : rawSubtitle
         let isSubtitle = card.headingStyle == "subtitle"
 
         HStack(alignment: .center, spacing: 12) {
@@ -29,10 +30,15 @@ struct HeadingCardView: View {
                         )
                         Image(systemName: "chevron.right")
                             .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondary)
                     }
                 }
                 .buttonStyle(HAPillButtonStyle())
+                .onPlayPauseCommand {
+                    if let holdAction = card.holdAction {
+                        Task { await store.executeHoldAction(holdAction, fallbackEntityID: card.entityID) }
+                    }
+                }
             } else {
                 HATVSectionHeader(
                     title: title,

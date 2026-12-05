@@ -4,7 +4,7 @@ import HATVModels
 import SwiftUI
 
 /// Renders Home Assistant `gauge` cards (`hui-gauge-card`) with `severity` threshold coloring
-/// (`green` / `yellow` / `red`) and calibrated 10-foot typography.
+/// (`green` / `yellow` / `red`), user Text Size scaling, and hold-action parity.
 struct GaugeCardView: View {
     let card: LovelaceCardConfig
     @Bindable var store: AppStore
@@ -19,6 +19,9 @@ struct GaugeCardView: View {
         let progress = (clamped - minVal) / (maxVal - minVal)
         let accent = resolvedSeverityColor(value: rawNumeric ?? minVal, entity: entity)
         let fractionDigits = (maxVal - minVal) <= 2.0 ? 2 : 1
+        let resolvedTitle = store.displayTemplateText(card.title) ?? entity?.friendlyName ?? "Gauge"
+        let valueStr = rawNumeric?.formatted(.number.precision(.fractionLength(0...fractionDigits))) ?? "—"
+        let unitStr = card.unit ?? entity?.unitOfMeasurement ?? ""
 
         Button {
             if let entityID = card.entityID {
@@ -44,19 +47,22 @@ struct GaugeCardView: View {
                         .rotationEffect(.degrees(90))
 
                     VStack(spacing: 1) {
-                        Text(rawNumeric?.formatted(.number.precision(.fractionLength(0...fractionDigits))) ?? "—")
-                            .font(.system(size: 22, weight: .bold, design: .rounded).monospacedDigit())
+                        Text(valueStr)
+                            .font(HATypography.cardTitle.monospacedDigit())
                             .foregroundStyle(Color.primary)
-                        if let unit = card.unit ?? entity?.unitOfMeasurement, !unit.isEmpty {
-                            Text(unit)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                        if !unitStr.isEmpty {
+                            Text(unitStr)
                                 .font(HATypography.overline)
                                 .foregroundStyle(Color.secondary)
                         }
                     }
+                    .padding(.horizontal, 6)
                 }
-                .frame(width: 98, height: 98)
+                .frame(width: 102, height: 102)
 
-                Text(card.title ?? entity?.friendlyName ?? "Gauge")
+                Text(resolvedTitle)
                     .font(HATypography.tilePrimary)
                     .foregroundStyle(.primary)
                     .lineLimit(1)
@@ -65,6 +71,21 @@ struct GaugeCardView: View {
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(HAFocusableSurfaceButtonStyle(accent: accent))
+        .accessibilityLabel("\(resolvedTitle): \(valueStr) \(unitStr)")
+        .contextMenu {
+            if let entityID = card.entityID {
+                Button {
+                    Task { await store.executeHoldAction(card.holdAction, fallbackEntityID: entityID) }
+                } label: {
+                    Label("More Info & Graph", systemImage: "chart.xyaxis.line")
+                }
+            }
+        }
+        .onPlayPauseCommand {
+            if let entityID = card.entityID {
+                Task { await store.executeHoldAction(card.holdAction, fallbackEntityID: entityID) }
+            }
+        }
     }
 
     private func resolvedSeverityColor(value: Double, entity: HAEntitySnapshot?) -> Color {

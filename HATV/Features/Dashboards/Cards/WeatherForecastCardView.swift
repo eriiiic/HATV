@@ -60,7 +60,8 @@ struct WeatherForecastCardView: View {
         let visibleSlots = Array(forecast.prefix(slotCount))
         let isClockCard = card.rawType.lowercased().contains("clock")
 
-        Button {
+        let hasFeatures = !card.features.isEmpty && entity != nil
+        let mainAction = {
             Task {
                 if let tap = card.tapAction {
                     await store.executeLovelaceAction(tap, fallbackEntityID: entityID)
@@ -68,48 +69,75 @@ struct WeatherForecastCardView: View {
                     store.moreInfoPresentation = .init(entityID: entityID)
                 }
             }
-        } label: {
-            VStack(alignment: .leading, spacing: 14) {
-                if isClockCard {
-                    clockBanner
-                }
-
-                if card.showCurrent || (visibleSlots.isEmpty && card.kind != .hourlyWeather) {
-                    currentConditionsHeader(entity: entity)
-                } else if let title = card.title, !title.isEmpty {
-                    Text(title)
-                        .font(HATypography.cardTitle)
-                        .foregroundStyle(Color.primary)
-                        .lineLimit(1)
-                }
-
-                meteoFranceExtrasStrip
-
-                if card.kind == .weatherChart, visibleSlots.count >= 2 {
-                    weatherTemperatureAndPrecipChart(slots: visibleSlots, isHourly: isHourly)
-                }
-
-                if (card.showForecast || card.kind == .hourlyWeather || card.kind == .weatherChart || card.kind == .clockWeather),
-                   !visibleSlots.isEmpty {
-                    forecastSlotsStrip(
-                        slots: visibleSlots,
-                        isHourly: isHourly,
-                        isTwiceDaily: isTwiceDaily
-                    )
-                } else if visibleSlots.isEmpty, !card.showCurrent {
-                    Text(entity?.secondaryStatus ?? entity?.formattedState ?? "Loading weather forecast…")
-                        .font(HATypography.callout)
-                        .foregroundStyle(Color.secondary)
-                }
-
-                if !card.features.isEmpty, let entity {
-                    CardFeaturesBarView(features: card.features, entity: entity, store: store)
-                }
-            }
-            .padding(HATVMetrics.cardPadding)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .buttonStyle(HAFocusableSurfaceButtonStyle(accent: .haAccent))
+
+        let mainContent = VStack(alignment: .leading, spacing: 14) {
+            if isClockCard {
+                clockBanner
+            }
+
+            if card.showCurrent || (visibleSlots.isEmpty && card.kind != .hourlyWeather) {
+                currentConditionsHeader(entity: entity)
+            } else if let title = store.displayTemplateText(card.title), !title.isEmpty {
+                Text(title)
+                    .font(HATypography.cardTitle)
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(1)
+            }
+
+            meteoFranceExtrasStrip
+
+            if card.kind == .weatherChart, visibleSlots.count >= 2 {
+                weatherTemperatureAndPrecipChart(slots: visibleSlots, isHourly: isHourly)
+            }
+
+            if (card.showForecast || card.kind == .hourlyWeather || card.kind == .weatherChart || card.kind == .clockWeather),
+               !visibleSlots.isEmpty {
+                forecastSlotsStrip(
+                    slots: visibleSlots,
+                    isHourly: isHourly,
+                    isTwiceDaily: isTwiceDaily
+                )
+            } else if visibleSlots.isEmpty, !card.showCurrent {
+                Text(entity?.secondaryStatus ?? entity?.formattedState ?? "Loading weather forecast…")
+                    .font(HATypography.callout)
+                    .foregroundStyle(Color.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+
+        Group {
+            if hasFeatures, let entity {
+                HACardSurface {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Button(action: mainAction) {
+                            mainContent
+                                .padding(4)
+                        }
+                        .buttonStyle(HAFocusableSurfaceButtonStyle(accent: .haAccent, cornerRadius: 12, fillOpacity: 0.01))
+
+                        CardFeaturesBarView(features: card.features, entity: entity, store: store)
+                    }
+                }
+                .focusSection()
+            } else {
+                Button(action: mainAction) {
+                    mainContent
+                        .padding(HATVMetrics.cardPadding)
+                }
+                .buttonStyle(HAFocusableSurfaceButtonStyle(accent: .haAccent))
+            }
+        }
+        .contextMenu {
+            Button {
+                Task { await store.executeHoldAction(card.holdAction, fallbackEntityID: entityID) }
+            } label: {
+                Label("Weather Details", systemImage: "cloud.sun.fill")
+            }
+        }
+        .onPlayPauseCommand {
+            Task { await store.executeHoldAction(card.holdAction, fallbackEntityID: entityID) }
+        }
         .task(id: "\(entityID ?? "none")#\(fType)") {
             if let entityID {
                 await store.loadWeatherForecastIfNeeded(for: entityID, type: fType)
@@ -432,9 +460,15 @@ struct WeatherForecastCardView: View {
         let speedUnit = speedSnapshot?.unitOfMeasurement ?? dirSnapshot?.windSpeedUnit ?? weatherSnapshot?.windSpeedUnit ?? "km/h"
         let gust = weatherSnapshot?.windGustSpeed
 
+        let targetEntity = dirEntityID ?? resolvedWeatherEntityID
+
         Button {
-            if let target = dirEntityID ?? resolvedWeatherEntityID {
-                store.moreInfoPresentation = .init(entityID: target)
+            Task {
+                if let tap = card.tapAction {
+                    await store.executeLovelaceAction(tap, fallbackEntityID: targetEntity)
+                } else if let targetEntity {
+                    store.moreInfoPresentation = .init(entityID: targetEntity)
+                }
             }
         } label: {
             HStack(spacing: 18) {
@@ -461,7 +495,7 @@ struct WeatherForecastCardView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(card.title ?? dirSnapshot?.friendlyName ?? "Wind Compass")
+                    Text(store.displayTemplateText(card.title) ?? dirSnapshot?.friendlyName ?? "Wind Compass")
                         .font(HATypography.cardTitle)
                         .foregroundStyle(Color.primary)
                         .lineLimit(1)
@@ -497,6 +531,16 @@ struct WeatherForecastCardView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(HAFocusableSurfaceButtonStyle(accent: .haAccent))
+        .contextMenu {
+            Button {
+                Task { await store.executeHoldAction(card.holdAction, fallbackEntityID: targetEntity) }
+            } label: {
+                Label("More Info", systemImage: "info.circle")
+            }
+        }
+        .onPlayPauseCommand {
+            Task { await store.executeHoldAction(card.holdAction, fallbackEntityID: targetEntity) }
+        }
     }
 
     // MARK: - Formatting Helpers

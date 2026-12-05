@@ -34,6 +34,7 @@ struct MushroomChipsCardView: View {
             }
             .frame(maxWidth: .infinity, alignment: Alignment(horizontal: chipAlignment, vertical: .center))
             .padding(.vertical, 2)
+            .focusSection()
         }
     }
 
@@ -54,12 +55,17 @@ struct MushroomChipsCardView: View {
     @ViewBuilder
     private func chipButton(for chip: LovelaceChipConfig) -> some View {
         let entity = chip.entityID.flatMap(store.entity(for:))
-        let resolvedIconRaw = chip.icon.flatMap { store.resolveTemplateText($0) ?? $0 }
-        let resolvedColorRaw = chip.iconColor.flatMap { store.resolveTemplateText($0) ?? $0 }
+        let resolvedIconRaw = chip.icon.flatMap { raw in
+            AppStore.containsJinjaTemplate(raw) ? store.resolveTemplateText(raw) : raw
+        }
+        let resolvedColorRaw = chip.iconColor.flatMap { raw in
+            AppStore.containsJinjaTemplate(raw) ? store.resolveTemplateText(raw) : raw
+        }
         let accent = HAEntityColor.resolveLovelaceColor(resolvedColorRaw, fallbackEntity: entity)
             ?? entity.map(HAEntityColor.accent(for:))
             ?? .haPrimary
         let avatarSource = resolveChipAvatar(chip: chip, entity: entity)
+        let label = chipText(chip: chip, entity: entity)
 
         Button {
             Task {
@@ -73,15 +79,15 @@ struct MushroomChipsCardView: View {
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(accent)
                     }
-                    .frame(width: 22, height: 22)
+                    .frame(width: 24, height: 24)
                     .clipShape(Circle())
                 } else if let symbol = chipSymbol(chip: chip, entity: entity, resolvedIconRaw: resolvedIconRaw) {
                     Image(systemName: symbol)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(accent)
                 }
 
-                if let label = chipText(chip: chip, entity: entity), !label.isEmpty {
+                if let label, !label.isEmpty {
                     Text(label)
                         .font(HATypography.captionBold)
                         .foregroundStyle(Color.primary)
@@ -96,12 +102,27 @@ struct MushroomChipsCardView: View {
                 cornerRadius: 18
             )
         )
+        .accessibilityLabel(label ?? entity?.friendlyName ?? chip.type.capitalized)
+        .contextMenu {
+            if chip.holdAction != nil || entity != nil {
+                Button {
+                    Task { await store.executeHoldAction(chip.holdAction, fallbackEntityID: entity?.entityID) }
+                } label: {
+                    Label("More Info", systemImage: "info.circle")
+                }
+            }
+        }
+        .onPlayPauseCommand {
+            if chip.holdAction != nil || entity != nil {
+                Task { await store.executeHoldAction(chip.holdAction, fallbackEntityID: entity?.entityID) }
+            }
+        }
     }
 
     private func resolveChipAvatar(chip: LovelaceChipConfig, entity: HAEntitySnapshot?) -> String? {
         if let pic = chip.pictureTemplate {
-            let resolved = store.resolveTemplateText(pic) ?? pic
-            if !resolved.isEmpty && !resolved.contains("{{") {
+            let resolved = AppStore.containsJinjaTemplate(pic) ? store.resolveTemplateText(pic) : pic
+            if let resolved, !resolved.isEmpty {
                 return resolved
             }
         }
@@ -130,7 +151,7 @@ struct MushroomChipsCardView: View {
         if chip.type == "weather" {
             return HAIconResolver.weatherSymbolName(for: entity?.state)
         }
-        if let resolvedIconRaw, !resolvedIconRaw.contains("{{"), !resolvedIconRaw.isEmpty {
+        if let resolvedIconRaw, !resolvedIconRaw.isEmpty {
             return HAIconResolver.symbolName(forRawIcon: resolvedIconRaw)
         }
         if let entity {
@@ -159,10 +180,10 @@ struct MushroomChipsCardView: View {
             if let rendered = store.resolveTemplateText(tmpl) {
                 return rendered
             }
-            if !tmpl.contains("{{") && !tmpl.contains("{%") {
+            if !AppStore.containsJinjaTemplate(tmpl) {
                 return tmpl
             }
-            return entity?.formattedState
+            return entity?.formattedState ?? "…"
         }
         return entity?.formattedState
     }

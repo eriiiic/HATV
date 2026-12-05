@@ -24,15 +24,15 @@ struct FallbackCardView: View {
                 WeatherForecastCardView(card: card, store: store)
             case .camera:
                 CameraPreviewCardView(card: card, store: store)
-            case .climate:
+            case .climate, .waterHeater:
                 ThermostatCardView(card: card, store: store)
             case .mediaPlayer:
                 MediaControlCardView(card: card, store: store)
             default:
                 HATVEntityTile(
                     entity: entity,
-                    customTitle: card.title.flatMap { store.resolveTemplateText($0) ?? $0 },
-                    customSubtitle: card.subtitle.flatMap { store.resolveTemplateText($0) ?? $0 },
+                    customTitle: card.title.flatMap { store.displayTemplateText($0) },
+                    customSubtitle: card.subtitle.flatMap { store.displayTemplateText($0) },
                     customIcon: card.icon,
                     customColor: HAEntityColor.resolveLovelaceColor(card.color, fallbackEntity: entity),
                     vertical: card.vertical,
@@ -43,7 +43,9 @@ struct FallbackCardView: View {
                         }
                     },
                     onLongPress: {
-                        store.moreInfoPresentation = .init(entityID: entity.entityID)
+                        Task {
+                            await store.executeHoldAction(card.holdAction, fallbackEntityID: entity.entityID)
+                        }
                     },
                     features: {
                         if !card.features.isEmpty {
@@ -76,8 +78,10 @@ struct FallbackCardView: View {
                             .font(HATypography.tilePrimary)
                             .foregroundStyle(Color.primary)
                             .lineLimit(1)
-                        if let subtitle = card.subtitle ?? card.entityID {
-                            Text(store.resolveTemplateText(subtitle) ?? subtitle)
+                        if let subtitle = card.subtitle ?? card.entityID,
+                           let displaySubtitle = store.displayTemplateText(subtitle),
+                           !displaySubtitle.isEmpty {
+                            Text(displaySubtitle)
                                 .font(HATypography.tileSecondary)
                                 .foregroundStyle(Color.secondary)
                                 .lineLimit(1)
@@ -91,12 +95,33 @@ struct FallbackCardView: View {
                 .frame(maxWidth: .infinity, minHeight: HATVMetrics.haTileRowHeight, alignment: .leading)
             }
             .buttonStyle(HAFocusableSurfaceButtonStyle(accent: .haPrimary))
+            .onPlayPauseCommand {
+                if card.holdAction != nil || card.entityID != nil {
+                    Task {
+                        await store.executeHoldAction(card.holdAction, fallbackEntityID: card.entityID)
+                    }
+                }
+            }
+            .contextMenu {
+                if let holdAction = card.holdAction {
+                    Button("Hold Action") {
+                        Task {
+                            await store.executeHoldAction(holdAction, fallbackEntityID: card.entityID)
+                        }
+                    }
+                }
+                if let entityID = card.entityID {
+                    Button("More Info") {
+                        store.moreInfoPresentation = .init(entityID: entityID)
+                    }
+                }
+            }
         }
     }
 
     private var formattedCardTitle: String {
-        if let title = card.title, !title.isEmpty {
-            return store.resolveTemplateText(title) ?? title
+        if let title = store.displayTemplateText(card.title), !title.isEmpty {
+            return title
         }
         return card.rawType
             .replacingOccurrences(of: "custom:", with: "")

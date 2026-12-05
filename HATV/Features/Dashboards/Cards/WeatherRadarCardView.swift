@@ -7,9 +7,8 @@ import SwiftUI
 import UIKit
 
 /// Native tvOS implementation of `custom:weather-radar-card`.
-/// Renders a dark `MapKit` canvas centered on the card's coordinates or Home Assistant's configured home
-/// (`store.instanceConfig?.latitude` / `longitude` or `zone.home`), overlaid with live RainViewer precipitation
-/// radar tiles (`api.rainviewer.com`) and an hourly precipitation forecast bar strip.
+/// Aligns the `MapKit` geographic region 1:1 with the inverse Web Mercator bounding box of the RainViewer
+/// XYZ radar tile (`api.rainviewer.com`) so precipitation overlays match real geography accurately.
 struct WeatherRadarCardView: View {
     let card: LovelaceCardConfig
     @Bindable var store: AppStore
@@ -43,34 +42,57 @@ struct WeatherRadarCardView: View {
         return CLLocationCoordinate2D(latitude: 42.56, longitude: 2.12)
     }
 
-    private var zoomLevel: Int {
+    private var effectiveTileZoom: Int {
         let configured = card.raw["zoom_level"]?.intValue ?? card.raw["zoom"]?.intValue ?? 7
-        return min(max(configured, 4), 10)
+        return min(max(configured, 4), 7)
     }
 
-    private var mapSpanDegrees: Double {
-        360.0 / pow(2.0, Double(zoomLevel)) * 1.35
+    /// Computes slippy-map XYZ tile indices and exact inverse Web Mercator geographic region for `(x, y, zoom)`.
+    private static func tileSpec(for coordinate: CLLocationCoordinate2D, zoom: Int) -> (x: Int, y: Int, region: MKCoordinateRegion) {
+        let n = pow(2.0, Double(zoom))
+        let clampedLat = min(max(coordinate.latitude, -85.0), 85.0)
+        let x = min(max(Int(floor((coordinate.longitude + 180.0) / 360.0 * n)), 0), Int(n) - 1)
+        let latRad = clampedLat * .pi / 180.0
+        let y = min(max(Int(floor((1.0 - log(tan(latRad) + 1.0 / cos(latRad)) / .pi) / 2.0 * n)), 0), Int(n) - 1)
+
+        let lonWest = Double(x) / n * 360.0 - 180.0
+        let lonEast = Double(x + 1) / n * 360.0 - 180.0
+        let latNorth = atan(sinh(.pi * (1.0 - 2.0 * Double(y) / n))) * 180.0 / .pi
+        let latSouth = atan(sinh(.pi * (1.0 - 2.0 * Double(y + 1) / n))) * 180.0 / .pi
+
+        let center = CLLocationCoordinate2D(
+            latitude: (latNorth + latSouth) / 2.0,
+            longitude: (lonWest + lonEast) / 2.0
+        )
+        let span = MKCoordinateSpan(
+            latitudeDelta: max(0.05, abs(latNorth - latSouth)),
+            longitudeDelta: max(0.05, abs(lonEast - lonWest))
+        )
+        return (x, y, MKCoordinateRegion(center: center, span: span))
     }
 
     var body: some View {
         let coord = centerCoordinate
-        let region = MKCoordinateRegion(
-            center: coord,
-            span: MKCoordinateSpan(latitudeDelta: mapSpanDegrees, longitudeDelta: mapSpanDegrees * 1.4)
-        )
+        let zoom = effectiveTileZoom
+        let spec = Self.tileSpec(for: coord, zoom: zoom)
         let hourlyForecast = weatherEntityID.map { store.weatherForecast(for: $0, preferredType: "hourly") } ?? []
+        let resolvedTitle = store.displayTemplateText(card.title ?? card.raw["card_title"]?.stringValue) ?? "Weather Radar"
 
         HACardSurface(padding: 0) {
             VStack(spacing: 0) {
                 Button {
-                    if let weatherEntityID {
-                        store.moreInfoPresentation = .init(entityID: weatherEntityID)
+                    Task {
+                        if let tap = card.tapAction {
+                            await store.executeLovelaceAction(tap, fallbackEntityID: weatherEntityID)
+                        } else if let weatherEntityID {
+                            store.moreInfoPresentation = .init(entityID: weatherEntityID)
+                        }
                     }
                 } label: {
                     ZStack(alignment: .bottomLeading) {
                         Color(red: 0.05, green: 0.08, blue: 0.13)
                             .overlay {
-                                Map(initialPosition: .region(region), interactionModes: []) {
+                                Map(initialPosition: .region(spec.region), interactionModes: []) {
                                     Annotation(store.instanceConfig?.locationName ?? "Home", coordinate: coord) {
                                         Circle()
                                             .fill(Color.haPrimary)
@@ -83,14 +105,17 @@ struct WeatherRadarCardView: View {
                                     }
                                 }
                                 .mapStyle(.standard(elevation: .flat, emphasis: .muted))
+                                .disabled(true)
+                                .focusable(false)
+                                .allowsHitTesting(false)
                             }
                             .overlay {
                                 if let radarTileImage {
                                     Image(uiImage: radarTileImage)
                                         .resizable()
                                         .interpolation(.high)
-                                        .scaledToFill()
-                                        .opacity(0.68)
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                        .opacity(0.66)
                                         .allowsHitTesting(false)
                                 }
                             }
@@ -108,7 +133,7 @@ struct WeatherRadarCardView: View {
                                     Image(systemName: "cloud.rain.fill")
                                         .font(.system(size: 13, weight: .bold))
                                         .foregroundStyle(Color.haAccent)
-                                    Text(card.title ?? card.raw["card_title"]?.stringValue ?? "Weather Radar")
+                                    Text(resolvedTitle)
                                         .font(HATypography.cardTitle)
                                         .foregroundStyle(Color.white)
                                         .lineLimit(1)
@@ -143,6 +168,16 @@ struct WeatherRadarCardView: View {
                         fillOpacity: 0.01
                     )
                 )
+                .contextMenu {
+                    Button {
+                        Task { await store.executeHoldAction(card.holdAction, fallbackEntityID: weatherEntityID) }
+                    } label: {
+                        Label("Weather Details", systemImage: "cloud.rain.fill")
+                    }
+                }
+                .onPlayPauseCommand {
+                    Task { await store.executeHoldAction(card.holdAction, fallbackEntityID: weatherEntityID) }
+                }
 
                 if !hourlyForecast.isEmpty {
                     Divider()
@@ -177,11 +212,11 @@ struct WeatherRadarCardView: View {
                 }
             }
         }
-        .task(id: "\(coord.latitude.formatted())#\(coord.longitude.formatted())#\(zoomLevel)") {
+        .task(id: "\(spec.x)#\(spec.y)#\(zoom)") {
             if let weatherEntityID {
                 await store.loadWeatherForecastIfNeeded(for: weatherEntityID, type: "hourly")
             }
-            await fetchRainViewerTile(coordinate: coord, zoom: min(zoomLevel, 7))
+            await fetchRainViewerTile(x: spec.x, y: spec.y, zoom: zoom)
         }
     }
 
@@ -209,7 +244,7 @@ struct WeatherRadarCardView: View {
         }
     }
 
-    private func fetchRainViewerTile(coordinate: CLLocationCoordinate2D, zoom: Int) async {
+    private func fetchRainViewerTile(x: Int, y: Int, zoom: Int) async {
         isLoadingRadar = true
         defer { isLoadingRadar = false }
 
@@ -232,12 +267,6 @@ struct WeatherRadarCardView: View {
         if let ts = (latest["time"] as? NSNumber)?.doubleValue {
             radarTimestamp = Date(timeIntervalSince1970: ts)
         }
-
-        // Convert lat/lon to slippy-map XYZ tile at `zoom`
-        let n = pow(2.0, Double(zoom))
-        let x = Int(floor((coordinate.longitude + 180.0) / 360.0 * n))
-        let latRad = coordinate.latitude * .pi / 180.0
-        let y = Int(floor((1.0 - log(tan(latRad) + 1.0 / cos(latRad)) / .pi) / 2.0 * n))
 
         guard let tileURL = URL(string: "\(host)\(path)/512/\(zoom)/\(x)/\(y)/2/1_1.png") else { return }
         var tileReq = URLRequest(url: tileURL)

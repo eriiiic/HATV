@@ -3,9 +3,14 @@ import HATVLovelace
 import HATVModels
 import SwiftUI
 
-/// Renders Home Assistant `markdown` cards (with block headings, bullets, and live Jinja2 template evaluation)
-/// and `webpage` / `iframe` cards cleanly for Apple TV.
+/// Renders Home Assistant `markdown` cards (with block headings, bullets, Markdown tables, safe HTML tag cleaning,
+/// and live Jinja2 template evaluation) and `webpage` / `iframe` cards cleanly for Apple TV.
 struct MarkdownCardView: View {
+    private static let htmlTagRegex = try? NSRegularExpression(
+        pattern: #"</?[a-zA-Z][a-zA-Z0-9-]*(?:\s+[^<>]*)?>"#,
+        options: []
+    )
+
     let card: LovelaceCardConfig
     @Bindable var store: AppStore
 
@@ -20,10 +25,12 @@ struct MarkdownCardView: View {
     private var webpageCard: some View {
         let urlText = card.content ?? card.raw["url"]?.stringValue ?? ""
         let host = URL(string: urlText)?.host ?? urlText
-        let isImageLikeURL = urlText.lowercased().hasSuffix(".png")
-            || urlText.lowercased().hasSuffix(".jpg")
-            || urlText.lowercased().hasSuffix(".jpeg")
-            || urlText.lowercased().hasSuffix(".gif")
+        let lowerURL = urlText.lowercased()
+        let isImageLikeURL = lowerURL.hasSuffix(".png")
+            || lowerURL.hasSuffix(".jpg")
+            || lowerURL.hasSuffix(".jpeg")
+            || lowerURL.hasSuffix(".gif")
+            || lowerURL.hasSuffix(".webp")
             || urlText.contains("/api/camera_proxy")
             || urlText.contains("/api/image/")
 
@@ -34,7 +41,7 @@ struct MarkdownCardView: View {
                         Color.white.opacity(0.05)
                     }
                     .frame(height: 240)
-                    if let title = card.title, !title.isEmpty {
+                    if let title = store.displayTemplateText(card.title), !title.isEmpty {
                         Text(title)
                             .font(HATypography.cardTitle)
                             .padding(12)
@@ -52,7 +59,7 @@ struct MarkdownCardView: View {
                         }
 
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(card.title ?? "Embedded Web Panel")
+                        Text(store.displayTemplateText(card.title) ?? "Embedded Web Panel")
                             .font(HATypography.cardTitle)
                             .foregroundStyle(Color.primary)
                             .lineLimit(1)
@@ -66,15 +73,16 @@ struct MarkdownCardView: View {
                 }
             }
         }
+        .haFocusableReadingSurface()
     }
 
     private var markdownBody: some View {
-        let resolvedTitle = card.title.flatMap { store.resolveTemplateText($0) ?? ($0.contains("{{") ? nil : $0) }
+        let resolvedTitle = store.displayTemplateText(card.title)
         let resolvedBody = card.content.flatMap { raw -> String? in
             if let rendered = store.resolveTemplateText(raw) {
-                return stripBasicHTML(rendered)
+                return Self.stripBasicHTML(rendered)
             }
-            return raw.contains("{{") || raw.contains("{%") ? "…" : stripBasicHTML(raw)
+            return AppStore.containsJinjaTemplate(raw) ? "…" : Self.stripBasicHTML(raw)
         }
 
         return HACardSurface {
@@ -95,6 +103,7 @@ struct MarkdownCardView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .haFocusableReadingSurface()
     }
 
     @ViewBuilder
@@ -102,12 +111,37 @@ struct MarkdownCardView: View {
         let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty {
             Spacer().frame(height: 4)
+        } else if Self.isMarkdownTableSeparator(trimmed) {
+            Divider().overlay(Color.white.opacity(0.10))
+        } else if trimmed.hasPrefix("|") && trimmed.hasSuffix("|") && trimmed.count > 2 {
+            let cells = trimmed
+                .dropFirst()
+                .dropLast()
+                .split(separator: "|", omittingEmptySubsequences: false)
+                .map { String($0).trimmingCharacters(in: .whitespaces) }
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(Array(cells.enumerated()), id: \.offset) { idx, cell in
+                    inlineMarkdownText(
+                        cell,
+                        font: idx == 0 ? HATypography.tilePrimary : HATypography.body,
+                        color: idx == 0 ? .primary : .secondary
+                    )
+                    .frame(maxWidth: .infinity, alignment: idx == 0 ? .leading : .trailing)
+                }
+            }
         } else if trimmed.hasPrefix("### ") {
             inlineMarkdownText(String(trimmed.dropFirst(4)), font: HATypography.tilePrimary, color: .primary)
         } else if trimmed.hasPrefix("## ") {
             inlineMarkdownText(String(trimmed.dropFirst(3)), font: HATypography.cardTitle, color: .primary)
         } else if trimmed.hasPrefix("# ") {
             inlineMarkdownText(String(trimmed.dropFirst(2)), font: HATypography.sectionTitle, color: .primary)
+        } else if trimmed.hasPrefix("> ") {
+            HStack(spacing: 10) {
+                Capsule()
+                    .fill(Color.haPrimary)
+                    .frame(width: 3)
+                inlineMarkdownText(String(trimmed.dropFirst(2)), font: HATypography.body, color: .secondary)
+            }
         } else if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("•")
@@ -136,13 +170,23 @@ struct MarkdownCardView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func stripBasicHTML(_ input: String) -> String {
-        input
+    private static func isMarkdownTableSeparator(_ line: String) -> Bool {
+        guard line.contains("|") && line.contains("-") else { return false }
+        return line.allSatisfy { $0 == "|" || $0 == "-" || $0 == ":" || $0.isWhitespace }
+    }
+
+    /// Strips actual HTML tags (`<b>`, `</div>`, `<ha-icon icon="...">`) without corrupting math comparisons (`< 0°C` / `> 50%`).
+    static func stripBasicHTML(_ input: String) -> String {
+        var cleaned = input
             .replacingOccurrences(of: "<br>", with: "\n", options: .caseInsensitive)
             .replacingOccurrences(of: "<br/>", with: "\n", options: .caseInsensitive)
             .replacingOccurrences(of: "<br />", with: "\n", options: .caseInsensitive)
-            .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "&nbsp;", with: " ", options: .caseInsensitive)
+        if let regex = htmlTagRegex {
+            let range = NSRange(location: 0, length: (cleaned as NSString).length)
+            cleaned = regex.stringByReplacingMatches(in: cleaned, options: [], range: range, withTemplate: "")
+        }
+        return cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 
