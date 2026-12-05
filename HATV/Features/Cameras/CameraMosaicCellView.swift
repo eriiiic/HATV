@@ -1,18 +1,20 @@
-import AVKit
+import AVFoundation
 import Combine
 import HATVDesignSystem
 import HATVModels
 import SwiftUI
 
-/// Single cell inside `CameraMosaicView` rendering either a live `AVPlayer` HLS stream
-/// (with automatic snapshot fallback) or rapid flicker-free snapshots, plus focus & audio indicator.
+/// Single cell inside `CameraMosaicView` rendering either a live `HATVPlayerLayerView` (`AVPlayerLayer`) HLS stream
+/// (with automatic snapshot fallback and resolution cap) or rapid flicker-free snapshots, plus focus & audio indicator.
 struct CameraMosaicCellView: View {
     let cameraID: String
     @Bindable var store: AppStore
     let preferLiveHLS: Bool
     let isAudioEnabled: Bool
     let isSpotlight: Bool
+    var maxStreamResolution: CGSize = CGSize(width: 1280, height: 720)
     let onSelect: () -> Void
+    var onOpenFullscreen: (() -> Void)? = nil
     let onPromoteToSpotlight: (() -> Void)?
 
     @Environment(\.isFocused) private var isFocused
@@ -23,13 +25,13 @@ struct CameraMosaicCellView: View {
     var body: some View {
         let entity = store.entity(for: cameraID)
         let areaName = store.areaName(for: cameraID)
+        let isLiveActive = preferLiveHLS && !hlsFailed && player != nil
 
         Button(action: onSelect) {
             GeometryReader { geo in
                 ZStack(alignment: .bottomLeading) {
                     if preferLiveHLS, let player, !hlsFailed {
-                        VideoPlayer(player: player)
-                            .disabled(true)
+                        HATVPlayerLayerView(player: player, videoGravity: .resizeAspectFill)
                             .frame(width: geo.size.width, height: geo.size.height)
                             .clipped()
                     } else {
@@ -53,9 +55,9 @@ struct CameraMosaicCellView: View {
                         HStack(spacing: 8) {
                             HStack(spacing: 6) {
                                 Circle()
-                                    .fill((preferLiveHLS && !hlsFailed && player != nil) ? Color.haSuccess : Color.haAccent)
+                                    .fill(isLiveActive ? Color.haSuccess : Color.haAccent)
                                     .frame(width: 8, height: 8)
-                                Text((preferLiveHLS && !hlsFailed && player != nil) ? "LIVE" : "SNAP")
+                                Text(isLiveActive ? "LIVE" : "SNAP")
                                     .font(HATypography.overline)
                                     .foregroundStyle(Color.white)
                             }
@@ -65,7 +67,7 @@ struct CameraMosaicCellView: View {
 
                             Spacer()
 
-                            if isAudioEnabled && preferLiveHLS && !hlsFailed {
+                            if isAudioEnabled && isLiveActive {
                                 Image(systemName: "speaker.wave.2.fill")
                                     .font(.system(size: 13, weight: .bold))
                                     .foregroundStyle(Color.haAccent)
@@ -91,7 +93,7 @@ struct CameraMosaicCellView: View {
                                 }
                             }
                             Spacer()
-                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            Image(systemName: onPromoteToSpotlight != nil ? "sidebar.left" : "arrow.up.left.and.arrow.down.right")
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(Color.white.opacity(0.8))
                         }
@@ -101,13 +103,14 @@ struct CameraMosaicCellView: View {
             }
         }
         .buttonStyle(HAFocusableSurfaceButtonStyle(accent: .haAccent, cornerRadius: 12))
+        .accessibilityLabel([entity?.friendlyName ?? cameraID, areaName, isLiveActive ? "Live" : "Snapshot"].compactMap { $0 }.joined(separator: ", "))
         .contextMenu {
             if let onPromoteToSpotlight {
                 Button(action: onPromoteToSpotlight) {
-                    Label("Make Spotlight Camera", systemImage: "sidebar.right")
+                    Label("Make Spotlight Camera", systemImage: "sidebar.left")
                 }
             }
-            Button(action: onSelect) {
+            Button(action: onOpenFullscreen ?? onSelect) {
                 Label("Open Fullscreen", systemImage: "arrow.up.left.and.arrow.down.right")
             }
             Button {
@@ -137,6 +140,8 @@ struct CameraMosaicCellView: View {
         guard preferLiveHLS else { return }
         if let streamURL = await store.fetchCameraHLSStreamURL(for: cameraID), !Task.isCancelled {
             let item = AVPlayerItem(url: streamURL)
+            item.preferredMaximumResolution = maxStreamResolution
+            item.preferredForwardBufferDuration = 1.5
             statusCancellable = item.publisher(for: \.status)
                 .receive(on: RunLoop.main)
                 .sink { status in
@@ -171,6 +176,7 @@ struct CameraMosaicCellView: View {
         isAudioEnabled: false,
         isSpotlight: false,
         onSelect: {},
+        onOpenFullscreen: {},
         onPromoteToSpotlight: nil
     )
     .frame(width: 480, height: 270)

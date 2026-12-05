@@ -28,6 +28,9 @@ struct LightControlView: View {
     var body: some View {
         let accent = HAEntityColor.accent(for: entity)
         let brightness = Double(entity.brightnessPercent ?? (entity.isActive ? 100 : 0))
+        let clampedKelvins = resolvedKelvinPresets
+        let effects = entity.attributes["effect_list"]?.arrayValue?.compactMap(\.stringValue) ?? []
+        let activeEffect = entity.attributes["effect"]?.stringValue
 
         HACardSurface(cornerRadius: 14, padding: 20) {
             HStack(alignment: .center, spacing: 28) {
@@ -50,7 +53,7 @@ struct LightControlView: View {
                             Spacer()
                             Text(entity.isActive ? "\(Int(brightness))%" : "Off")
                                 .font(HATypography.captionBold)
-                                .foregroundStyle(.white)
+                                .foregroundStyle(Color.white)
                                 .padding(.bottom, 16)
                         }
                     }
@@ -101,12 +104,13 @@ struct LightControlView: View {
                         }
                     }
 
-                    if entity.supportsColorTemp {
+                    if entity.supportsColorTemp, !clampedKelvins.isEmpty {
                         HStack(spacing: 8) {
                             Text("Kelvin")
                                 .font(HATypography.caption)
-                                .foregroundStyle(.secondary)
-                            ForEach(kelvinPresets, id: \.kelvin) { preset in
+                                .foregroundStyle(Color.secondary)
+                            ForEach(clampedKelvins, id: \.kelvin) { preset in
+                                let isCurrent = entity.colorTempKelvin.map { abs($0 - preset.kelvin) <= 120 } ?? false
                                 Button(preset.label) {
                                     Task {
                                         await store.callService(
@@ -117,35 +121,60 @@ struct LightControlView: View {
                                         )
                                     }
                                 }
-                                .buttonStyle(HAPillButtonStyle())
+                                .buttonStyle(HAPillButtonStyle(isSelected: isCurrent, tint: .haActiveAmber))
                             }
                         }
                     }
 
                     if entity.supportsRGBColor {
-                        HStack(spacing: 8) {
-                            Text("Color")
-                                .font(HATypography.caption)
-                                .foregroundStyle(.secondary)
-                            ForEach(colorPresets, id: \.name) { swatch in
-                                Button {
-                                    Task {
-                                        await store.callService(
-                                            domain: "light",
-                                            service: "turn_on",
-                                            entityIDs: [entity.entityID],
-                                            data: ["rgb_color": .array(swatch.rgb.map { .number(Double($0)) })]
-                                        )
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                Text("Color")
+                                    .font(HATypography.caption)
+                                    .foregroundStyle(Color.secondary)
+                                ForEach(colorPresets, id: \.name) { swatch in
+                                    Button {
+                                        Task {
+                                            await store.callService(
+                                                domain: "light",
+                                                service: "turn_on",
+                                                entityIDs: [entity.entityID],
+                                                data: ["rgb_color": .array(swatch.rgb.map { .number(Double($0)) })]
+                                            )
+                                        }
+                                    } label: {
+                                        HStack(spacing: 6) {
+                                            Circle()
+                                                .fill(swatch.color)
+                                                .frame(width: 14, height: 14)
+                                            Text(swatch.name)
+                                        }
                                     }
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        Circle()
-                                            .fill(swatch.color)
-                                            .frame(width: 14, height: 14)
-                                        Text(swatch.name)
-                                    }
+                                    .buttonStyle(HAPillButtonStyle(tint: swatch.color))
                                 }
-                                .buttonStyle(HAPillButtonStyle(tint: swatch.color))
+                            }
+                        }
+                    }
+
+                    if !effects.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                Text("Effect")
+                                    .font(HATypography.caption)
+                                    .foregroundStyle(Color.secondary)
+                                ForEach(effects, id: \.self) { effect in
+                                    Button(effect.replacingOccurrences(of: "_", with: " ").capitalized) {
+                                        Task {
+                                            await store.callService(
+                                                domain: "light",
+                                                service: "turn_on",
+                                                entityIDs: [entity.entityID],
+                                                data: ["effect": .string(effect)]
+                                            )
+                                        }
+                                    }
+                                    .buttonStyle(HAPillButtonStyle(isSelected: activeEffect == effect, tint: .haPrimary))
+                                }
                             }
                         }
                     }
@@ -154,6 +183,22 @@ struct LightControlView: View {
             }
         }
         .focusSection()
+    }
+
+    private var resolvedKelvinPresets: [(label: String, kelvin: Int)] {
+        let minK = max(1500, entity.minColorTempKelvin)
+        let maxK = max(minK, entity.maxColorTempKelvin)
+        var seen: Set<Int> = []
+        var list: [(String, Int)] = []
+        for candidate in kelvinPresets {
+            let clamped = min(max(candidate.kelvin, minK), maxK)
+            // Round to nearest 50K for clean display
+            let rounded = Int((Double(clamped) / 50.0).rounded() * 50.0)
+            if seen.insert(rounded).inserted {
+                list.append(("\(rounded)K", rounded))
+            }
+        }
+        return list
     }
 
     private func setBrightness(_ pct: Int) {

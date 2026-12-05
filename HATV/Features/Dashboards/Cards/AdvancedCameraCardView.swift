@@ -1,4 +1,4 @@
-import AVKit
+import AVFoundation
 import Combine
 import HATVDesignSystem
 import HATVIconic
@@ -8,8 +8,8 @@ import SwiftUI
 
 /// Native tvOS implementation of `dermotduffy/advanced-camera-card` (`custom:advanced-camera-card`,
 /// `custom:frigate-card`, `custom:webrtc-camera`, and `custom:camera-card`).
-/// Supports multi-camera `cameras:` arrays, `dimensions.aspect_ratio`, live HLS playback with automatic
-/// snapshot fallback when stream initialization fails, active motion/occupancy trigger badges,
+/// Supports multi-camera `cameras:` arrays, `dimensions.aspect_ratio`, live HLS playback via `HATVPlayerLayerView`
+/// with automatic snapshot fallback when stream initialization fails, active motion/occupancy trigger badges,
 /// multi-camera switcher pills, Fullscreen, and Live Mosaic launch.
 struct AdvancedCameraCardView: View {
     struct CameraItem: Identifiable, Equatable {
@@ -27,6 +27,7 @@ struct AdvancedCameraCardView: View {
     @State private var selectedCameraIndex = 0
     @State private var preferLiveStream: Bool?
     @State private var player: AVPlayer?
+    @State private var isStreamReady = false
     @State private var streamFailed = false
     @State private var isLoadingStream = false
     @State private var statusCancellable: AnyCancellable?
@@ -85,19 +86,6 @@ struct AdvancedCameraCardView: View {
             }
         }
 
-        if items.isEmpty, let firstVisible = store.visibleCameras.first {
-            items.append(
-                CameraItem(
-                    id: "fallback-\(firstVisible.entityID)",
-                    entityID: firstVisible.entityID,
-                    customTitle: card.title,
-                    customIcon: card.icon,
-                    liveProvider: nil,
-                    triggerEntityIDs: []
-                )
-            )
-        }
-
         return items
     }
 
@@ -140,10 +128,16 @@ struct AdvancedCameraCardView: View {
             VStack(spacing: 0) {
                 if let activeItem {
                     Button {
-                        store.presentCamera(
-                            entityID: activeItem.entityID,
-                            within: cameras.map(\.entityID)
-                        )
+                        if let tapAction = card.tapAction {
+                            Task {
+                                await store.executeLovelaceAction(tapAction, fallbackEntityID: activeItem.entityID)
+                            }
+                        } else {
+                            store.presentCamera(
+                                entityID: activeItem.entityID,
+                                within: cameras.map(\.entityID)
+                            )
+                        }
                     } label: {
                         Color(red: 0.05, green: 0.06, blue: 0.08)
                             .aspectRatio(clampedAspectRatio, contentMode: .fit)
@@ -172,6 +166,35 @@ struct AdvancedCameraCardView: View {
                             fillOpacity: 0.01
                         )
                     )
+                    .onPlayPauseCommand {
+                        if let holdAction = card.holdAction {
+                            Task {
+                                await store.executeHoldAction(holdAction, fallbackEntityID: activeItem.entityID)
+                            }
+                        } else {
+                            preferLiveStream = !isLiveMode
+                        }
+                    }
+                    .contextMenu {
+                        Button("Open Fullscreen") {
+                            store.presentCamera(entityID: activeItem.entityID, within: cameras.map(\.entityID))
+                        }
+                        if cameras.count > 1 {
+                            Button("Open Camera Mosaic") {
+                                store.presentMosaic(cameraList: cameras.map(\.entityID))
+                            }
+                        }
+                        if let holdAction = card.holdAction {
+                            Button("Hold Action") {
+                                Task {
+                                    await store.executeHoldAction(holdAction, fallbackEntityID: activeItem.entityID)
+                                }
+                            }
+                        }
+                        Button("More Info") {
+                            store.moreInfoPresentation = .init(entityID: activeItem.entityID)
+                        }
+                    }
                     .focusSection()
 
                     // Interactive Advanced Camera Card control & multi-camera bar
@@ -209,9 +232,10 @@ struct AdvancedCameraCardView: View {
     private func videoViewport(for item: CameraItem, isLiveMode: Bool) -> some View {
         if isLiveMode, !streamFailed, let player {
             ZStack {
-                LiveCameraSnapshotView(entityID: item.entityID, store: store, refreshInterval: 8.0)
-                VideoPlayer(player: player)
-                    .disabled(true)
+                if !isStreamReady {
+                    LiveCameraSnapshotView(entityID: item.entityID, store: store, refreshInterval: 0)
+                }
+                HATVPlayerLayerView(player: player, videoGravity: .resizeAspectFill)
             }
         } else {
             LiveCameraSnapshotView(entityID: item.entityID, store: store, refreshInterval: 4.0)
@@ -226,12 +250,16 @@ struct AdvancedCameraCardView: View {
         totalCameras: Int,
         currentIndex: Int
     ) -> some View {
-        HStack(spacing: 8) {
+        let isOffline = entity?.isUnavailable == true
+        let statusColor: Color = isOffline ? .haWarning : ((isLiveMode && !streamFailed) ? .haSuccess : .haPrimary)
+        let statusText: String = isOffline ? "OFFLINE" : ((isLiveMode && !streamFailed) ? "LIVE" : "SNAP")
+
+        return HStack(spacing: 8) {
             HStack(spacing: 5) {
                 Circle()
-                    .fill((isLiveMode && !streamFailed) ? Color.haSuccess : Color.haPrimary)
+                    .fill(statusColor)
                     .frame(width: 7, height: 7)
-                Text((isLiveMode && !streamFailed) ? "LIVE" : "SNAP")
+                Text(statusText)
                     .font(HATypography.overline)
                     .foregroundStyle(Color.white)
             }
@@ -274,8 +302,13 @@ struct AdvancedCameraCardView: View {
     }
 
     private func bottomTitleGradient(activeItem: CameraItem, entity: HAEntitySnapshot?) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(activeItem.customTitle ?? entity?.friendlyName ?? card.title ?? activeItem.entityID)
+        let resolvedTitle = activeItem.customTitle.flatMap { store.displayTemplateText($0) }
+            ?? entity?.friendlyName
+            ?? store.displayTemplateText(card.title)
+            ?? activeItem.entityID
+
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(resolvedTitle)
                 .font(HATypography.cardTitle)
                 .foregroundStyle(Color.white)
                 .lineLimit(1)
@@ -319,7 +352,9 @@ struct AdvancedCameraCardView: View {
                         HStack(spacing: 6) {
                             ForEach(Array(cameras.enumerated()), id: \.element.id) { idx, cam in
                                 let camEntity = store.entity(for: cam.entityID)
-                                let label = cam.customTitle ?? camEntity?.friendlyName ?? cam.entityID
+                                let label = cam.customTitle.flatMap { store.displayTemplateText($0) }
+                                    ?? camEntity?.friendlyName
+                                    ?? cam.entityID
                                 let icon = cam.customIcon.flatMap { HAIconResolver.symbolName(forRawIcon: $0) }
                                     ?? "video.fill"
                                 Button {
@@ -351,6 +386,7 @@ struct AdvancedCameraCardView: View {
                         Image(systemName: "square.grid.2x2.fill")
                     }
                     .buttonStyle(HAPillButtonStyle(tint: .haAccent, cornerRadius: 8))
+                    .accessibilityLabel("Open Camera Mosaic")
                 }
 
                 Button {
@@ -359,6 +395,7 @@ struct AdvancedCameraCardView: View {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                 }
                 .buttonStyle(HAPillButtonStyle(tint: .haPrimary, cornerRadius: 8))
+                .accessibilityLabel("Open Fullscreen Camera")
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 10)
@@ -370,7 +407,7 @@ struct AdvancedCameraCardView: View {
             Image(systemName: "video.slash.fill")
                 .font(.system(size: 28, weight: .semibold))
                 .foregroundStyle(Color.secondary)
-            Text(card.title ?? "Advanced Camera Card")
+            Text(store.displayTemplateText(card.title) ?? "Advanced Camera Card")
                 .font(HATypography.cardTitle)
             Text("No camera entities configured in this card.")
                 .font(HATypography.caption)
@@ -378,6 +415,7 @@ struct AdvancedCameraCardView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity)
+        .haFocusableReadingSurface()
     }
 
     // MARK: - Stream Lifecycle & Helpers
@@ -385,6 +423,7 @@ struct AdvancedCameraCardView: View {
     private func startHLSStream(for entityID: String) async {
         tearDownPlayer()
         streamFailed = false
+        isStreamReady = false
         isLoadingStream = true
         defer { isLoadingStream = false }
 
@@ -395,12 +434,19 @@ struct AdvancedCameraCardView: View {
         }
 
         let item = AVPlayerItem(url: streamURL)
+        item.preferredMaximumResolution = CGSize(width: 1280, height: 720)
+        item.preferredForwardBufferDuration = 1.5
         statusCancellable = item.publisher(for: \.status)
             .receive(on: RunLoop.main)
             .sink { status in
-                if status == .failed {
+                switch status {
+                case .readyToPlay:
+                    isStreamReady = true
+                case .failed:
                     streamFailed = true
                     tearDownPlayer()
+                default:
+                    break
                 }
             }
 
@@ -413,6 +459,7 @@ struct AdvancedCameraCardView: View {
     private func tearDownPlayer() {
         statusCancellable?.cancel()
         statusCancellable = nil
+        isStreamReady = false
         player?.pause()
         player?.replaceCurrentItem(with: nil)
         player = nil

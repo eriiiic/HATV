@@ -34,8 +34,10 @@ struct LiveCameraSnapshotView: View {
                 }
             }
             .clipped()
-            .task(id: entityID) {
-                await loadFrame()
+            .task(id: "\(entityID)#\(refreshInterval)") {
+                if displayedImage == nil {
+                    await loadFrame()
+                }
                 guard refreshInterval > 0 else { return }
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(refreshInterval))

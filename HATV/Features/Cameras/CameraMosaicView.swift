@@ -1,11 +1,13 @@
 import HATVDesignSystem
 import HATVModels
 import SwiftUI
+import UIKit
 
 /// Full-screen Multi-Camera Live Mosaic supporting `2×2` Quad Live, `1+3` Spotlight, `3×2`, and `3×3`
-/// security matrix layouts, audio-follows-focus, pagination, and auto-page cycling.
+/// security matrix layouts, audio-follows-focus, 350ms debounced focus streaming, pagination, and auto-page cycling.
 struct CameraMosaicView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let presentation: AppStore.MosaicPresentation
     @Bindable var store: AppStore
@@ -16,6 +18,7 @@ struct CameraMosaicView: View {
     @State private var audioFollowsFocus = false
     @State private var isAutoCyclingPages = false
     @State private var showControlsBar = true
+    @State private var debouncedFocusedCameraID: String?
     @FocusState private var focusedCameraID: String?
 
     init(presentation: AppStore.MosaicPresentation, store: AppStore) {
@@ -52,12 +55,21 @@ struct CameraMosaicView: View {
                 mosaicGrid
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 18)
+            .padding(.horizontal, 36)
+            .padding(.vertical, 24)
         }
-        .animation(.easeInOut(duration: 0.2), value: showControlsBar)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showControlsBar)
         .onPlayPauseCommand {
             showControlsBar.toggle()
+        }
+        .task(id: focusedCameraID) {
+            guard let target = focusedCameraID else {
+                debouncedFocusedCameraID = nil
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            debouncedFocusedCameraID = target
         }
         .task(id: isAutoCyclingPages) {
             guard isAutoCyclingPages, pageCount > 1 else { return }
@@ -67,19 +79,25 @@ struct CameraMosaicView: View {
                 currentPage = (currentPage + 1) % pageCount
             }
         }
+        .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = true
+        }
+        .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
     }
 
     private var mosaicToolbar: some View {
         HStack(spacing: 12) {
             HStack(spacing: 8) {
                 Image(systemName: layout.symbolName)
-                    .foregroundStyle(.haAccent)
+                    .foregroundStyle(Color.haAccent)
                 Text("Camera Mosaic")
                     .font(HATypography.cardTitle)
                 if pageCount > 1 {
                     Text("· Page \(currentPage + 1)/\(pageCount)")
                         .font(HATypography.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondary)
                 }
             }
 
@@ -113,6 +131,7 @@ struct CameraMosaicView: View {
                     Image(systemName: "chevron.left")
                 }
                 .buttonStyle(HAPillButtonStyle())
+                .accessibilityLabel("Previous Camera Page")
 
                 Button {
                     currentPage = (currentPage + 1) % pageCount
@@ -120,6 +139,7 @@ struct CameraMosaicView: View {
                     Image(systemName: "chevron.right")
                 }
                 .buttonStyle(HAPillButtonStyle())
+                .accessibilityLabel("Next Camera Page")
 
                 Button {
                     isAutoCyclingPages.toggle()
@@ -212,14 +232,29 @@ struct CameraMosaicView: View {
         }
     }
 
+    private func preferredResolution(isSpotlight: Bool) -> CGSize {
+        if isSpotlight {
+            return CGSize(width: 1920, height: 1080)
+        }
+        switch layout {
+        case .quad2x2, .spotlight1Plus3:
+            return CGSize(width: 1280, height: 720)
+        case .matrix3x2, .matrix3x3:
+            return CGSize(width: 960, height: 540)
+        }
+    }
+
     private func mosaicCell(
         for cameraID: String,
         index: Int,
         isSpotlight: Bool,
         promoteAction: (() -> Void)? = nil
     ) -> some View {
-        let shouldStreamLive = (index < layout.maxSimultaneousHLSStreams) || (focusedCameraID == cameraID)
+        let shouldStreamLive = (index < layout.maxSimultaneousHLSStreams) || (debouncedFocusedCameraID == cameraID)
         let shouldPlayAudio = audioFollowsFocus && (focusedCameraID == cameraID)
+        let openFullscreen = {
+            store.presentCamera(entityID: cameraID, within: orderedIDs)
+        }
 
         return CameraMosaicCellView(
             cameraID: cameraID,
@@ -227,13 +262,15 @@ struct CameraMosaicView: View {
             preferLiveHLS: shouldStreamLive,
             isAudioEnabled: shouldPlayAudio,
             isSpotlight: isSpotlight,
+            maxStreamResolution: preferredResolution(isSpotlight: isSpotlight),
             onSelect: {
                 if let promoteAction {
                     promoteAction()
                 } else {
-                    store.presentCamera(entityID: cameraID, within: orderedIDs)
+                    openFullscreen()
                 }
             },
+            onOpenFullscreen: openFullscreen,
             onPromoteToSpotlight: promoteAction
         )
         .focused($focusedCameraID, equals: cameraID)

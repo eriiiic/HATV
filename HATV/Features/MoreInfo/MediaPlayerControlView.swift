@@ -8,29 +8,38 @@ struct MediaPlayerControlView: View {
     @Bindable var store: AppStore
 
     var body: some View {
-        let isPlaying = entity.state.lowercased() == "playing"
+        let rawState = entity.state.lowercased()
+        let isPlaying = rawState == "playing"
+        let isOff = rawState == "off"
+        let mask = entity.attributes["supported_features"]?.intValue ?? 0
+        let supportsPrev = mask == 0 || (mask & 16) != 0
+        let supportsNext = mask == 0 || (mask & 32) != 0
+        let supportsPlayPause = mask == 0 || (mask & 1) != 0 || (mask & 16_384) != 0
+        let supportsVolume = mask == 0 || (mask & 4) != 0 || (mask & 1024) != 0
+        let supportsMute = mask == 0 || (mask & 8) != 0
+        let supportsPower = (mask & 128) != 0 || (mask & 256) != 0
 
         HACardSurface(cornerRadius: 14, padding: 18) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 16) {
-                    if let path = entity.entityPicturePath, let url = store.resolvedMediaURL(for: path) {
-                        AsyncImage(url: url) { image in
-                            image.resizable().scaledToFill()
-                        } placeholder: {
-                            Color.white.opacity(0.08)
+                    if let path = entity.entityPicturePath, !path.isEmpty {
+                        HAAuthenticatedImageView(source: path, store: store) {
+                            artworkFallback
                         }
                         .frame(width: 68, height: 68)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    } else {
+                        artworkFallback
                     }
 
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(entity.mediaTitle ?? "Nothing Playing")
+                        Text(entity.mediaTitle ?? entity.formattedState)
                             .font(HATypography.cardTitle)
                             .lineLimit(1)
                         if let subtitle = entity.mediaArtist ?? entity.appName {
                             Text(subtitle)
                                 .font(HATypography.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.secondary)
                                 .lineLimit(1)
                         }
                     }
@@ -38,63 +47,95 @@ struct MediaPlayerControlView: View {
                     Spacer()
 
                     HStack(spacing: 8) {
-                        Button {
-                            Task { await store.callService(domain: "media_player", service: "media_previous_track", entityIDs: [entity.entityID]) }
-                        } label: {
-                            Image(systemName: "backward.fill")
+                        if supportsPower {
+                            Button {
+                                Task {
+                                    await store.callService(
+                                        domain: "media_player",
+                                        service: isOff ? "turn_on" : "turn_off",
+                                        entityIDs: [entity.entityID]
+                                    )
+                                }
+                            } label: {
+                                Image(systemName: "power")
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: !isOff && !entity.isUnavailable, tint: .haMediaPurple))
+                            .accessibilityLabel(isOff ? "Turn On" : "Turn Off")
                         }
-                        .buttonStyle(HAPillButtonStyle())
 
-                        Button {
-                            Task { await store.callService(domain: "media_player", service: "media_play_pause", entityIDs: [entity.entityID]) }
-                        } label: {
-                            Label(isPlaying ? "Pause" : "Play", systemImage: isPlaying ? "pause.fill" : "play.fill")
+                        if supportsPrev {
+                            Button {
+                                Task { await store.callService(domain: "media_player", service: "media_previous_track", entityIDs: [entity.entityID]) }
+                            } label: {
+                                Image(systemName: "backward.fill")
+                            }
+                            .buttonStyle(HAPillButtonStyle())
+                            .accessibilityLabel("Previous Track")
                         }
-                        .buttonStyle(HAPillButtonStyle(isSelected: isPlaying, tint: .haMediaPurple))
 
-                        Button {
-                            Task { await store.callService(domain: "media_player", service: "media_next_track", entityIDs: [entity.entityID]) }
-                        } label: {
-                            Image(systemName: "forward.fill")
+                        if supportsPlayPause {
+                            Button {
+                                Task { await store.callService(domain: "media_player", service: "media_play_pause", entityIDs: [entity.entityID]) }
+                            } label: {
+                                Label(isPlaying ? "Pause" : "Play", systemImage: isPlaying ? "pause.fill" : "play.fill")
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: isPlaying, tint: .haMediaPurple))
                         }
-                        .buttonStyle(HAPillButtonStyle())
+
+                        if supportsNext {
+                            Button {
+                                Task { await store.callService(domain: "media_player", service: "media_next_track", entityIDs: [entity.entityID]) }
+                            } label: {
+                                Image(systemName: "forward.fill")
+                            }
+                            .buttonStyle(HAPillButtonStyle())
+                            .accessibilityLabel("Next Track")
+                        }
                     }
                 }
 
-                HStack(spacing: 10) {
-                    Text("Volume \(entity.volumePercent.map { "\($0)%" } ?? "")")
-                        .font(HATypography.captionBold)
-                        .foregroundStyle(.secondary)
+                if supportsVolume || supportsMute {
+                    HStack(spacing: 10) {
+                        Text("Volume \(entity.volumePercent.map { "\($0)%" } ?? "")")
+                            .font(HATypography.captionBold)
+                            .foregroundStyle(Color.secondary)
 
-                    Button {
-                        Task { await store.callService(domain: "media_player", service: "volume_down", entityIDs: [entity.entityID]) }
-                    } label: {
-                        Image(systemName: "speaker.wave.1.fill")
-                    }
-                    .buttonStyle(HAPillButtonStyle())
+                        if supportsVolume {
+                            Button {
+                                Task { await store.callService(domain: "media_player", service: "volume_down", entityIDs: [entity.entityID]) }
+                            } label: {
+                                Image(systemName: "speaker.wave.1.fill")
+                            }
+                            .buttonStyle(HAPillButtonStyle())
+                            .accessibilityLabel("Volume Down")
 
-                    Button {
-                        Task { await store.callService(domain: "media_player", service: "volume_up", entityIDs: [entity.entityID]) }
-                    } label: {
-                        Image(systemName: "speaker.wave.3.fill")
-                    }
-                    .buttonStyle(HAPillButtonStyle())
-
-                    Button {
-                        Task {
-                            await store.callService(
-                                domain: "media_player",
-                                service: "volume_mute",
-                                entityIDs: [entity.entityID],
-                                data: ["is_volume_muted": .bool(!entity.isVolumeMuted)]
-                            )
+                            Button {
+                                Task { await store.callService(domain: "media_player", service: "volume_up", entityIDs: [entity.entityID]) }
+                            } label: {
+                                Image(systemName: "speaker.wave.3.fill")
+                            }
+                            .buttonStyle(HAPillButtonStyle())
+                            .accessibilityLabel("Volume Up")
                         }
-                    } label: {
-                        Label(entity.isVolumeMuted ? "Unmute" : "Mute", systemImage: entity.isVolumeMuted ? "speaker.slash.fill" : "speaker.wave.2")
-                    }
-                    .buttonStyle(HAPillButtonStyle(isSelected: entity.isVolumeMuted, tint: .haWarning))
 
-                    Spacer()
+                        if supportsMute {
+                            Button {
+                                Task {
+                                    await store.callService(
+                                        domain: "media_player",
+                                        service: "volume_mute",
+                                        entityIDs: [entity.entityID],
+                                        data: ["is_volume_muted": .bool(!entity.isVolumeMuted)]
+                                    )
+                                }
+                            } label: {
+                                Label(entity.isVolumeMuted ? "Unmute" : "Mute", systemImage: entity.isVolumeMuted ? "speaker.slash.fill" : "speaker.wave.2")
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: entity.isVolumeMuted, tint: .haWarning))
+                        }
+
+                        Spacer()
+                    }
                 }
 
                 if !entity.sourceList.isEmpty {
@@ -119,6 +160,17 @@ struct MediaPlayerControlView: View {
             }
         }
         .focusSection()
+    }
+
+    private var artworkFallback: some View {
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(Color.haMediaPurple.opacity(0.18))
+            .frame(width: 68, height: 68)
+            .overlay {
+                Image(systemName: "play.tv.fill")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(Color.haMediaPurple)
+            }
     }
 }
 

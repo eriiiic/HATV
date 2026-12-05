@@ -71,7 +71,7 @@ struct OnboardingView: View {
                             ForEach(discovery.discoveredServers) { server in
                                 Button {
                                     selectedDiscoveredServer = server
-                                    pairingServer.start(prefilledServerURL: server.baseURL)
+                                    pairingServer.updatePrefilledServerURL(server.baseURL)
                                 } label: {
                                     HStack(spacing: 14) {
                                         Image(systemName: "server.rack")

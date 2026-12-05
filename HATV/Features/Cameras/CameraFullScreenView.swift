@@ -1,12 +1,13 @@
-import AVKit
+import AVFoundation
 import Combine
 import HATVDesignSystem
 import HATVIconic
 import HATVModels
 import SwiftUI
+import UIKit
 
-/// Fullscreen tvOS camera player supporting native HLS via `AVPlayer` with flicker-free live snapshot fallback,
-/// multi-camera switching, Mosaic jump, Patrol cycle, and Same-Area Quick Controls (lights, locks, covers).
+/// Fullscreen tvOS camera player supporting native HLS via `HATVPlayerLayerView` (`AVPlayerLayer`) with flicker-free live snapshot fallback,
+/// Siri Remote Left/Right camera switching, auto-hiding HUD, idle-timer suppression, Mosaic jump, Patrol cycle, and Same-Area Quick Controls.
 struct CameraFullScreenView: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -21,6 +22,8 @@ struct CameraFullScreenView: View {
     @State private var isLoadingStream = true
     @State private var streamError: String?
     @State private var showHUD = true
+    @State private var hudActivityToken = 0
+    @FocusState private var isHiddenHUDAnchorFocused: Bool
 
     init(presentation: AppStore.CameraPresentation, store: AppStore) {
         self.presentation = presentation
@@ -57,7 +60,7 @@ struct CameraFullScreenView: View {
             Color.black.ignoresSafeArea()
 
             if let player, streamError == nil {
-                VideoPlayer(player: player)
+                HATVPlayerLayerView(player: player, videoGravity: .resizeAspect)
                     .ignoresSafeArea()
             } else if streamError != nil {
                 LiveCameraSnapshotView(
@@ -69,7 +72,7 @@ struct CameraFullScreenView: View {
                 .ignoresSafeArea()
             } else if isLoadingStream {
                 ProgressView("Connecting to stream…")
-                    .tint(.haAccent)
+                    .tint(Color.haAccent)
             }
 
             if showHUD {
@@ -89,7 +92,7 @@ struct CameraFullScreenView: View {
                                     streamError == nil ? "Live HLS" : "Live Snapshot (2s)",
                                 ].compactMap { $0 }.joined(separator: " · "))
                                     .font(HATypography.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.secondary)
                             }
                         }
                         .padding(.horizontal, 16)
@@ -101,13 +104,16 @@ struct CameraFullScreenView: View {
                         HStack(spacing: 10) {
                             if presentation.cameraIDs.count > 1 {
                                 Button {
+                                    bumpHUDActivity()
                                     stepCamera(by: -1)
                                 } label: {
                                     Image(systemName: "chevron.left")
                                 }
                                 .buttonStyle(HAPillButtonStyle())
+                                .accessibilityLabel("Previous Camera")
 
                                 Button {
+                                    bumpHUDActivity()
                                     isAutoCycling.toggle()
                                 } label: {
                                     Label(isAutoCycling ? "Patrol On" : "Patrol", systemImage: "repeat")
@@ -115,11 +121,13 @@ struct CameraFullScreenView: View {
                                 .buttonStyle(HAPillButtonStyle(isSelected: isAutoCycling, tint: .haPrimary))
 
                                 Button {
+                                    bumpHUDActivity()
                                     stepCamera(by: 1)
                                 } label: {
                                     Image(systemName: "chevron.right")
                                 }
                                 .buttonStyle(HAPillButtonStyle())
+                                .accessibilityLabel("Next Camera")
 
                                 Button {
                                     store.presentMosaic(cameraList: presentation.cameraIDs)
@@ -131,20 +139,24 @@ struct CameraFullScreenView: View {
 
                             if streamError == nil {
                                 Button {
+                                    bumpHUDActivity()
                                     isMuted.toggle()
                                     player?.isMuted = isMuted
                                 } label: {
                                     Image(systemName: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                                 }
                                 .buttonStyle(HAPillButtonStyle(isSelected: !isMuted, tint: .haAccent))
+                                .accessibilityLabel(isMuted ? "Unmute Audio" : "Mute Audio")
                             }
 
                             Button {
+                                bumpHUDActivity()
                                 store.toggleFavoriteCamera(currentEntityID)
                             } label: {
                                 Image(systemName: store.favoriteCameraIDs.contains(currentEntityID) ? "star.fill" : "star")
                             }
                             .buttonStyle(HAPillButtonStyle(isSelected: store.favoriteCameraIDs.contains(currentEntityID), tint: .haActiveAmber))
+                            .accessibilityLabel(store.favoriteCameraIDs.contains(currentEntityID) ? "Remove Favorite Camera" : "Favorite Camera")
 
                             Button {
                                 dismiss()
@@ -154,8 +166,8 @@ struct CameraFullScreenView: View {
                             .buttonStyle(HAPillButtonStyle())
                         }
                     }
-                    .padding(.horizontal, 36)
-                    .padding(.top, 26)
+                    .padding(.horizontal, 48)
+                    .padding(.top, 32)
                     .focusSection()
 
                     Spacer()
@@ -173,7 +185,8 @@ struct CameraFullScreenView: View {
                             ForEach(sameAreaEntities) { item in
                                 let accent = HAEntityColor.accent(for: item)
                                 Button {
-                                    Task { await store.performPrimaryAction(for: item) }
+                                    bumpHUDActivity()
+                                    handleQuickEntityAction(item)
                                 } label: {
                                     Label(
                                         "\(item.friendlyName) · \(item.formattedState)",
@@ -186,14 +199,61 @@ struct CameraFullScreenView: View {
                         .padding(.horizontal, 18)
                         .padding(.vertical, 12)
                         .background(Color(red: 0.10, green: 0.11, blue: 0.13).opacity(0.92), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .padding(.bottom, 28)
+                        .padding(.bottom, 32)
                         .focusSection()
                     }
+                }
+                .onExitCommand {
+                    showHUD = false
+                }
+            } else {
+                // Invisible Siri Remote responder when HUD is hidden:
+                // Click wakes HUD, Left/Right switches cameras, Back/Menu exits fullscreen.
+                Button {
+                    wakeHUD()
+                } label: {
+                    Color.white.opacity(0.001)
+                        .frame(width: 120, height: 60)
+                }
+                .buttonStyle(.plain)
+                .focused($isHiddenHUDAnchorFocused)
+                .accessibilityLabel("\(currentCamera?.friendlyName ?? "Camera") Fullscreen. Select to show controls.")
+                .onMoveCommand { direction in
+                    guard presentation.cameraIDs.count > 1 else {
+                        wakeHUD()
+                        return
+                    }
+                    switch direction {
+                    case .left:
+                        stepCamera(by: -1)
+                    case .right:
+                        stepCamera(by: 1)
+                    case .up, .down:
+                        wakeHUD()
+                    @unknown default:
+                        wakeHUD()
+                    }
+                }
+                .onExitCommand {
+                    dismiss()
+                }
+                .onAppear {
+                    isHiddenHUDAnchorFocused = true
                 }
             }
         }
         .onPlayPauseCommand {
-            showHUD.toggle()
+            if showHUD {
+                showHUD = false
+            } else {
+                wakeHUD()
+            }
+        }
+        .task(id: "\(showHUD)#\(hudActivityToken)") {
+            guard showHUD else { return }
+            try? await Task.sleep(for: .seconds(8))
+            guard !Task.isCancelled, store.pendingConfirmation == nil else { return }
+            showHUD = false
         }
         .task(id: currentEntityID) {
             await startStream(for: currentEntityID)
@@ -202,11 +262,58 @@ struct CameraFullScreenView: View {
             guard isAutoCycling, presentation.cameraIDs.count > 1 else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(15))
+                guard !Task.isCancelled else { break }
                 stepCamera(by: 1)
             }
         }
+        .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = true
+        }
         .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
             tearDownPlayer()
+        }
+    }
+
+    private func bumpHUDActivity() {
+        hudActivityToken &+= 1
+    }
+
+    private func wakeHUD() {
+        bumpHUDActivity()
+        showHUD = true
+    }
+
+    private func handleQuickEntityAction(_ item: HAEntitySnapshot) {
+        switch item.domain {
+        case .lock:
+            let isLocked = item.state.lowercased() == "locked"
+            let service = isLocked ? "unlock" : "lock"
+            let verb = isLocked ? "Unlock" : "Lock"
+            store.requestConfirmation(
+                title: "\(verb) \(item.friendlyName)?",
+                message: "Confirm \(verb.lowercased())ing \(item.friendlyName) while viewing \(currentCamera?.friendlyName ?? "camera").",
+                confirmTitle: verb,
+                isDestructive: isLocked
+            ) {
+                await store.callService(domain: "lock", service: service, entityIDs: [item.entityID])
+            }
+
+        case .cover where item.deviceClass == "garage" || item.deviceClass == "gate":
+            let isClosed = item.state.lowercased() == "closed"
+            let service = isClosed ? "open_cover" : "close_cover"
+            let verb = isClosed ? "Open" : "Close"
+            store.requestConfirmation(
+                title: "\(verb) \(item.friendlyName)?",
+                message: "Confirm \(verb.lowercased())ing \(item.friendlyName).",
+                confirmTitle: verb,
+                isDestructive: isClosed
+            ) {
+                await store.callService(domain: "cover", service: service, entityIDs: [item.entityID])
+            }
+
+        default:
+            Task { await store.performPrimaryAction(for: item) }
         }
     }
 
@@ -224,6 +331,7 @@ struct CameraFullScreenView: View {
 
         if let hlsURL = await store.fetchCameraHLSStreamURL(for: entityID), !Task.isCancelled {
             let item = AVPlayerItem(url: hlsURL)
+            item.preferredForwardBufferDuration = 2.0
             statusCancellable = item.publisher(for: \.status)
                 .receive(on: RunLoop.main)
                 .sink { status in

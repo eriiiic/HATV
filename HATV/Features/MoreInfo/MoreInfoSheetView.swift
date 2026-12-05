@@ -8,11 +8,17 @@ import SwiftUI
 struct MoreInfoSheetView: View {
     @Environment(\.dismiss) private var dismiss
 
+    private enum FocusRegion: Hashable {
+        case header
+        case controls
+    }
+
     let entityID: String
     @Bindable var store: AppStore
     @State private var historyHours: Int = 24
     @State private var showAttributes = false
     @State private var selectedWeatherTab: String = "daily"
+    @FocusState private var focusedRegion: FocusRegion?
 
     var body: some View {
         let entity = store.entity(for: entityID)
@@ -82,6 +88,7 @@ struct MoreInfoSheetView: View {
                             .fill(Color.white.opacity(0.08))
                             .frame(height: 1)
                     }
+                    .focused($focusedRegion, equals: .header)
                     .focusSection()
 
                     // Scrollable Dialog Body
@@ -136,6 +143,7 @@ struct MoreInfoSheetView: View {
 
                                 // Domain-Specific Graphical Controls
                                 domainControls(for: entity)
+                                    .focused($focusedRegion, equals: .controls)
 
                                 // 24h / 7d History Graph & State Timeline (for non-weather or when expanded)
                                 if entity.domain != .weather {
@@ -144,11 +152,13 @@ struct MoreInfoSheetView: View {
                                         hours: historyHours,
                                         store: store
                                     )
+                                    .haFocusableReadingSurface(cornerRadius: 14)
                                 }
 
                                 // Entity Attributes Inspector
                                 if showAttributes {
                                     attributesInspector(for: entity)
+                                        .haFocusableReadingSurface(cornerRadius: 14)
                                 }
                             }
                             .padding(24)
@@ -164,6 +174,14 @@ struct MoreInfoSheetView: View {
             }
             .frame(width: 1020)
             .frame(maxHeight: 900)
+        }
+        .onAppear {
+            if let dom = store.entity(for: entityID)?.domain,
+               dom != .sensor && dom != .binarySensor {
+                focusedRegion = .controls
+            } else {
+                focusedRegion = .header
+            }
         }
         .onExitCommand {
             dismiss()
