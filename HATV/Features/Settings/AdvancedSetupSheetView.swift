@@ -322,6 +322,59 @@ struct AdvancedSetupSheetView: View {
                             }
                         }
                     }
+
+                    Divider().overlay(Color.white.opacity(0.08))
+
+                    HStack(spacing: 16) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Doorbell & Motion PiP Alerts")
+                                .font(HATypography.cardTitle)
+                            Text("Automatically slide in a live corner preview when a doorbell or motion sensor triggers.")
+                                .font(HATypography.caption)
+                                .foregroundStyle(Color.secondary)
+                        }
+                        Spacer()
+                        HStack(spacing: 8) {
+                            Button(store.pipAlertsEnabled ? "Enabled" : "Disabled") {
+                                store.setPiPAlertsEnabled(!store.pipAlertsEnabled)
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: store.pipAlertsEnabled, tint: .haSuccess))
+
+                            if let sampleCam = store.favoriteCameras.first ?? store.visibleCameras.first {
+                                Button("Test PiP") {
+                                    store.activeOverlay = nil
+                                    store.presentCameraPiP(cameraEntityID: sampleCam.entityID, triggerName: "Test Doorbell Alert")
+                                }
+                                .buttonStyle(HAPillButtonStyle(tint: .haActiveAmber))
+                            }
+                        }
+                    }
+
+                    Divider().overlay(Color.white.opacity(0.08))
+
+                    HStack(spacing: 16) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Ambient Wall-Display Mode")
+                                .font(HATypography.cardTitle)
+                            Text("Full-screen clock, weather, people home, Now Playing, and optional live camera preview.")
+                                .font(HATypography.caption)
+                                .foregroundStyle(Color.secondary)
+                        }
+                        Spacer()
+                        HStack(spacing: 8) {
+                            Button(store.ambientShowCameras ? "Camera Preview: On" : "Camera Preview: Off") {
+                                store.setAmbientShowCameras(!store.ambientShowCameras)
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: store.ambientShowCameras, tint: .haPrimary))
+
+                            Button {
+                                store.activeOverlay = .ambientDisplay
+                            } label: {
+                                Label("Launch Ambient", systemImage: "moon.stars.fill")
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haAccent))
+                        }
+                    }
                 }
             }
         }

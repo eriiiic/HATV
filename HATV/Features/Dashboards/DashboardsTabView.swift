@@ -159,6 +159,14 @@ struct DashboardsTabView: View {
                 .accessibilityLabel("Theme, Wallpaper, and Text Size: \(themeButtonLabel)")
 
                 Button {
+                    store.activeOverlay = .ambientDisplay
+                } label: {
+                    Image(systemName: "moon.stars.fill")
+                }
+                .buttonStyle(HAPillButtonStyle())
+                .accessibilityLabel("Ambient Wall-Display Mode")
+
+                Button {
                     store.setDashboardRenderStyle(.tvCurated)
                 } label: {
                     Label("TV View", systemImage: "appletv.fill")
