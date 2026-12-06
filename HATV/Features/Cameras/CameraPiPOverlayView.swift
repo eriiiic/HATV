@@ -2,18 +2,24 @@ import AVFoundation
 import Combine
 import HATVDesignSystem
 import HATVModels
+import HATVNetworking
 import SwiftUI
 
 /// Floating Picture-in-Picture (PiP) alert card shown in the bottom-right corner whenever a doorbell
-/// or motion/person sensor triggers on Home Assistant, with live video + Fullscreen & Dismiss actions.
+/// or motion/person sensor triggers on Home Assistant, with sub-second WebRTC (and HLS/snapshot fallback).
 struct CameraPiPOverlayView: View {
     let alert: AppStore.CameraPiPAlert
     @Bindable var store: AppStore
 
+    @State private var webrtcState: HAWebRTCPlaybackState = .connecting
     @State private var player: AVPlayer?
     @State private var isStreamReady = false
     @State private var streamFailed = false
     @State private var statusCancellable: AnyCancellable?
+
+    private var shouldUseWebRTC: Bool {
+        store.cameraPreferWebRTC && webrtcState != .failed
+    }
 
     var body: some View {
         let camEntity = store.entity(for: alert.cameraEntityID)
@@ -23,7 +29,18 @@ struct CameraPiPOverlayView: View {
             ZStack {
                 Color(red: 0.05, green: 0.06, blue: 0.08)
 
-                if !streamFailed, let player {
+                if shouldUseWebRTC {
+                    if webrtcState != .connected {
+                        LiveCameraSnapshotView(entityID: alert.cameraEntityID, store: store, refreshInterval: 0)
+                    }
+                    HAWebRTCVideoView(
+                        entityID: alert.cameraEntityID,
+                        session: store.webrtcSession,
+                        isMuted: true
+                    ) { newState in
+                        webrtcState = newState
+                    }
+                } else if !streamFailed, let player {
                     ZStack {
                         if !isStreamReady {
                             LiveCameraSnapshotView(entityID: alert.cameraEntityID, store: store, refreshInterval: 0)
@@ -58,7 +75,7 @@ struct CameraPiPOverlayView: View {
                         .font(HATypography.tilePrimary)
                         .foregroundStyle(Color.primary)
                         .lineLimit(1)
-                    Text("Live Camera Alert")
+                    Text(webrtcState == .connected ? "Live WebRTC Alert" : "Live Camera Alert")
                         .font(HATypography.overline)
                         .foregroundStyle(Color.haActiveAmber)
                 }
@@ -94,7 +111,11 @@ struct CameraPiPOverlayView: View {
         .shadow(color: .black.opacity(0.55), radius: 24, y: 12)
         .padding(.trailing, 54)
         .padding(.bottom, 44)
-        .task(id: alert.id) {
+        .task(id: "\(alert.id)#\(webrtcState == .failed)") {
+            guard !shouldUseWebRTC else {
+                tearDownPlayer()
+                return
+            }
             await startLiveStream(for: alert.cameraEntityID)
         }
         .onDisappear {

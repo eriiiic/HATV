@@ -429,6 +429,137 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         return HAURLNormalizer.resolve(path: rawPath, relativeTo: baseURL)
     }
 
+    // MARK: - Home Assistant WebRTC Camera Signaling (`camera/webrtc/*`)
+
+    public struct HAWebRTCICEServer: Equatable, Sendable {
+        public let urls: [String]
+        public let username: String?
+        public let credential: String?
+
+        public init(urls: [String], username: String? = nil, credential: String? = nil) {
+            self.urls = urls
+            self.username = username
+            self.credential = credential
+        }
+    }
+
+    public enum HAWebRTCOfferEvent: Sendable {
+        case session(id: String)
+        case answer(sdp: String)
+        case candidate(candidate: String, sdpMid: String?, sdpMLineIndex: Int32)
+        case error(message: String)
+    }
+
+    public func fetchWebRTCICEServers(entityID: String) async -> [HAWebRTCICEServer] {
+        guard let data = try? await send(
+            HARequest(
+                type: .webSocket("camera/webrtc/get_client_config"),
+                data: ["entity_id": entityID]
+            )
+        ),
+        case .dictionary(let dict) = data,
+        let config = dict["configuration"] as? [String: Any],
+        let rawServers = config["iceServers"] as? [[String: Any]] else {
+            return [HAWebRTCICEServer(urls: ["stun:stun.l.google.com:19302"])]
+        }
+
+        let parsed: [HAWebRTCICEServer] = rawServers.compactMap { entry in
+            var urls: [String] = []
+            if let single = entry["urls"] as? String, !single.isEmpty {
+                urls = [single]
+            } else if let many = entry["urls"] as? [String] {
+                urls = many.filter { !$0.isEmpty }
+            }
+            guard !urls.isEmpty else { return nil }
+            return HAWebRTCICEServer(
+                urls: urls,
+                username: entry["username"] as? String,
+                credential: entry["credential"] as? String
+            )
+        }
+        return parsed.isEmpty ? [HAWebRTCICEServer(urls: ["stun:stun.l.google.com:19302"])] : parsed
+    }
+
+    public func subscribeWebRTCOffer(
+        entityID: String,
+        offerSDP: String,
+        onEvent: @escaping @Sendable (HAWebRTCOfferEvent) -> Void
+    ) -> (@Sendable () -> Void)? {
+        guard let connection else { return nil }
+        let request = HARequest(
+            type: .webSocket("camera/webrtc/offer"),
+            data: [
+                "entity_id": entityID,
+                "offer": offerSDP,
+            ]
+        )
+        let token = connection.subscribe(
+            to: request,
+            initiated: { result in
+                if case .failure(let error) = result {
+                    onEvent(.error(message: error.localizedDescription))
+                }
+            },
+            handler: { _, data in
+                guard case .dictionary(let dict) = data,
+                      let eventType = dict["type"] as? String else {
+                    return
+                }
+                switch eventType {
+                case "session":
+                    if let sid = dict["session_id"] as? String, !sid.isEmpty {
+                        onEvent(.session(id: sid))
+                    }
+                case "answer":
+                    if let sdp = dict["answer"] as? String, !sdp.isEmpty {
+                        onEvent(.answer(sdp: sdp))
+                    }
+                case "candidate":
+                    if let candObj = dict["candidate"] as? [String: Any],
+                       let candStr = candObj["candidate"] as? String, !candStr.isEmpty {
+                        let sdpMid = candObj["sdpMid"] as? String
+                        let mLine = (candObj["sdpMLineIndex"] as? NSNumber)?.int32Value ?? 0
+                        onEvent(.candidate(candidate: candStr, sdpMid: sdpMid, sdpMLineIndex: mLine))
+                    }
+                case "error":
+                    let msg = (dict["message"] as? String) ?? (dict["code"] as? String) ?? "WebRTC offer failed"
+                    onEvent(.error(message: msg))
+                default:
+                    break
+                }
+            }
+        )
+        return {
+            token.cancel()
+        }
+    }
+
+    public func sendWebRTCCandidate(
+        entityID: String,
+        sessionID: String,
+        candidate: String,
+        sdpMid: String?,
+        sdpMLineIndex: Int32
+    ) async {
+        var candPayload: [String: Any] = [
+            "candidate": candidate,
+            "sdpMLineIndex": Int(sdpMLineIndex),
+        ]
+        if let sdpMid {
+            candPayload["sdpMid"] = sdpMid
+        }
+        _ = try? await send(
+            HARequest(
+                type: .webSocket("camera/webrtc/candidate"),
+                data: [
+                    "entity_id": entityID,
+                    "session_id": sessionID,
+                    "candidate": candPayload,
+                ]
+            )
+        )
+    }
+
     public func isSameOriginAsServer(_ url: URL) -> Bool {
         guard let baseURL,
               let targetScheme = url.scheme?.lowercased(),

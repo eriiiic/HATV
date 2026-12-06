@@ -4,6 +4,7 @@ import HATVDesignSystem
 import HATVIconic
 import HATVLovelace
 import HATVModels
+import HATVNetworking
 import SwiftUI
 
 /// Native tvOS implementation of `dermotduffy/advanced-camera-card` (`custom:advanced-camera-card`,
@@ -217,18 +218,28 @@ private struct AdvancedCameraFeedRowView: View {
     let onToggleGlobalLive: () -> Void
     @Bindable var store: AppStore
 
+    @State private var webrtcState: HAWebRTCPlaybackState = .connecting
     @State private var player: AVPlayer?
     @State private var isStreamReady = false
     @State private var streamFailed = false
     @State private var isLoadingStream = false
     @State private var statusCancellable: AnyCancellable?
 
+    private var shouldUseWebRTC: Bool {
+        isLiveMode && store.cameraPreferWebRTC && webrtcState != .failed
+    }
+
     var body: some View {
         let entity = store.entity(for: item.entityID)
         let activeTriggers = triggeredSensorNames(for: item)
         let isOffline = entity?.isUnavailable == true
-        let statusColor: Color = isOffline ? .haWarning : ((isLiveMode && !streamFailed) ? .haSuccess : .haPrimary)
-        let statusText: String = isOffline ? "OFFLINE" : ((isLiveMode && !streamFailed) ? "LIVE" : "SNAP")
+        let isWebRTCConnected = shouldUseWebRTC && webrtcState == .connected
+        let statusColor: Color = isOffline
+            ? .haWarning
+            : (isWebRTCConnected ? .haSuccess : ((isLiveMode && !streamFailed) ? .haSuccess : .haPrimary))
+        let statusText: String = isOffline
+            ? "OFFLINE"
+            : (isWebRTCConnected ? "WEBRTC" : ((isLiveMode && !streamFailed) ? "HLS" : "SNAP"))
         let resolvedTitle = item.customTitle.flatMap { store.displayTemplateText($0) }
             ?? entity?.friendlyName
             ?? (totalCameras == 1 ? store.displayTemplateText(card.title) : nil)
@@ -247,7 +258,20 @@ private struct AdvancedCameraFeedRowView: View {
                 Color(red: 0.05, green: 0.06, blue: 0.08)
                     .aspectRatio(aspectRatio, contentMode: .fit)
                     .overlay {
-                        if isLiveMode, !streamFailed, let player {
+                        if shouldUseWebRTC {
+                            ZStack {
+                                if webrtcState != .connected {
+                                    LiveCameraSnapshotView(entityID: item.entityID, store: store, refreshInterval: 0)
+                                }
+                                HAWebRTCVideoView(
+                                    entityID: item.entityID,
+                                    session: store.webrtcSession,
+                                    isMuted: true
+                                ) { newState in
+                                    webrtcState = newState
+                                }
+                            }
+                        } else if isLiveMode, !streamFailed, let player {
                             ZStack {
                                 if !isStreamReady {
                                     LiveCameraSnapshotView(entityID: item.entityID, store: store, refreshInterval: 0)
@@ -373,12 +397,22 @@ private struct AdvancedCameraFeedRowView: View {
                 }
             }
         }
-        .task(id: "\(item.entityID)#\(isLiveMode)") {
-            if isLiveMode {
-                await startHLSStream(for: item.entityID)
-            } else {
+        .task(id: "\(item.entityID)#\(isLiveMode)#\(store.cameraPreferWebRTC)#\(webrtcState == .failed)") {
+            if !isLiveMode {
                 tearDownPlayer()
+                return
             }
+            if store.cameraPreferWebRTC && webrtcState != .failed {
+                tearDownPlayer()
+                return
+            }
+            await startHLSStream(for: item.entityID)
+        }
+        .onChange(of: item.entityID) { _, _ in
+            webrtcState = .connecting
+        }
+        .onChange(of: store.cameraPreferWebRTC) { _, _ in
+            webrtcState = .connecting
         }
         .onDisappear {
             tearDownPlayer()
