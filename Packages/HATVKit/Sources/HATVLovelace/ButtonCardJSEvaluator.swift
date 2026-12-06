@@ -367,8 +367,8 @@ public enum ButtonCardJSEvaluator {
                 "entity_id": snap.entityID,
                 "state": snap.state,
                 "attributes": attrs,
-                "last_changed": snap.lastChanged ?? "",
-                "last_updated": snap.lastUpdated ?? "",
+                "last_changed": snap.lastChanged?.ISO8601Format() ?? "",
+                "last_updated": snap.lastUpdated?.ISO8601Format() ?? "",
             ]
         }
 
@@ -383,8 +383,7 @@ public enum ButtonCardJSEvaluator {
         private static func jsonValueToFoundation(_ value: HAJSONValue) -> Any {
             switch value {
             case .string(let s): return s
-            case .int(let i): return i
-            case .double(let d): return d.isFinite ? d : 0
+            case .number(let d): return d.isFinite ? d : 0
             case .bool(let b): return b
             case .array(let a): return a.map(jsonValueToFoundation)
             case .object(let o): return jsonObjectToFoundation(o)

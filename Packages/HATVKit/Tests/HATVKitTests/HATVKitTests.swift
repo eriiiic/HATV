@@ -687,7 +687,7 @@ struct HATVKitTests {
                 "visibility": .array([
                     .object([
                         "condition": .string("numeric_state"),
-                        "above": .int(0),
+                        "above": .number(0),
                     ]),
                 ]),
             ]),
