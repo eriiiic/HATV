@@ -2,10 +2,11 @@ import AVFoundation
 import Combine
 import HATVDesignSystem
 import HATVModels
+import HATVNetworking
 import SwiftUI
 
-/// Single cell inside `CameraMosaicView` rendering either a live `HATVPlayerLayerView` (`AVPlayerLayer`) HLS stream
-/// (with automatic snapshot fallback and resolution cap) or rapid flicker-free snapshots, plus focus & audio indicator.
+/// Single cell inside `CameraMosaicView` rendering sub-second WebRTC (`HAWebRTCVideoView`) with automatic
+/// low-latency HLS (`HATVPlayerLayerView`) and snapshot fallback, plus focus & audio indicator.
 struct CameraMosaicCellView: View {
     let cameraID: String
     @Bindable var store: AppStore
@@ -18,19 +19,47 @@ struct CameraMosaicCellView: View {
     let onPromoteToSpotlight: (() -> Void)?
 
     @Environment(\.isFocused) private var isFocused
+    @State private var webrtcState: HAWebRTCPlaybackState = .connecting
     @State private var player: AVPlayer?
     @State private var statusCancellable: AnyCancellable?
     @State private var hlsFailed = false
 
+    private var shouldUseWebRTC: Bool {
+        preferLiveHLS && store.cameraPreferWebRTC && webrtcState != .failed
+    }
+
     var body: some View {
         let entity = store.entity(for: cameraID)
         let areaName = store.areaName(for: cameraID)
-        let isLiveActive = preferLiveHLS && !hlsFailed && player != nil
+        let isWebRTCConnected = shouldUseWebRTC && webrtcState == .connected
+        let isHLSActive = !shouldUseWebRTC && preferLiveHLS && !hlsFailed && player != nil
+        let isLiveActive = isWebRTCConnected || isHLSActive
 
         Button(action: onSelect) {
             GeometryReader { geo in
                 ZStack(alignment: .bottomLeading) {
-                    if preferLiveHLS, let player, !hlsFailed {
+                    if shouldUseWebRTC {
+                        ZStack {
+                            if !isWebRTCConnected {
+                                LiveCameraSnapshotView(
+                                    entityID: cameraID,
+                                    store: store,
+                                    refreshInterval: 0,
+                                    contentMode: .fill
+                                )
+                            }
+                            HAWebRTCVideoView(
+                                entityID: cameraID,
+                                session: store.webrtcSession,
+                                isMuted: !isAudioEnabled,
+                                contentMode: .fill
+                            ) { newState in
+                                webrtcState = newState
+                            }
+                        }
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .clipped()
+                    } else if preferLiveHLS, let player, !hlsFailed {
                         HATVPlayerLayerView(player: player, videoGravity: .resizeAspectFill)
                             .frame(width: geo.size.width, height: geo.size.height)
                             .clipped()
@@ -57,7 +86,7 @@ struct CameraMosaicCellView: View {
                                 Circle()
                                     .fill(isLiveActive ? Color.haSuccess : Color.haAccent)
                                     .frame(width: 8, height: 8)
-                                Text(isLiveActive ? "LIVE" : "SNAP")
+                                Text(isWebRTCConnected ? "WEBRTC" : (isHLSActive ? "HLS" : "SNAP"))
                                     .font(HATypography.overline)
                                     .foregroundStyle(Color.white)
                             }
@@ -122,8 +151,15 @@ struct CameraMosaicCellView: View {
                 )
             }
         }
-        .task(id: "\(cameraID)#\(preferLiveHLS)") {
+        .task(id: "\(cameraID)#\(preferLiveHLS)#\(store.cameraPreferWebRTC)#\(webrtcState == .failed)") {
+            guard !shouldUseWebRTC else {
+                tearDownPlayer()
+                return
+            }
             await configureStream()
+        }
+        .onChange(of: cameraID) { _, _ in
+            webrtcState = .connecting
         }
         .onChange(of: isAudioEnabled) { _, enabled in
             player?.isMuted = !enabled

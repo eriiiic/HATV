@@ -80,7 +80,8 @@ struct CameraFullScreenView: View {
                     HAWebRTCVideoView(
                         entityID: currentEntityID,
                         session: store.webrtcSession,
-                        isMuted: isMuted
+                        isMuted: isMuted,
+                        contentMode: .fit
                     ) { newState in
                         webrtcState = newState
                     }

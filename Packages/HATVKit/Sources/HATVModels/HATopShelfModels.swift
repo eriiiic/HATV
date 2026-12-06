@@ -66,6 +66,7 @@ public enum HATVDeepLink: Equatable, Hashable, Sendable {
     case areas
     case cameras
     case assist
+    case ambient
     case camera(entityID: String)
     case area(areaID: String)
 
@@ -97,6 +98,8 @@ public enum HATVDeepLink: Equatable, Hashable, Sendable {
             self = .camera(entityID: entityID)
         case "assist":
             self = .assist
+        case "ambient":
+            self = .ambient
         default:
             return nil
         }
@@ -116,6 +119,8 @@ public enum HATVDeepLink: Equatable, Hashable, Sendable {
             components.host = "cameras"
         case .assist:
             components.host = "assist"
+        case .ambient:
+            components.host = "ambient"
         case .camera(let entityID):
             components.host = "camera"
             components.queryItems = [URLQueryItem(name: "entity_id", value: entityID)]

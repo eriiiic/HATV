@@ -138,6 +138,7 @@ struct AmbientDisplayView: View {
                         }
 
                         if let weather = primaryWeather {
+                            let todaySlot = store.weatherForecast(for: weather.entityID, preferredType: "daily").first
                             HStack(spacing: 16) {
                                 Image(systemName: HAIconResolver.weatherSymbolName(for: weather.state))
                                     .font(.system(size: 46, weight: .semibold))
@@ -153,14 +154,29 @@ struct AmbientDisplayView: View {
                                     Text(weather.secondaryStatus ?? HAEntitySnapshot.humanizedWeatherCondition(weather.state))
                                         .font(HATypography.cardTitle)
                                         .foregroundStyle(Color.white.opacity(0.92))
-                                    if let hum = weather.humidity {
-                                        Text("Humidity \(hum)%")
-                                            .font(HATypography.caption)
-                                            .foregroundStyle(Color.white.opacity(0.70))
+                                    HStack(spacing: 10) {
+                                        if let hi = todaySlot?.temperature {
+                                            Text("H: \(Int(hi.rounded()))°")
+                                                .font(HATypography.captionBold)
+                                                .foregroundStyle(Color.haActiveAmber)
+                                        }
+                                        if let lo = todaySlot?.lowTemperature {
+                                            Text("L: \(Int(lo.rounded()))°")
+                                                .font(HATypography.captionBold)
+                                                .foregroundStyle(Color.haInfo)
+                                        }
+                                        if let hum = weather.humidity {
+                                            Text("Humidity \(hum)%")
+                                                .font(HATypography.caption)
+                                                .foregroundStyle(Color.white.opacity(0.70))
+                                        }
                                     }
                                 }
                             }
                             .padding(.top, 8)
+                            .task(id: weather.entityID) {
+                                await store.loadWeatherForecastIfNeeded(for: weather.entityID, type: "daily")
+                            }
                         }
 
                         if let media = activeMediaPlayer {

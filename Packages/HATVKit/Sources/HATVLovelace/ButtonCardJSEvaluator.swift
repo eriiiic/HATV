@@ -156,12 +156,19 @@ public enum ButtonCardJSEvaluator {
         entity: HAEntitySnapshot?,
         entities: [String: HAEntitySnapshot],
         areas: [HAArea],
-        variables: HAJSONObject?
+        variables: HAJSONObject?,
+        entitiesRevision: Int = 0
     ) -> String? {
         guard let raw, !raw.isEmpty else { return nil }
         guard containsJSTemplate(raw) else { return raw }
         #if canImport(JavaScriptCore)
-        guard let session = JSEvalSession(entity: entity, entities: entities, areas: areas, variables: variables) else {
+        guard let session = JSEvalSession(
+            entity: entity,
+            entities: entities,
+            areas: areas,
+            variables: variables,
+            entitiesRevision: entitiesRevision
+        ) else {
             return stripJSTemplates(raw)
         }
         return session.evaluate(raw)
@@ -175,13 +182,20 @@ public enum ButtonCardJSEvaluator {
     public static func evaluateCard(
         _ card: LovelaceCardConfig,
         entities: [String: HAEntitySnapshot],
-        areas: [HAArea]
+        areas: [HAArea],
+        entitiesRevision: Int = 0
     ) -> ButtonCardEvaluation {
         let entity = card.entityID.flatMap { entities[$0] }
         let vars = card.raw["variables"]?.objectValue
 
         #if canImport(JavaScriptCore)
-        let session = JSEvalSession(entity: entity, entities: entities, areas: areas, variables: vars)
+        let session = JSEvalSession(
+            entity: entity,
+            entities: entities,
+            areas: areas,
+            variables: vars,
+            entitiesRevision: entitiesRevision
+        )
         let eval: (String?) -> String? = { raw in
             guard let raw, !raw.isEmpty else { return nil }
             guard containsJSTemplate(raw) else { return raw }
@@ -267,26 +281,38 @@ public enum ButtonCardJSEvaluator {
         return props
     }
 
-    // MARK: - JavaScriptCore Engine (tvOS / macOS)
+    // MARK: - JavaScriptCore Engine (tvOS / macOS) with Revision-Keyed Shared Context Cache
 
     #if canImport(JavaScriptCore)
-    private final class JSEvalSession {
-        private let context: JSContext
+    private final class SharedContextCache: @unchecked Sendable {
+        static let shared = SharedContextCache()
+        private let lock = NSLock()
+        private var cachedRevision: Int = -1
+        private var cachedEntityCount: Int = -1
+        private var cachedAreaCount: Int = -1
+        private var cachedContext: JSContext?
 
-        init?(
-            entity: HAEntitySnapshot?,
+        func context(
             entities: [String: HAEntitySnapshot],
             areas: [HAArea],
-            variables: HAJSONObject?
-        ) {
-            guard let ctx = JSContext() else { return nil }
-            self.context = ctx
+            revision: Int
+        ) -> JSContext? {
+            lock.lock()
+            defer { lock.unlock() }
 
-            // Build compact JSON payload for `states`, `entity`, `variables`, `areas`
+            if revision > 0,
+               revision == cachedRevision,
+               entities.count == cachedEntityCount,
+               areas.count == cachedAreaCount,
+               let existing = cachedContext {
+                return existing
+            }
+
+            guard let ctx = JSContext() else { return nil }
             var statesDict: [String: Any] = [:]
             statesDict.reserveCapacity(entities.count)
             for (eid, snap) in entities {
-                statesDict[eid] = Self.entityToFoundation(snap)
+                statesDict[eid] = JSEvalSession.entityToFoundation(snap)
             }
 
             var areasDict: [String: Any] = [:]
@@ -301,30 +327,70 @@ public enum ButtonCardJSEvaluator {
                 areasDict[area.areaID] = a
             }
 
-            let entityObj: Any = entity.map(Self.entityToFoundation) ?? NSNull()
-            let varsObj: Any = variables.map { Self.jsonObjectToFoundation($0) } ?? [String: Any]()
-
             let rootPayload: [String: Any] = [
                 "states": statesDict,
-                "entity": entityObj,
-                "variables": varsObj,
                 "areas": areasDict,
             ]
-
             guard let jsonData = try? JSONSerialization.data(withJSONObject: rootPayload, options: []),
                   let jsonString = String(data: jsonData, encoding: .utf8) else {
                 return nil
             }
 
-            ctx.setObject(jsonString, forKeyedSubscript: "__hatvPayloadJSON" as NSString)
+            ctx.setObject(jsonString, forKeyedSubscript: "__hatvStateJSON" as NSString)
             ctx.evaluateScript("""
-                var __p = JSON.parse(__hatvPayloadJSON);
+                var __p = JSON.parse(__hatvStateJSON);
                 var __states = __p.states || {};
-                var __entity = __p.entity || undefined;
-                var __variables = __p.variables || {};
                 var __hass = { states: __states, areas: __p.areas || {} };
                 var __window = { innerWidth: 1920, innerHeight: 1080 };
+                var __entity = undefined;
+                var __variables = {};
             """)
+
+            if revision > 0 {
+                cachedRevision = revision
+                cachedEntityCount = entities.count
+                cachedAreaCount = areas.count
+                cachedContext = ctx
+            }
+            return ctx
+        }
+    }
+
+    private final class JSEvalSession {
+        private let context: JSContext
+
+        init?(
+            entity: HAEntitySnapshot?,
+            entities: [String: HAEntitySnapshot],
+            areas: [HAArea],
+            variables: HAJSONObject?,
+            entitiesRevision: Int
+        ) {
+            guard let ctx = SharedContextCache.shared.context(
+                entities: entities,
+                areas: areas,
+                revision: entitiesRevision
+            ) else {
+                return nil
+            }
+            self.context = ctx
+
+            // Bind per-card `__entity` (O(1) lookup from cached `__states`) and compact `__variables`
+            if let eid = entity?.entityID {
+                ctx.setObject(eid, forKeyedSubscript: "__hatvCardEntityID" as NSString)
+                ctx.evaluateScript("__entity = __states[__hatvCardEntityID];")
+            } else {
+                ctx.evaluateScript("__entity = undefined;")
+            }
+
+            if let variables, !variables.isEmpty,
+               let varsData = try? JSONSerialization.data(withJSONObject: Self.jsonObjectToFoundation(variables), options: []),
+               let varsJSON = String(data: varsData, encoding: .utf8) {
+                ctx.setObject(varsJSON, forKeyedSubscript: "__hatvVarsJSON" as NSString)
+                ctx.evaluateScript("__variables = JSON.parse(__hatvVarsJSON);")
+            } else {
+                ctx.evaluateScript("__variables = {};")
+            }
         }
 
         func evaluate(_ raw: String) -> String? {

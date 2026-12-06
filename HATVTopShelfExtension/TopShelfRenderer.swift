@@ -100,6 +100,15 @@ enum TopShelfRenderer {
                 accent: UIColor(red: 0.54, green: 0.36, blue: 0.96, alpha: 1),
                 deepLink: .assist
             ),
+            CardSpec(
+                id: "ambient",
+                eyebrow: "LIVING ROOM",
+                title: "Ambient Display",
+                subtitle: "Clock, weather & live home status",
+                symbolName: "moon.stars.fill",
+                accent: UIColor(red: 0.22, green: 0.68, blue: 0.96, alpha: 1),
+                deepLink: .ambient
+            ),
         ]
 
         return specs.map { makeItem($0, keepingFiles: &keepingFiles) }

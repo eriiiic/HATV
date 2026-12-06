@@ -155,6 +155,9 @@ struct AdvancedCameraCardView: View {
                 }
 
                 ForEach(Array(cameras.enumerated()), id: \.element.id) { idx, item in
+                    // Cap simultaneous live hardware decoders in a column to 4 for smooth 60fps tvOS playback;
+                    // additional cameras use fast snapshots and still open full live WebRTC/HLS on Select.
+                    let allowLiveForRow = isLiveMode && (idx < 4)
                     AdvancedCameraFeedRowView(
                         item: item,
                         index: idx,
@@ -162,7 +165,7 @@ struct AdvancedCameraCardView: View {
                         allEntityIDs: allEntityIDs,
                         aspectRatio: clampedAspectRatio,
                         card: card,
-                        isLiveMode: isLiveMode,
+                        isLiveMode: allowLiveForRow,
                         onToggleGlobalLive: {
                             globalLiveOverride = !isLiveMode
                         },

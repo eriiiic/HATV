@@ -817,11 +817,19 @@ struct HATVKitTests {
         #expect(HAEntityColor.resolveLovelaceColor("hsl(210, 80%, 50%)") != nil)
         #expect(HAEntityColor.resolveLovelaceColor("hsla(210, 80%, 50%, 0.6)") != nil)
 
-        // 7. New custom card kinds
+        // 7. New custom card kinds & Ambient Top Shelf deep link
         #expect(LovelaceCardKind(rawType: "custom:ha-washdata-hero-card") == .washDataHero)
         #expect(LovelaceCardKind(rawType: "custom:hue-like-light-card") == .hueLikeLight)
         #expect(LovelaceCardKind(rawType: "custom:blitzortung-lightning-card") == .lightningCard)
         #expect(LovelaceCardKind(rawType: "custom:windy-card") == .weatherRadar)
+        #expect(HATVDeepLink(url: HATVDeepLink.ambient.url) == .ambient)
+
+        #if canImport(JavaScriptCore)
+        // Verify revision-cached JSContext reuse returns consistent results across repeated evaluations
+        let cached1 = ButtonCardJSEvaluator.evaluateCard(roomCard, entities: entities, areas: [], entitiesRevision: 42)
+        let cached2 = ButtonCardJSEvaluator.evaluateCard(roomCard, entities: entities, areas: [], entitiesRevision: 42)
+        #expect(cached1 == cached2)
+        #endif
     }
 }
 

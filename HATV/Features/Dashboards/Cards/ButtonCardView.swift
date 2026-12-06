@@ -40,7 +40,12 @@ struct ButtonCardView: View {
     }
 
     var body: some View {
-        let eval = ButtonCardJSEvaluator.evaluateCard(card, entities: store.entities, areas: store.areas)
+        let eval = ButtonCardJSEvaluator.evaluateCard(
+            card,
+            entities: store.entities,
+            areas: store.areas,
+            entitiesRevision: store.entitiesRevision
+        )
         let hasEmbeddedCards = !card.customFieldCards.isEmpty
         let hasHTMLFields = !eval.customFieldHTML.isEmpty
 

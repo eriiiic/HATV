@@ -8,6 +8,7 @@ public enum HAWebRTCPlaybackState: Equatable, Sendable {
 }
 
 #if canImport(LiveKitWebRTC) && canImport(UIKit)
+import AVFAudio
 import LiveKitWebRTC
 import UIKit
 
@@ -17,6 +18,7 @@ public struct HAWebRTCVideoView: View {
     let entityID: String
     let session: HAKitSessionClient
     let isMuted: Bool
+    let contentMode: ContentMode
     let onStateChange: @MainActor (HAWebRTCPlaybackState) -> Void
 
     @State private var controller = HAWebRTCStreamController()
@@ -25,16 +27,18 @@ public struct HAWebRTCVideoView: View {
         entityID: String,
         session: HAKitSessionClient,
         isMuted: Bool = true,
+        contentMode: ContentMode = .fill,
         onStateChange: @escaping @MainActor (HAWebRTCPlaybackState) -> Void
     ) {
         self.entityID = entityID
         self.session = session
         self.isMuted = isMuted
+        self.contentMode = contentMode
         self.onStateChange = onStateChange
     }
 
     public var body: some View {
-        HAWebRTCMetalRendererView(controller: controller)
+        HAWebRTCMetalRendererView(controller: controller, contentMode: contentMode)
             .task(id: entityID) {
                 await controller.start(
                     entityID: entityID,
@@ -54,16 +58,18 @@ public struct HAWebRTCVideoView: View {
 
 private struct HAWebRTCMetalRendererView: UIViewRepresentable {
     let controller: HAWebRTCStreamController
+    let contentMode: ContentMode
 
     func makeUIView(context: Context) -> LKRTCMTLVideoView {
         let view = LKRTCMTLVideoView(frame: .zero)
-        view.videoContentMode = .scaleAspectFill
+        view.videoContentMode = contentMode == .fit ? .scaleAspectFit : .scaleAspectFill
         view.backgroundColor = .clear
         controller.attachVideoView(view)
         return view
     }
 
     func updateUIView(_ uiView: LKRTCMTLVideoView, context: Context) {
+        uiView.videoContentMode = contentMode == .fit ? .scaleAspectFit : .scaleAspectFill
         controller.attachVideoView(uiView)
     }
 
@@ -112,6 +118,10 @@ private final class HAWebRTCStreamController: NSObject {
 
     func setMuted(_ muted: Bool) {
         isMuted = muted
+        if !muted {
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+            try? AVAudioSession.sharedInstance().setActive(true)
+        }
         remoteAudioTrack?.isEnabled = !muted
     }
 
@@ -436,6 +446,7 @@ public struct HAWebRTCVideoView: View {
         entityID: String,
         session: HAKitSessionClient,
         isMuted: Bool = true,
+        contentMode: ContentMode = .fill,
         onStateChange: @escaping @MainActor (HAWebRTCPlaybackState) -> Void
     ) {
         Task { @MainActor in onStateChange(.failed) }
