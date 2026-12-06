@@ -163,6 +163,25 @@ struct SettingsTabView: View {
                                 }
                                 .buttonStyle(HAPillButtonStyle(isSelected: true))
                             }
+
+                            Divider().overlay(Color.white.opacity(0.08))
+
+                            HStack(spacing: 20) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("Advanced Setup & Diagnostics")
+                                        .font(HATypography.cardTitle)
+                                    Text("Global pinned wallpaper, card glass opacity, camera streaming tuning, and live theme diagnostics.")
+                                        .font(HATypography.caption)
+                                        .foregroundStyle(Color.secondary)
+                                }
+                                Spacer()
+                                Button {
+                                    store.activeOverlay = .advancedSetup
+                                } label: {
+                                    Label("Open Advanced Setup", systemImage: "slider.horizontal.3")
+                                }
+                                .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haAccent))
+                            }
                         }
                     }
                     .focusSection()

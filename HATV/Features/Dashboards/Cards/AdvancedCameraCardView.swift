@@ -107,7 +107,7 @@ struct AdvancedCameraCardView: View {
         if viewDefault == "image" || viewDefault == "snapshot" {
             return false
         }
-        return true
+        return store.cameraDefaultLiveMode
     }
 
     var body: some View {
@@ -255,7 +255,11 @@ private struct AdvancedCameraFeedRowView: View {
                                 HATVPlayerLayerView(player: player, videoGravity: .resizeAspectFill)
                             }
                         } else {
-                            LiveCameraSnapshotView(entityID: item.entityID, store: store, refreshInterval: 4.0)
+                            LiveCameraSnapshotView(
+                                entityID: item.entityID,
+                                store: store,
+                                refreshInterval: store.cameraSnapshotInterval
+                            )
                         }
                     }
                     .overlay(alignment: .topLeading) {
@@ -395,7 +399,9 @@ private struct AdvancedCameraFeedRowView: View {
         }
 
         let item = AVPlayerItem(url: streamURL)
-        item.preferredMaximumResolution = CGSize(width: 1280, height: 720)
+        item.preferredMaximumResolution = store.cameraHighRes1080p
+            ? CGSize(width: 1920, height: 1080)
+            : CGSize(width: 1280, height: 720)
         item.preferredForwardBufferDuration = 1.0
         statusCancellable = item.publisher(for: \.status)
             .receive(on: RunLoop.main)

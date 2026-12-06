@@ -232,7 +232,7 @@ public struct HATVAmbientBackground<Wallpaper: View>: View {
                 }
                 .ignoresSafeArea()
                 .overlay {
-                    Color.black.opacity(0.14)
+                    Color.black.opacity(theme.wallpaperDimming)
                         .ignoresSafeArea()
                 }
             }
@@ -260,85 +260,85 @@ public struct HATVAmbientBackground<Wallpaper: View>: View {
 
         case .midnightCyan:
             ZStack {
-                Color(red: 0.055, green: 0.068, blue: 0.092)
                 LinearGradient(
                     colors: [
-                        Color(red: 0.06, green: 0.09, blue: 0.14),
-                        Color(red: 0.04, green: 0.05, blue: 0.07),
+                        Color(red: 0.05, green: 0.18, blue: 0.30),
+                        Color(red: 0.04, green: 0.09, blue: 0.18),
+                        Color(red: 0.02, green: 0.05, blue: 0.10),
                     ],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
                 RadialGradient(
-                    colors: [theme.primaryAccent.opacity(0.16), .clear],
+                    colors: [Color(red: 0.08, green: 0.56, blue: 0.82).opacity(0.38), .clear],
                     center: .topTrailing,
-                    startRadius: 60,
-                    endRadius: 880
+                    startRadius: 40,
+                    endRadius: 960
                 )
             }
 
         case .mountainHearth:
             ZStack {
-                Color(red: 0.08, green: 0.065, blue: 0.058)
                 LinearGradient(
                     colors: [
-                        Color(red: 0.13, green: 0.09, blue: 0.07),
-                        Color(red: 0.06, green: 0.05, blue: 0.05),
+                        Color(red: 0.28, green: 0.14, blue: 0.08),
+                        Color(red: 0.15, green: 0.08, blue: 0.06),
+                        Color(red: 0.06, green: 0.04, blue: 0.04),
                     ],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
                 RadialGradient(
-                    colors: [Color.haClimateHeat.opacity(0.18), .clear],
+                    colors: [Color.haClimateHeat.opacity(0.36), .clear],
                     center: .topLeading,
                     startRadius: 40,
-                    endRadius: 900
+                    endRadius: 920
                 )
             }
 
         case .northernAurora:
             ZStack {
-                Color(red: 0.04, green: 0.07, blue: 0.09)
                 LinearGradient(
                     colors: [
-                        Color(red: 0.04, green: 0.14, blue: 0.15),
-                        Color(red: 0.05, green: 0.06, blue: 0.13),
+                        Color(red: 0.04, green: 0.28, blue: 0.26),
+                        Color(red: 0.07, green: 0.12, blue: 0.28),
+                        Color(red: 0.04, green: 0.05, blue: 0.12),
                     ],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
                 RadialGradient(
-                    colors: [Color.haSuccess.opacity(0.16), Color.haMediaPurple.opacity(0.10), .clear],
+                    colors: [Color.haSuccess.opacity(0.32), Color.haMediaPurple.opacity(0.24), .clear],
                     center: .top,
-                    startRadius: 50,
-                    endRadius: 920
+                    startRadius: 40,
+                    endRadius: 980
                 )
             }
 
         case .alpineTwilight:
             ZStack {
-                Color(red: 0.06, green: 0.065, blue: 0.11)
                 LinearGradient(
                     colors: [
-                        Color(red: 0.10, green: 0.11, blue: 0.21),
-                        Color(red: 0.05, green: 0.05, blue: 0.08),
+                        Color(red: 0.18, green: 0.13, blue: 0.36),
+                        Color(red: 0.10, green: 0.10, blue: 0.24),
+                        Color(red: 0.04, green: 0.05, blue: 0.10),
                     ],
-                    startPoint: .top,
-                    endPoint: .bottom
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
                 )
                 RadialGradient(
-                    colors: [Color.haMediaPurple.opacity(0.18), .clear],
+                    colors: [Color.haMediaPurple.opacity(0.36), .clear],
                     center: .topTrailing,
-                    startRadius: 60,
-                    endRadius: 860
+                    startRadius: 40,
+                    endRadius: 920
                 )
             }
 
         case .frostedGraphite:
             LinearGradient(
                 colors: [
-                    Color(red: 0.125, green: 0.132, blue: 0.148),
-                    Color(red: 0.085, green: 0.090, blue: 0.102),
+                    Color(red: 0.22, green: 0.24, blue: 0.28),
+                    Color(red: 0.12, green: 0.13, blue: 0.16),
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing

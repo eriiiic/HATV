@@ -297,14 +297,31 @@ struct ThemePickerSheetView: View {
                             Text("Use HA Wallpaper")
                         }
                         .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
+                    } else if store.pinnedGlobalWallpaperSource != bgSource {
+                        Button {
+                            store.setPinnedGlobalWallpaper(bgSource)
+                        } label: {
+                            Label("Pin to All Dashboards", systemImage: "pin.fill")
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haAccent))
                     } else {
-                        Label("Active", systemImage: "checkmark.circle.fill")
+                        Label("Pinned Globally", systemImage: "checkmark.circle.fill")
                             .font(HATypography.captionBold)
                             .foregroundStyle(Color.haSuccess)
                     }
                 }
                 .padding(12)
                 .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+
+            HStack {
+                Button {
+                    store.activeOverlay = .advancedSetup
+                } label: {
+                    Label("Advanced Setup (Global Wallpaper, Glass & Diagnostics)", systemImage: "slider.horizontal.3")
+                }
+                .buttonStyle(HAPillButtonStyle(tint: .haAccent))
+                Spacer()
             }
 
             LazyVGrid(columns: gridColumns, spacing: 12) {
