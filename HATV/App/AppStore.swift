@@ -63,6 +63,7 @@ final class AppStore {
         case themePicker
         case cameraManage
         case advancedSetup
+        case ambientDisplay
 
         var id: String {
             switch self {
@@ -74,8 +75,16 @@ final class AppStore {
             case .themePicker: "themePicker"
             case .cameraManage: "cameraManage"
             case .advancedSetup: "advancedSetup"
+            case .ambientDisplay: "ambientDisplay"
             }
         }
+    }
+
+    struct CameraPiPAlert: Identifiable, Equatable {
+        let id = UUID()
+        let cameraEntityID: String
+        let triggerName: String
+        let triggeredAt: Date
     }
 
     var phase: Phase = .launching
@@ -114,6 +123,9 @@ final class AppStore {
     var cameraDefaultLiveMode: Bool = true
     var cameraSnapshotInterval: Double = 4.0
     var cameraHighRes1080p: Bool = false
+    var pipAlertsEnabled: Bool = true
+    var activeCameraPiP: CameraPiPAlert?
+    var ambientShowCameras: Bool = true
     var lovelaceConfig: LovelaceDashboardConfig?
     var selectedViewIndex: Int = 0
     var subviewIndexStack: [Int] = []
@@ -250,8 +262,10 @@ final class AppStore {
         }
         self.session.onEntitiesUpdated = { [weak self] updated in
             guard let self else { return }
-            guard updated != self.entities else { return }
+            let previous = self.entities
+            guard updated != previous else { return }
             self.entities = updated
+            self.checkDoorbellAndMotionPiPTriggers(previous: previous, updated: updated)
             self.scheduleTopShelfSync()
         }
     }
@@ -981,6 +995,86 @@ final class AppStore {
             cameraSnapshotInterval = 4.0
         }
         cameraHighRes1080p = defaults.bool(forKey: "hatv.camera.highRes1080p.\(serverID)")
+        if defaults.object(forKey: "hatv.pip.enabled.\(serverID)") != nil {
+            pipAlertsEnabled = defaults.bool(forKey: "hatv.pip.enabled.\(serverID)")
+        } else {
+            pipAlertsEnabled = true
+        }
+        if defaults.object(forKey: "hatv.ambient.showCameras.\(serverID)") != nil {
+            ambientShowCameras = defaults.bool(forKey: "hatv.ambient.showCameras.\(serverID)")
+        } else {
+            ambientShowCameras = true
+        }
+    }
+
+    func setPiPAlertsEnabled(_ enabled: Bool) {
+        pipAlertsEnabled = enabled
+        if !enabled { activeCameraPiP = nil }
+        if let serverID = activeServer?.id {
+            defaults.set(enabled, forKey: "hatv.pip.enabled.\(serverID)")
+        }
+    }
+
+    func setAmbientShowCameras(_ enabled: Bool) {
+        ambientShowCameras = enabled
+        if let serverID = activeServer?.id {
+            defaults.set(enabled, forKey: "hatv.ambient.showCameras.\(serverID)")
+        }
+    }
+
+    func presentCameraPiP(cameraEntityID: String, triggerName: String) {
+        // Don't show PiP on top of an already-fullscreen camera or mosaic
+        if case .camera = activeOverlay { return }
+        if case .mosaic = activeOverlay { return }
+        let alert = CameraPiPAlert(cameraEntityID: cameraEntityID, triggerName: triggerName, triggeredAt: Date())
+        activeCameraPiP = alert
+        let alertID = alert.id
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(25))
+            guard !Task.isCancelled, self?.activeCameraPiP?.id == alertID else { return }
+            self?.activeCameraPiP = nil
+        }
+    }
+
+    func dismissCameraPiP() {
+        activeCameraPiP = nil
+    }
+
+    private func checkDoorbellAndMotionPiPTriggers(
+        previous: [String: HAEntitySnapshot],
+        updated: [String: HAEntitySnapshot]
+    ) {
+        guard pipAlertsEnabled, !previous.isEmpty, !visibleCameras.isEmpty else { return }
+        for (entityID, newSnap) in updated where newSnap.domain == .binarySensor && newSnap.isActive {
+            guard let oldSnap = previous[entityID], !oldSnap.isActive else { continue }
+            let dc = newSnap.deviceClass?.lowercased() ?? ""
+            let lowerID = entityID.lowercased()
+            let isDoorbellOrPerson = lowerID.contains("doorbell")
+                || lowerID.contains("sonnette")
+                || lowerID.contains("person")
+                || lowerID.contains("visitor")
+                || dc == "motion"
+                || dc == "occupancy"
+            guard isDoorbellOrPerson else { continue }
+
+            // Match camera by shared deviceID first, then shared areaID, then name similarity
+            let sensorReg = entityRegistry[entityID]
+            let matchedCamera: HAEntitySnapshot? = visibleCameras.first { cam in
+                if let devID = sensorReg?.deviceID, !devID.isEmpty, entityRegistry[cam.entityID]?.deviceID == devID {
+                    return true
+                }
+                if let sensorArea = areaID(for: entityID), areaID(for: cam.entityID) == sensorArea {
+                    return true
+                }
+                let camSlug = cam.entityID.replacingOccurrences(of: "camera.", with: "").lowercased()
+                return !camSlug.isEmpty && lowerID.contains(camSlug)
+            }
+
+            if let cam = matchedCamera {
+                presentCameraPiP(cameraEntityID: cam.entityID, triggerName: newSnap.friendlyName)
+                return
+            }
+        }
     }
 
     func setDashboardRenderStyle(_ style: DashboardRenderStyle) {

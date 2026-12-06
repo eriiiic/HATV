@@ -1,0 +1,161 @@
+import AVFoundation
+import Combine
+import HATVDesignSystem
+import HATVModels
+import SwiftUI
+
+/// Floating Picture-in-Picture (PiP) alert card shown in the bottom-right corner whenever a doorbell
+/// or motion/person sensor triggers on Home Assistant, with live video + Fullscreen & Dismiss actions.
+struct CameraPiPOverlayView: View {
+    let alert: AppStore.CameraPiPAlert
+    @Bindable var store: AppStore
+
+    @State private var player: AVPlayer?
+    @State private var isStreamReady = false
+    @State private var streamFailed = false
+    @State private var statusCancellable: AnyCancellable?
+
+    var body: some View {
+        let camEntity = store.entity(for: alert.cameraEntityID)
+        let title = camEntity?.friendlyName ?? alert.cameraEntityID
+
+        VStack(alignment: .leading, spacing: 0) {
+            ZStack {
+                Color(red: 0.05, green: 0.06, blue: 0.08)
+
+                if !streamFailed, let player {
+                    ZStack {
+                        if !isStreamReady {
+                            LiveCameraSnapshotView(entityID: alert.cameraEntityID, store: store, refreshInterval: 0)
+                        }
+                        HATVPlayerLayerView(player: player, videoGravity: .resizeAspectFill)
+                    }
+                } else {
+                    LiveCameraSnapshotView(entityID: alert.cameraEntityID, store: store, refreshInterval: 2.0)
+                }
+            }
+            .frame(width: 480, height: 270)
+            .overlay(alignment: .topLeading) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(Color.haError)
+                        .frame(width: 8, height: 8)
+                    Text(alert.triggerName)
+                        .font(HATypography.captionBold)
+                        .foregroundStyle(Color.white)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Color.black.opacity(0.72), in: Capsule())
+                .padding(12)
+            }
+            .clipped()
+
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(HATypography.tilePrimary)
+                        .foregroundStyle(Color.primary)
+                        .lineLimit(1)
+                    Text("Live Camera Alert")
+                        .font(HATypography.overline)
+                        .foregroundStyle(Color.haActiveAmber)
+                }
+
+                Spacer()
+
+                Button {
+                    let camID = alert.cameraEntityID
+                    store.dismissCameraPiP()
+                    store.presentCamera(entityID: camID, within: store.visibleCameras.map(\.entityID))
+                } label: {
+                    Label("Fullscreen", systemImage: "arrow.up.left.and.arrow.down.right")
+                }
+                .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary, cornerRadius: 10))
+
+                Button {
+                    store.dismissCameraPiP()
+                } label: {
+                    Image(systemName: "xmark")
+                }
+                .buttonStyle(HAPillButtonStyle(tint: .secondary, cornerRadius: 10))
+                .accessibilityLabel("Dismiss Camera Alert")
+            }
+            .padding(12)
+            .background(Color(red: 0.09, green: 0.10, blue: 0.12).opacity(0.95))
+        }
+        .frame(width: 480)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(Color.haActiveAmber.opacity(0.75), lineWidth: 2)
+        }
+        .shadow(color: .black.opacity(0.55), radius: 24, y: 12)
+        .padding(.trailing, 54)
+        .padding(.bottom, 44)
+        .task(id: alert.id) {
+            await startLiveStream(for: alert.cameraEntityID)
+        }
+        .onDisappear {
+            tearDownPlayer()
+        }
+    }
+
+    private func startLiveStream(for entityID: String) async {
+        tearDownPlayer()
+        streamFailed = false
+        isStreamReady = false
+
+        guard let url = await store.fetchCameraHLSStreamURL(for: entityID), !Task.isCancelled else {
+            streamFailed = true
+            return
+        }
+
+        let item = AVPlayerItem(url: url)
+        item.preferredMaximumResolution = CGSize(width: 1280, height: 720)
+        item.preferredForwardBufferDuration = 0.8
+        statusCancellable = item.publisher(for: \.status)
+            .receive(on: RunLoop.main)
+            .sink { status in
+                switch status {
+                case .readyToPlay:
+                    isStreamReady = true
+                case .failed:
+                    streamFailed = true
+                    tearDownPlayer()
+                default:
+                    break
+                }
+            }
+
+        let avPlayer = AVPlayer(playerItem: item)
+        avPlayer.isMuted = true
+        avPlayer.automaticallyWaitsToMinimizeStalling = false
+        player = avPlayer
+        avPlayer.play()
+    }
+
+    private func tearDownPlayer() {
+        statusCancellable?.cancel()
+        statusCancellable = nil
+        isStreamReady = false
+        player?.pause()
+        player?.replaceCurrentItem(with: nil)
+        player = nil
+    }
+}
+
+#Preview {
+    ZStack(alignment: .bottomTrailing) {
+        HATVAmbientBackground()
+        CameraPiPOverlayView(
+            alert: AppStore.CameraPiPAlert(
+                cameraEntityID: "camera.front_door",
+                triggerName: "Front Door Person",
+                triggeredAt: Date()
+            ),
+            store: AppStore()
+        )
+    }
+}

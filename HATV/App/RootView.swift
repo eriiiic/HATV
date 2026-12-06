@@ -75,6 +75,18 @@ struct RootView: View {
                     .tabViewStyle(.sidebarAdaptable)
                 }
             }
+
+            if let pipAlert = store.activeCameraPiP, store.activeOverlay == nil {
+                VStack {
+                    Spacer()
+                    HStack {
+                        Spacer()
+                        CameraPiPOverlayView(alert: pipAlert, store: store)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
+                }
+                .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.activeCameraPiP?.id)
+            }
         }
         .preferredColorScheme(.dark)
         .environment(\.haTheme, theme)
@@ -86,7 +98,7 @@ struct RootView: View {
         }
         .onChange(of: store.activeOverlay, initial: true) { _, newOverlay in
             switch newOverlay {
-            case .camera, .mosaic:
+            case .camera, .mosaic, .ambientDisplay:
                 UIApplication.shared.isIdleTimerDisabled = true
             default:
                 UIApplication.shared.isIdleTimerDisabled = false
@@ -96,31 +108,47 @@ struct RootView: View {
             UIApplication.shared.isIdleTimerDisabled = false
         }
         .fullScreenCover(item: $store.activeOverlay) { overlay in
-            Group {
-                switch overlay {
-                case .moreInfo(let presentation):
-                    MoreInfoSheetView(entityID: presentation.entityID, store: store)
+            ZStack {
+                Group {
+                    switch overlay {
+                    case .moreInfo(let presentation):
+                        MoreInfoSheetView(entityID: presentation.entityID, store: store)
 
-                case .camera(let presentation):
-                    CameraFullScreenView(presentation: presentation, store: store)
+                    case .camera(let presentation):
+                        CameraFullScreenView(presentation: presentation, store: store)
 
-                case .mosaic(let presentation):
-                    CameraMosaicView(presentation: presentation, store: store)
+                    case .mosaic(let presentation):
+                        CameraMosaicView(presentation: presentation, store: store)
 
-                case .bubblePopup(let popup):
-                    BubblePopupOverlayView(popup: popup, store: store)
+                    case .bubblePopup(let popup):
+                        BubblePopupOverlayView(popup: popup, store: store)
 
-                case .quickSearch:
-                    QuickEntitySearchSheetView(store: store)
+                    case .quickSearch:
+                        QuickEntitySearchSheetView(store: store)
 
-                case .themePicker:
-                    ThemePickerSheetView(store: store)
+                    case .themePicker:
+                        ThemePickerSheetView(store: store)
 
-                case .cameraManage:
-                    CameraManageSheetView(store: store)
+                    case .cameraManage:
+                        CameraManageSheetView(store: store)
 
-                case .advancedSetup:
-                    AdvancedSetupSheetView(store: store)
+                    case .advancedSetup:
+                        AdvancedSetupSheetView(store: store)
+
+                    case .ambientDisplay:
+                        AmbientDisplayView(store: store)
+                    }
+                }
+
+                if let pipAlert = store.activeCameraPiP, case .ambientDisplay = overlay {
+                    VStack {
+                        Spacer()
+                        HStack {
+                            Spacer()
+                            CameraPiPOverlayView(alert: pipAlert, store: store)
+                                .transition(.move(edge: .trailing).combined(with: .opacity))
+                        }
+                    }
                 }
             }
             .preferredColorScheme(.dark)
