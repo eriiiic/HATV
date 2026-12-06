@@ -266,11 +266,7 @@ struct CameraFullScreenView: View {
                 stepCamera(by: 1)
             }
         }
-        .onAppear {
-            UIApplication.shared.isIdleTimerDisabled = true
-        }
         .onDisappear {
-            UIApplication.shared.isIdleTimerDisabled = false
             tearDownPlayer()
         }
     }

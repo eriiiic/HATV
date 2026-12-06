@@ -289,12 +289,15 @@ struct HATVAppTests {
         #expect(store.displayTemplateText("Plain Title") == "Plain Title")
         #expect(store.displayTemplateText("{% if is_state('light.a', 'on') %}On{% endif %}", placeholder: "…") == "…")
 
-        // 3. Energy Wh / kWh / MWh and W / kW / MW multipliers
+        // 3. Energy mWh / Wh / kWh / MWh and mW / W / kW / MW multipliers
+        #expect(abs(AppStore.energyToKWhMultiplier(unit: "mWh") - 0.000_001) < 0.000_000_001)
         #expect(abs(AppStore.energyToKWhMultiplier(unit: "Wh") - 0.001) < 0.000_001)
         #expect(abs(AppStore.energyToKWhMultiplier(unit: "kWh") - 1.0) < 0.000_001)
         #expect(abs(AppStore.energyToKWhMultiplier(unit: "MWh") - 1000.0) < 0.000_001)
+        #expect(abs(AppStore.powerToWattsMultiplier(unit: "mW") - 0.001) < 0.000_001)
         #expect(abs(AppStore.powerToWattsMultiplier(unit: "W") - 1.0) < 0.000_001)
         #expect(abs(AppStore.powerToWattsMultiplier(unit: "kW") - 1000.0) < 0.000_001)
+        #expect(abs(AppStore.powerToWattsMultiplier(unit: "MW") - 1_000_000.0) < 0.001)
 
         // 4. Time-weighted step-function history average (10° for 3h, 30° for 1h -> 15°, NOT 20° arithmetic mean)
         let t0 = Date(timeIntervalSince1970: 1_700_000_000)

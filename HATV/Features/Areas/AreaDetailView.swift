@@ -24,7 +24,7 @@ struct AreaDetailView: View {
     var body: some View {
         let roomEntities = store.entities(in: area)
         let lights = roomEntities.filter { $0.domain == .light }
-        let cameras = roomEntities.filter { $0.domain == .camera }
+        let cameras = roomEntities.filter { $0.domain == .camera && !store.hiddenCameraIDs.contains($0.entityID) }
         let climates = roomEntities.filter { $0.domain == .climate || $0.domain == .waterHeater }
         let remainingEntities = roomEntities.filter {
             $0.domain != .climate && $0.domain != .waterHeater && $0.domain != .camera

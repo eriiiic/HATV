@@ -85,10 +85,16 @@ final class AppStore {
 
     // Live Home Assistant state & registries
     var entities: [String: HAEntitySnapshot] = [:]
-    var areas: [HAArea] = []
+    var areas: [HAArea] = [] {
+        didSet { rebuildRegistryIndexes() }
+    }
     var floors: [HAFloor] = []
-    var devices: [HADevice] = []
-    var entityRegistry: [String: HAEntityRegistryEntry] = [:]
+    var devices: [HADevice] = [] {
+        didSet { rebuildRegistryIndexes() }
+    }
+    var entityRegistry: [String: HAEntityRegistryEntry] = [:] {
+        didSet { rebuildRegistryIndexes() }
+    }
 
     // Dashboards, Lovelace, Server Themes, Typography & Subviews
     var dashboards: [HADashboardSummary] = [.defaultOverview]
@@ -1527,10 +1533,14 @@ final class AppStore {
     }
 
     func toggleHiddenCamera(_ entityID: String) {
-        if hiddenCameraIDs.contains(entityID) {
-            hiddenCameraIDs.remove(entityID)
-        } else {
+        setCameraHidden(entityID, hidden: !hiddenCameraIDs.contains(entityID))
+    }
+
+    func setCameraHidden(_ entityID: String, hidden: Bool) {
+        if hidden {
             hiddenCameraIDs.insert(entityID)
+        } else {
+            hiddenCameraIDs.remove(entityID)
         }
         if let serverID = activeServer?.id {
             defaults.set(Array(hiddenCameraIDs).sorted(), forKey: "hatv.cameras.hidden.\(serverID)")
@@ -1766,15 +1776,24 @@ final class AppStore {
     }
 
     nonisolated static func energyToKWhMultiplier(unit: String?) -> Double {
-        guard let cleaned = unit?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-              !cleaned.isEmpty else {
+        guard let trimmed = unit?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else {
             return 1.0
         }
-        switch cleaned {
+        // Distinguish SI milli ("mWh") vs Mega ("MWh") before case-insensitive fallback
+        if trimmed == "mWh" { return 0.000_001 }
+        if trimmed == "MWh" { return 1000.0 }
+        if trimmed == "GWh" { return 1_000_000.0 }
+
+        switch trimmed.lowercased() {
         case "wh":
             return 0.001
+        case "kwh":
+            return 1.0
         case "mwh":
             return 1000.0
+        case "gwh":
+            return 1_000_000.0
         case "gj":
             return 277.7777778
         case "mj":
@@ -1785,15 +1804,24 @@ final class AppStore {
     }
 
     nonisolated static func powerToWattsMultiplier(unit: String?) -> Double {
-        guard let cleaned = unit?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-              !cleaned.isEmpty else {
+        guard let trimmed = unit?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else {
             return 1.0
         }
-        switch cleaned {
-        case "mw":
-            return 0.001
+        // Distinguish SI milli ("mW") vs Mega ("MW") before case-insensitive fallback
+        if trimmed == "mW" { return 0.001 }
+        if trimmed == "MW" { return 1_000_000.0 }
+        if trimmed == "GW" { return 1_000_000_000.0 }
+
+        switch trimmed.lowercased() {
+        case "w":
+            return 1.0
         case "kw":
             return 1000.0
+        case "mw":
+            return 1_000_000.0
+        case "gw":
+            return 1_000_000_000.0
         default:
             return 1.0
         }

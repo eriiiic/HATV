@@ -285,7 +285,7 @@ struct StatusAndListCardView: View {
                 }
             }
         }
-        .haFocusableReadingSurface()
+        .modifier(ConditionalReadingSurfaceModifier(isEnabled: prioritizedItems.isEmpty || entityID == nil))
         .focusSection()
         .task(id: entityID) {
             if let entityID {
@@ -561,6 +561,18 @@ struct StatusAndListCardView: View {
             }
         }
         return active.isEmpty ? Array(green.prefix(3)) : active
+    }
+}
+
+private struct ConditionalReadingSurfaceModifier: ViewModifier {
+    let isEnabled: Bool
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.haFocusableReadingSurface()
+        } else {
+            content
+        }
     }
 }
 

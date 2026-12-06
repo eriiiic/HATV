@@ -19,8 +19,12 @@ struct CameraPreviewCardView: View {
         let holdAction: LovelaceAction?
     }
 
+    private var isPictureElements: Bool {
+        card.rawType.lowercased() == "picture-elements"
+    }
+
     private var pictureElementControls: [PictureElementControl] {
-        guard card.kind == .pictureElements,
+        guard isPictureElements,
               let elements = card.raw["elements"]?.arrayValue?.compactMap(\.objectValue) else {
             return []
         }
@@ -257,9 +261,9 @@ struct CameraPreviewCardView: View {
     private var placeholderBackdrop: some View {
         ZStack {
             Color(red: 0.07, green: 0.08, blue: 0.11)
-            Image(systemName: card.kind == .picture || card.kind == .pictureElements ? "photo.fill" : "video.fill")
+            Image(systemName: card.kind == .picture || isPictureElements ? "photo.fill" : "video.fill")
                 .font(.system(size: 32, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondary)
         }
     }
 
@@ -270,7 +274,7 @@ struct CameraPreviewCardView: View {
         if let entity {
             return entity.friendlyName
         }
-        if card.kind == .picture || card.kind == .pictureElements {
+        if card.kind == .picture || isPictureElements {
             return nil
         }
         return card.kind == .weatherRadar ? "Weather Radar" : "Camera"

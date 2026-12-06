@@ -306,6 +306,7 @@ struct MoreInfoSheetView: View {
                                     .frame(width: 96)
                                     .padding(.vertical, 10)
                                     .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .haFocusableReadingSurface(cornerRadius: 12)
                                 }
                             }
                         }
@@ -339,6 +340,7 @@ struct MoreInfoSheetView: View {
                     }
                 }
             }
+            .haFocusableReadingSurface(cornerRadius: 14)
         }
         .task(id: "\(entity.entityID)#\(activeType)") {
             await store.loadWeatherForecastIfNeeded(for: entity.entityID, type: activeType)

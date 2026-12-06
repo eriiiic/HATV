@@ -79,12 +79,6 @@ struct CameraMosaicView: View {
                 currentPage = (currentPage + 1) % pageCount
             }
         }
-        .onAppear {
-            UIApplication.shared.isIdleTimerDisabled = true
-        }
-        .onDisappear {
-            UIApplication.shared.isIdleTimerDisabled = false
-        }
     }
 
     private var mosaicToolbar: some View {
@@ -237,7 +231,7 @@ struct CameraMosaicView: View {
             return CGSize(width: 1920, height: 1080)
         }
         switch layout {
-        case .quad2x2, .spotlight1Plus3:
+        case .quad2x2, .spotlight1Plus3, .unknown:
             return CGSize(width: 1280, height: 720)
         case .matrix3x2, .matrix3x3:
             return CGSize(width: 960, height: 540)

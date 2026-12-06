@@ -12,6 +12,8 @@ public final class BonjourDiscoveryService {
     public private(set) var isSearching = false
 
     private var browser: NWBrowser?
+    private var resolutionConnections: [String: NWConnection] = [:]
+    private var resolvedEndpointURLs: [String: URL] = [:]
     private let queue = DispatchQueue(label: "app.delattre.me.HATV.bonjour")
 
     public init() {}
@@ -49,8 +51,16 @@ public final class BonjourDiscoveryService {
                 .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             Task { @MainActor [weak self] in
                 guard let self, self.browser === browser else { return }
-                self.discoveredServers = servers
-                // Resolve actual host/port for any service whose TXT record omitted `internal_url` / `base_url`
+                self.discoveredServers = servers.map { item in
+                    guard let cachedURL = self.resolvedEndpointURLs[item.id] else { return item }
+                    return DiscoveredServer(
+                        id: item.id,
+                        name: item.name,
+                        baseURL: cachedURL,
+                        version: item.version,
+                        uuid: item.uuid
+                    )
+                }
                 for result in results where Self.needsEndpointResolution(result) {
                     self.resolveServiceEndpoint(result)
                 }
@@ -63,6 +73,10 @@ public final class BonjourDiscoveryService {
     public func stop() {
         browser?.cancel()
         browser = nil
+        for conn in resolutionConnections.values {
+            conn.cancel()
+        }
+        resolutionConnections.removeAll()
         isSearching = false
     }
 
@@ -80,35 +94,45 @@ public final class BonjourDiscoveryService {
     }
 
     private func resolveServiceEndpoint(_ result: NWBrowser.Result) {
-        guard case .service = result.endpoint else { return }
+        guard case .service = result.endpoint,
+              let baseServer = Self.parseBrowseResult(result) else { return }
+        let serviceID = baseServer.id
+        guard resolvedEndpointURLs[serviceID] == nil,
+              resolutionConnections[serviceID] == nil else { return }
+
         let connection = NWConnection(to: result.endpoint, using: .tcp)
+        resolutionConnections[serviceID] = connection
         connection.stateUpdateHandler = { [weak self] state in
             switch state {
             case .ready:
+                var resolvedURL: URL?
                 if let remoteEndpoint = connection.currentPath?.remoteEndpoint,
                    case .hostPort(let host, let port) = remoteEndpoint {
                     let hostString = Self.cleanResolvedHost("\(host)")
-                    let urlString = "http://\(hostString):\(port.rawValue)"
-                    if let resolvedURL = HAURLNormalizer.normalize(urlString),
-                       let baseServer = Self.parseBrowseResult(result) {
-                        Task { @MainActor [weak self] in
-                            guard let self else { return }
-                            if let idx = self.discoveredServers.firstIndex(where: { $0.id == baseServer.id }) {
-                                let existing = self.discoveredServers[idx]
-                                self.discoveredServers[idx] = DiscoveredServer(
-                                    id: existing.id,
-                                    name: existing.name,
-                                    baseURL: resolvedURL,
-                                    version: existing.version,
-                                    uuid: existing.uuid
-                                )
-                            }
-                        }
-                    }
+                    resolvedURL = HAURLNormalizer.normalize("http://\(hostString):\(port.rawValue)")
                 }
                 connection.cancel()
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.resolutionConnections.removeValue(forKey: serviceID)
+                    guard let resolvedURL else { return }
+                    self.resolvedEndpointURLs[serviceID] = resolvedURL
+                    if let idx = self.discoveredServers.firstIndex(where: { $0.id == serviceID }) {
+                        let existing = self.discoveredServers[idx]
+                        self.discoveredServers[idx] = DiscoveredServer(
+                            id: existing.id,
+                            name: existing.name,
+                            baseURL: resolvedURL,
+                            version: existing.version,
+                            uuid: existing.uuid
+                        )
+                    }
+                }
             case .failed, .cancelled:
                 connection.cancel()
+                Task { @MainActor [weak self] in
+                    self?.resolutionConnections.removeValue(forKey: serviceID)
+                }
             default:
                 break
             }

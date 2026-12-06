@@ -154,11 +154,6 @@ enum TopShelfRenderer {
     ) -> URL? {
         // Apple tvOS `.hdtv` sectioned Top Shelf native @2x canvas (908x512pt @2x = 1816x1024px)
         let size = CGSize(width: 1816, height: 1024)
-        let snapshotThumb: UIImage? = {
-            guard let url = spec.cameraSnapshotURL,
-                  FileManager.default.fileExists(atPath: url.path) else { return nil }
-            return UIImage(contentsOfFile: url.path)
-        }()
         let thumbStamp: Int64 = {
             guard let url = spec.cameraSnapshotURL,
                   let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
@@ -168,7 +163,7 @@ enum TopShelfRenderer {
 
         let hashInput = "\(spec.id)|\(spec.eyebrow)|\(spec.title)|\(spec.subtitle)|\(thumbStamp)"
         let safeID = spec.id.replacingOccurrences(of: "[^A-Za-z0-9_-]", with: "-", options: .regularExpression)
-        let fileName = "\(safeID)-\(fnv1aHex(hashInput)).png"
+        let fileName = "\(safeID)-\(fnv1aHex(hashInput)).jpg"
         keepingFiles.insert(fileName)
 
         let directory = cacheDirectory
@@ -183,95 +178,101 @@ enum TopShelfRenderer {
             return fileURL
         }
 
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.opaque = true
+        return autoreleasepool {
+            let snapshotThumb: UIImage? = {
+                guard let url = spec.cameraSnapshotURL,
+                      FileManager.default.fileExists(atPath: url.path) else { return nil }
+                return UIImage(contentsOfFile: url.path)
+            }()
 
-        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
-            let cg = context.cgContext
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            format.opaque = true
 
-            if let snapshotThumb, snapshotThumb.size.width > 0, snapshotThumb.size.height > 0 {
-                // Aspect-fill real camera snapshot
-                let scale = max(size.width / snapshotThumb.size.width, size.height / snapshotThumb.size.height)
-                let drawW = snapshotThumb.size.width * scale
-                let drawH = snapshotThumb.size.height * scale
-                let drawRect = CGRect(
-                    x: (size.width - drawW) * 0.5,
-                    y: (size.height - drawH) * 0.5,
-                    width: drawW,
-                    height: drawH
-                )
-                UIColor.black.setFill()
-                cg.fill(CGRect(origin: .zero, size: size))
-                snapshotThumb.draw(in: drawRect)
+            let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+                let cg = context.cgContext
 
-                // Cinematic legibility gradient over bottom 65%
-                let scrimColors = [
-                    UIColor.black.withAlphaComponent(0.10).cgColor,
-                    UIColor.black.withAlphaComponent(0.86).cgColor,
-                ] as CFArray
-                if let scrim = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: scrimColors, locations: [0.25, 1.0]) {
-                    cg.drawLinearGradient(
-                        scrim,
-                        start: CGPoint(x: 0, y: 0),
-                        end: CGPoint(x: 0, y: size.height),
-                        options: []
+                if let snapshotThumb, snapshotThumb.size.width > 0, snapshotThumb.size.height > 0 {
+                    let scale = max(size.width / snapshotThumb.size.width, size.height / snapshotThumb.size.height)
+                    let drawW = snapshotThumb.size.width * scale
+                    let drawH = snapshotThumb.size.height * scale
+                    let drawRect = CGRect(
+                        x: (size.width - drawW) * 0.5,
+                        y: (size.height - drawH) * 0.5,
+                        width: drawW,
+                        height: drawH
                     )
-                }
-            } else {
-                let colors = [
-                    UIColor(red: 0.05, green: 0.10, blue: 0.18, alpha: 1).cgColor,
-                    UIColor(red: 0.02, green: 0.05, blue: 0.09, alpha: 1).cgColor,
-                ] as CFArray
-                if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
-                    cg.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: size.width, y: size.height), options: [])
+                    UIColor.black.setFill()
+                    cg.fill(CGRect(origin: .zero, size: size))
+                    snapshotThumb.draw(in: drawRect)
+
+                    let scrimColors = [
+                        UIColor.black.withAlphaComponent(0.10).cgColor,
+                        UIColor.black.withAlphaComponent(0.86).cgColor,
+                    ] as CFArray
+                    if let scrim = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: scrimColors, locations: [0.25, 1.0]) {
+                        cg.drawLinearGradient(
+                            scrim,
+                            start: CGPoint(x: 0, y: 0),
+                            end: CGPoint(x: 0, y: size.height),
+                            options: []
+                        )
+                    }
+                } else {
+                    let colors = [
+                        UIColor(red: 0.05, green: 0.10, blue: 0.18, alpha: 1).cgColor,
+                        UIColor(red: 0.02, green: 0.05, blue: 0.09, alpha: 1).cgColor,
+                    ] as CFArray
+                    if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
+                        cg.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: size.width, y: size.height), options: [])
+                    }
+
+                    let glowCenter = CGPoint(x: size.width * 0.84, y: size.height * 0.20)
+                    let glowColors = [spec.accent.withAlphaComponent(0.42).cgColor, UIColor.clear.cgColor] as CFArray
+                    if let glow = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: glowColors, locations: [0, 1]) {
+                        cg.drawRadialGradient(glow, startCenter: glowCenter, startRadius: 16, endCenter: glowCenter, endRadius: 820, options: [])
+                    }
                 }
 
-                let glowCenter = CGPoint(x: size.width * 0.84, y: size.height * 0.20)
-                let glowColors = [spec.accent.withAlphaComponent(0.42).cgColor, UIColor.clear.cgColor] as CFArray
-                if let glow = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: glowColors, locations: [0, 1]) {
-                    cg.drawRadialGradient(glow, startCenter: glowCenter, startRadius: 16, endCenter: glowCenter, endRadius: 820, options: [])
+                let symbolConfig = UIImage.SymbolConfiguration(pointSize: 136, weight: .semibold)
+                if let symbol = UIImage(systemName: spec.symbolName, withConfiguration: symbolConfig)?
+                    .withTintColor(spec.accent, renderingMode: .alwaysOriginal) {
+                    symbol.draw(in: CGRect(x: 120, y: 116, width: 168, height: 168))
                 }
+
+                let eyebrowAttrs: [NSAttributedString.Key: Any] = [
+                    .font: UIFont.systemFont(ofSize: 44, weight: .bold),
+                    .foregroundColor: spec.accent,
+                    .kern: 1.8,
+                ]
+                NSString(string: spec.eyebrow).draw(at: CGPoint(x: 120, y: 500), withAttributes: eyebrowAttrs)
+
+                let titleAttrs: [NSAttributedString.Key: Any] = [
+                    .font: UIFont.systemFont(ofSize: 104, weight: .bold),
+                    .foregroundColor: UIColor.white,
+                ]
+                NSString(string: spec.title).draw(
+                    in: CGRect(x: 120, y: 568, width: size.width - 240, height: 210),
+                    withAttributes: titleAttrs
+                )
+
+                let subtitleAttrs: [NSAttributedString.Key: Any] = [
+                    .font: UIFont.systemFont(ofSize: 54, weight: .medium),
+                    .foregroundColor: UIColor.white.withAlphaComponent(0.82),
+                ]
+                NSString(string: spec.subtitle).draw(
+                    in: CGRect(x: 120, y: 792, width: size.width - 240, height: 150),
+                    withAttributes: subtitleAttrs
+                )
             }
 
-            let symbolConfig = UIImage.SymbolConfiguration(pointSize: 136, weight: .semibold)
-            if let symbol = UIImage(systemName: spec.symbolName, withConfiguration: symbolConfig)?
-                .withTintColor(spec.accent, renderingMode: .alwaysOriginal) {
-                symbol.draw(in: CGRect(x: 120, y: 116, width: 168, height: 168))
+            guard let data = image.jpegData(compressionQuality: 0.90) else { return nil }
+            do {
+                try data.write(to: fileURL, options: .atomic)
+                return fileURL
+            } catch {
+                return nil
             }
-
-            let eyebrowAttrs: [NSAttributedString.Key: Any] = [
-                .font: UIFont.systemFont(ofSize: 44, weight: .bold),
-                .foregroundColor: spec.accent,
-                .kern: 1.8,
-            ]
-            NSString(string: spec.eyebrow).draw(at: CGPoint(x: 120, y: 500), withAttributes: eyebrowAttrs)
-
-            let titleAttrs: [NSAttributedString.Key: Any] = [
-                .font: UIFont.systemFont(ofSize: 104, weight: .bold),
-                .foregroundColor: UIColor.white,
-            ]
-            NSString(string: spec.title).draw(
-                in: CGRect(x: 120, y: 568, width: size.width - 240, height: 210),
-                withAttributes: titleAttrs
-            )
-
-            let subtitleAttrs: [NSAttributedString.Key: Any] = [
-                .font: UIFont.systemFont(ofSize: 54, weight: .medium),
-                .foregroundColor: UIColor.white.withAlphaComponent(0.82),
-            ]
-            NSString(string: spec.subtitle).draw(
-                in: CGRect(x: 120, y: 792, width: size.width - 240, height: 150),
-                withAttributes: subtitleAttrs
-            )
-        }
-
-        guard let data = image.pngData() else { return nil }
-        do {
-            try data.write(to: fileURL, options: .atomic)
-            return fileURL
-        } catch {
-            return nil
         }
     }
 

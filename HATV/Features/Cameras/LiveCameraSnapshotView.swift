@@ -12,37 +12,43 @@ struct LiveCameraSnapshotView: View {
     var contentMode: ContentMode = .fill
 
     @State private var displayedImage: UIImage?
+    @State private var loadedEntityID: String?
     @State private var isLoadingFirstFrame = true
 
     var body: some View {
         Color(red: 0.06, green: 0.07, blue: 0.09)
             .overlay {
-                if let displayedImage {
+                if let displayedImage, loadedEntityID == entityID {
                     snapshotLayer(for: displayedImage)
                 } else if isLoadingFirstFrame {
                     ProgressView()
-                        .tint(.haAccent)
+                        .tint(Color.haAccent)
                 } else {
                     VStack(spacing: 8) {
                         Image(systemName: "video.slash.fill")
                             .font(.system(size: 28, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondary)
                         Text("Snapshot unavailable")
                             .font(HATypography.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondary)
                     }
                 }
             }
             .clipped()
             .task(id: "\(entityID)#\(refreshInterval)") {
-                if displayedImage == nil {
-                    await loadFrame()
+                if loadedEntityID != entityID {
+                    displayedImage = nil
+                    isLoadingFirstFrame = true
+                    loadedEntityID = entityID
+                    await loadFrame(for: entityID)
+                } else if displayedImage == nil {
+                    await loadFrame(for: entityID)
                 }
                 guard refreshInterval > 0 else { return }
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(refreshInterval))
                     guard !Task.isCancelled else { break }
-                    await loadFrame()
+                    await loadFrame(for: entityID)
                 }
             }
     }
@@ -77,12 +83,17 @@ struct LiveCameraSnapshotView: View {
         }
     }
 
-    private func loadFrame() async {
-        if let data = await store.fetchCameraSnapshotData(for: entityID),
+    private func loadFrame(for targetEntityID: String) async {
+        if let data = await store.fetchCameraSnapshotData(for: targetEntityID),
+           !Task.isCancelled,
+           targetEntityID == entityID,
            let decoded = UIImage(data: data) {
             displayedImage = decoded
+            loadedEntityID = targetEntityID
         }
-        isLoadingFirstFrame = false
+        if targetEntityID == entityID {
+            isLoadingFirstFrame = false
+        }
     }
 }
 

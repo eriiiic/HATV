@@ -141,10 +141,13 @@ struct MapAndCalendarCardView: View {
                         }
                         .padding(12)
                     }
+                } else {
+                    Color.clear
+                        .frame(height: 1)
+                        .haFocusableReadingSurface()
                 }
             }
         }
-        .haFocusableReadingSurface()
         .focusSection()
     }
 

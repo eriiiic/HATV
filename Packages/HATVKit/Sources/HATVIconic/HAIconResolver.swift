@@ -115,8 +115,11 @@ public enum HAIconResolver {
         if tokens.contains("fire") || tokens.contains("flame") {
             return "flame.fill"
         }
-        if tokens.contains("package") || tokens.contains("update") {
-            return tokens.contains("check") ? "checkmark.circle.fill" : "arrow.down.circle.fill"
+        if tokens.contains("update") || (tokens.contains("package") && tokens.contains("up")) {
+            return "arrow.down.circle.fill"
+        }
+        if tokens.contains("package") {
+            return tokens.contains("check") ? "checkmark.circle.fill" : "shippingbox.fill"
         }
         if tokens.contains("leaf") || tokens.contains("sprout") || tokens.contains("plant") {
             return "leaf.fill"
@@ -386,6 +389,9 @@ public enum HAIconResolver {
         "weather-windy": "wind",
         "robot-vacuum": "fan.floor.fill",
         "robot-mower": "leaf.arrow.triangle.circlepath",
+        "package": "shippingbox.fill",
+        "package-variant": "shippingbox.fill",
+        "package-variant-closed": "shippingbox.fill",
         "package-up": "arrow.down.circle.fill",
         "package-check": "checkmark.circle.fill",
         "power": "power",

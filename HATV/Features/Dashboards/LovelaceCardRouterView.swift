@@ -16,7 +16,8 @@ struct LovelaceCardRouterView: View {
             HAThemeConfiguration(
                 backgroundPreset: parentTheme.backgroundPreset,
                 colorPreset: parentTheme.colorPreset,
-                serverTheme: $0
+                serverTheme: $0,
+                textScale: parentTheme.textScale
             )
         } ?? parentTheme
 

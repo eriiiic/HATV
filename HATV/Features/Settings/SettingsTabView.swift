@@ -6,6 +6,7 @@ import SwiftUI
 
 /// Multi-server Settings, Theme/Background customization, & Diagnostics tab modeled after Home Assistant iOS Settings.
 struct SettingsTabView: View {
+    @Environment(\.haTheme) private var theme
     @Environment(\.modelContext) private var modelContext
     @Bindable var store: AppStore
     let serverProfiles: [ServerProfile]
@@ -264,6 +265,8 @@ struct SettingsTabView: View {
                     existingProfiles: serverProfiles,
                     prefilledServer: nil
                 )
+                .preferredColorScheme(.dark)
+                .environment(\.haTheme, theme)
             }
             .fullScreenCover(item: $editingProfile) { profile in
                 ManualConnectionSheet(
@@ -272,19 +275,22 @@ struct SettingsTabView: View {
                     prefilledServer: nil,
                     editingProfile: profile
                 )
+                .preferredColorScheme(.dark)
+                .environment(\.haTheme, theme)
             }
             .fullScreenCover(isPresented: $isPairingViaQR) {
-                ZStack(alignment: .topTrailing) {
+                ZStack {
                     HATVAmbientBackground()
-                    OnboardingView(store: store, existingProfiles: serverProfiles)
-                    Button {
-                        isPairingViaQR = false
-                    } label: {
-                        Label("Close", systemImage: "xmark")
-                    }
-                    .buttonStyle(HAPillButtonStyle())
-                    .padding(.top, 36)
-                    .padding(.trailing, 60)
+                    OnboardingView(
+                        store: store,
+                        existingProfiles: serverProfiles,
+                        onClose: { isPairingViaQR = false }
+                    )
+                }
+                .preferredColorScheme(.dark)
+                .environment(\.haTheme, theme)
+                .onExitCommand {
+                    isPairingViaQR = false
                 }
                 .onChange(of: serverProfiles.count) { oldCount, newCount in
                     if newCount > oldCount {

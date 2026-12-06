@@ -114,7 +114,7 @@ struct WeatherRadarCardView: View {
                                     Image(uiImage: radarTileImage)
                                         .resizable()
                                         .interpolation(.high)
-                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                        .scaledToFill()
                                         .opacity(0.66)
                                         .allowsHitTesting(false)
                                 }

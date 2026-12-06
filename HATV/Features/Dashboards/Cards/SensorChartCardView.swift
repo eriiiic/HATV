@@ -289,7 +289,6 @@ struct SensorChartCardView: View {
                 }
             }
         }
-        .haFocusableReadingSurface()
         .focusSection()
     }
 
