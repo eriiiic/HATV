@@ -31,11 +31,23 @@ struct LovelaceCardRouterView: View {
         case .heading, .mushroomTitle:
             HeadingCardView(card: card, store: store)
 
+        case .buttonCard:
+            ButtonCardView(card: card, store: store)
+
+        case .washDataHero:
+            WashDataHeroCardView(card: card, store: store)
+
+        case .hueLikeLight:
+            HueLikeLightCardView(card: card, store: store)
+
+        case .lightningCard:
+            LightningCardView(card: card, store: store)
+
         case .tile, .button, .light, .humidifier,
              .mushroomEntity, .mushroomLight, .mushroomFan, .mushroomCover,
              .mushroomLock, .mushroomAlarmPanel, .mushroomPerson, .mushroomHumidifier,
              .mushroomNumber, .mushroomSelect, .mushroomVacuum, .mushroomUpdate,
-             .buttonCard, .bubbleCard, .barCard:
+             .bubbleCard, .barCard:
             TileCardView(card: card, store: store)
 
         case .entity, .statistic, .clock:

@@ -98,11 +98,18 @@ public struct HAServerTheme: Identifiable, Equatable, Hashable, Sendable {
 public struct HAThemesCatalog: Equatable, Sendable {
     public let defaultTheme: String
     public let defaultDarkTheme: String?
+    public let userSelectedTheme: String?
     public let themes: [HAServerTheme]
 
-    public init(defaultTheme: String = "default", defaultDarkTheme: String? = nil, themes: [HAServerTheme] = []) {
+    public init(
+        defaultTheme: String = "default",
+        defaultDarkTheme: String? = nil,
+        userSelectedTheme: String? = nil,
+        themes: [HAServerTheme] = []
+    ) {
         self.defaultTheme = defaultTheme
         self.defaultDarkTheme = defaultDarkTheme
+        self.userSelectedTheme = userSelectedTheme
         self.themes = themes
     }
 
@@ -112,7 +119,7 @@ public struct HAThemesCatalog: Equatable, Sendable {
     }
 
     public var activeDefaultTheme: HAServerTheme? {
-        theme(named: defaultDarkTheme) ?? theme(named: defaultTheme)
+        theme(named: userSelectedTheme) ?? theme(named: defaultDarkTheme) ?? theme(named: defaultTheme)
     }
 }
 

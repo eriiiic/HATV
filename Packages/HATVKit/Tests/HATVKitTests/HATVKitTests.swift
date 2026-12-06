@@ -670,4 +670,136 @@ struct HATVKitTests {
         )
         #expect(snap1 == snap2)
     }
+
+    @Test("button_card_templates deep merge, JavaScriptCore evaluation, HTML parsing, badge visibility & profile theme")
+    func buttonCardTemplatesJSEvaluationAndThemes() {
+        // 1. HAThemesCatalog prioritizes userSelectedTheme over defaultDarkTheme & defaultTheme
+        let t1 = HAServerTheme(name: "Matemale Glass", primaryColor: "#03a9f4", lovelaceBackground: "center / cover no-repeat url('/local/bg.jpg')")
+        let t2 = HAServerTheme(name: "Fallback Dark", primaryColor: "#ff9800")
+        let catalog = HAThemesCatalog(defaultTheme: "default", defaultDarkTheme: "Fallback Dark", userSelectedTheme: "Matemale Glass", themes: [t1, t2])
+        #expect(catalog.activeDefaultTheme?.name == "Matemale Glass")
+
+        // 2. Badge visibility inherits badge.entityID when condition omits `entity:`
+        let badge = LovelaceBadgeConfig.parse(
+            from: .object([
+                "type": .string("entity"),
+                "entity": .string("sensor.batteries_faibles"),
+                "visibility": .array([
+                    .object([
+                        "condition": .string("numeric_state"),
+                        "above": .int(0),
+                    ]),
+                ]),
+            ]),
+            index: 0
+        )
+        #expect(badge != nil)
+        let lowBattZero = HAEntitySnapshot(entityID: "sensor.batteries_faibles", state: "0")
+        let lowBattTwo = HAEntitySnapshot(entityID: "sensor.batteries_faibles", state: "2")
+        #expect(badge?.isVisible(using: { $0 == "sensor.batteries_faibles" ? lowBattZero : nil }) == false)
+        #expect(badge?.isVisible(using: { $0 == "sensor.batteries_faibles" ? lowBattTwo : nil }) == true)
+
+        // 3. Recursive button_card_templates deep-merge (`variables`, `custom_fields`, `styles`) + nested `custom_fields.*.card`
+        let templates: HAJSONObject = [
+            "chip": .object([
+                "layout": .string("icon_name"),
+                "show_state": .bool(false),
+                "styles": .object([
+                    "card": .array([.object(["border-radius": .string("12px")])]),
+                ]),
+            ]),
+            "chip_lights": .object([
+                "template": .string("chip"),
+                "icon": .string("mdi:lightbulb-group"),
+                "name": .string("[[[ const arr = variables.lights || []; const on = arr.filter(e => states[e] && states[e].state === 'on').length; return on ? on + ' allumée' : 'Éteintes'; ]]]"),
+                "styles": .object([
+                    "icon": .array([.object(["color": .string("#ffb300")])]),
+                ]),
+            ]),
+            "room": .object([
+                "show_state": .bool(false),
+                "custom_fields": .object([
+                    "temp": .string("[[[ const t = states[variables.temp]; return `<span style=\"font-size:26px;color:#43a047\">${t ? t.state : '–'}°</span>`; ]]]"),
+                    "photo": .string("[[[ return `<div style=\"background:url('/api/image/serve/abc/512x512') center/cover\"></div>`; ]]]"),
+                ]),
+            ]),
+        ]
+        let ctx = LovelaceTemplateContext(buttonCardTemplates: templates)
+        let roomCard = LovelaceCardConfig(
+            json: [
+                "type": .string("custom:button-card"),
+                "template": .string("room"),
+                "name": .string("Salon"),
+                "variables": .object(["temp": .string("sensor.salon_temp")]),
+                "custom_fields": .object([
+                    "controls": .object([
+                        "card": .object([
+                            "type": .string("custom:button-card"),
+                            "template": .string("chip_lights"),
+                            "variables": .object([
+                                "lights": .array([.string("light.salon_1"), .string("light.salon_2")]),
+                            ]),
+                        ]),
+                    ]),
+                ]),
+            ],
+            idPrefix: "room-salon",
+            templateContext: ctx
+        )
+        #expect(roomCard.kind == .buttonCard)
+        // Deep-merged custom_fields preserved `temp` & `photo` from `room` template alongside `controls`
+        let mergedCF = roomCard.raw["custom_fields"]?.objectValue
+        #expect(mergedCF?["temp"] != nil)
+        #expect(mergedCF?["photo"] != nil)
+        #expect(roomCard.customFieldCards["controls"] != nil)
+        #expect(roomCard.customFieldCards["controls"]?.raw["layout"]?.stringValue == "icon_name")
+
+        // 4. JavaScriptCore evaluation on Apple platforms + HTML parser on all platforms
+        let entities: [String: HAEntitySnapshot] = [
+            "sensor.salon_temp": HAEntitySnapshot(entityID: "sensor.salon_temp", state: "20.5"),
+            "light.salon_1": HAEntitySnapshot(entityID: "light.salon_1", state: "on"),
+            "light.salon_2": HAEntitySnapshot(entityID: "light.salon_2", state: "off"),
+        ]
+        #if canImport(JavaScriptCore)
+        let roomEval = ButtonCardJSEvaluator.evaluateCard(roomCard, entities: entities, areas: [])
+        #expect(roomEval.name == "Salon")
+        #expect(roomEval.customFieldHTML.contains(where: { $0.key == "temp" && $0.html.contains("20.5°") }))
+        if let controlsCard = roomCard.customFieldCards["controls"] {
+            let chipEval = ButtonCardJSEvaluator.evaluateCard(controlsCard, entities: entities, areas: [])
+            #expect(chipEval.name == "1 allumée")
+            #expect(chipEval.icon == "mdi:lightbulb-group")
+            #expect(chipEval.iconColor == "#ffb300")
+        }
+        #endif
+
+        // HTML parser extracts photo banner, metric, people avatars, and colored chips
+        let photoBlocks = ButtonCardHTMLParser.parse(fieldKey: "photo", html: "<div style=\"background:url('/api/image/serve/abc/512x512') center/cover\"></div>")
+        #expect(photoBlocks == [.photoBanner(url: "/api/image/serve/abc/512x512")])
+
+        let metricBlocks = ButtonCardHTMLParser.parse(fieldKey: "temp", html: "<span style=\"font-size:26px;color:#43a047\">20.5°</span><div><ha-icon icon=\"mdi:water-percent\"></ha-icon>48 %</div>")
+        if case .metric(let value, let color, let sublines) = metricBlocks.first {
+            #expect(value == "20.5°")
+            #expect(color == "#43a047")
+            #expect(sublines.first?.icon == "mdi:water-percent")
+            #expect(sublines.first?.text == "48 %")
+        } else {
+            Issue.record("Expected metric block from temp HTML")
+        }
+
+        let chipBlocks = ButtonCardHTMLParser.parse(fieldKey: "status", html: "<span style=\"border-radius:12px;background:rgba(67,160,71,.18);color:white\"><ha-icon icon=\"mdi:door-closed\"></ha-icon>Fermé</span>")
+        if case .chips(let chips) = chipBlocks.first {
+            #expect(chips.count == 1)
+            #expect(chips[0].icon == "mdi:door-closed")
+            #expect(chips[0].text == "Fermé")
+        } else {
+            Issue.record("Expected chips block from status HTML")
+        }
+
+        // 5. New custom card kinds
+        #expect(LovelaceCardKind(rawType: "custom:ha-washdata-hero-card") == .washDataHero)
+        #expect(LovelaceCardKind(rawType: "custom:hue-like-light-card") == .hueLikeLight)
+        #expect(LovelaceCardKind(rawType: "custom:blitzortung-lightning-card") == .lightningCard)
+        #expect(LovelaceCardKind(rawType: "custom:windy-card") == .weatherRadar)
+    }
 }
+

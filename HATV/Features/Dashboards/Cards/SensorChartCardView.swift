@@ -45,6 +45,9 @@ struct SensorChartCardView: View {
     }
 
     private func seriesPoints(for entityID: String) -> [HAHistoryPoint] {
+        if card.kind == .apexCharts, let forecastPts = attributeForecastPoints(for: entityID), forecastPts.count >= 2 {
+            return forecastPts
+        }
         if card.kind == .statisticsGraph {
             let statKey = "stat:\(entityID)#\(card.hoursToShow)#\(statPeriodOverride ?? "auto")#\(statPreferChange ? "chg" : "mean")"
             if let statPts = store.historyCache[statKey], !statPts.isEmpty {
@@ -52,6 +55,39 @@ struct SensorChartCardView: View {
             }
         }
         return store.historyCache["\(entityID)#\(card.hoursToShow)"] ?? []
+    }
+
+    /// Extracts time-series points from `attributes.hourly` or `attributes.forecast` on `custom:apexcharts-card`
+    /// data_generator entities (e.g. `sensor.matemale_previsions`).
+    private func attributeForecastPoints(for entityID: String) -> [HAHistoryPoint]? {
+        guard let snap = store.entity(for: entityID) else { return nil }
+        let arrayVal = snap.attributes["hourly"]?.arrayValue ?? snap.attributes["forecast"]?.arrayValue
+        guard let items = arrayVal, !items.isEmpty else { return nil }
+        let iso = ISO8601DateFormatter()
+        let isoFrac = ISO8601DateFormatter()
+        isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+
+        var points: [HAHistoryPoint] = []
+        for item in items.prefix(72) {
+            guard let obj = item.objectValue else { continue }
+            let tempVal = obj["temp"]?.doubleValue
+                ?? obj["temperature"]?.doubleValue
+                ?? obj["value"]?.doubleValue
+            guard let val = tempVal, val.isFinite else { continue }
+            let date: Date? = {
+                if let ts = obj["dt"]?.doubleValue ?? obj["timestamp"]?.doubleValue {
+                    return Date(timeIntervalSince1970: ts > 10_000_000_000 ? ts / 1000.0 : ts)
+                }
+                if let rawDate = obj["datetime"]?.stringValue ?? obj["time"]?.stringValue ?? obj["dt"]?.stringValue {
+                    return isoFrac.date(from: rawDate) ?? iso.date(from: rawDate)
+                }
+                return nil
+            }()
+            if let date {
+                points.append(HAHistoryPoint(timestamp: date, value: val))
+            }
+        }
+        return points.isEmpty ? nil : points
     }
 
     var body: some View {

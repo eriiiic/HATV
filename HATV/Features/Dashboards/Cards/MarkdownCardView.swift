@@ -76,23 +76,76 @@ struct MarkdownCardView: View {
         .haFocusableReadingSurface()
     }
 
+    private struct MarkdownImageRow: Identifiable {
+        let id: String
+        let imageURL: String
+        let caption: String
+    }
+
+    private static let htmlImgRegex = try? NSRegularExpression(
+        pattern: #"<img\b[^>]*\bsrc\s*=\s*['"]([^'"]+)['"][^>]*>"#,
+        options: .caseInsensitive
+    )
+
+    private static func extractHTMLImageRows(from rawHTML: String) -> [MarkdownImageRow] {
+        guard rawHTML.localizedCaseInsensitiveContains("<img") else { return [] }
+        let chunks = rawHTML.components(separatedBy: "</tr>")
+        var rows: [MarkdownImageRow] = []
+        for (idx, chunk) in chunks.enumerated() {
+            let ns = chunk as NSString
+            guard let match = htmlImgRegex?.firstMatch(in: chunk, range: NSRange(location: 0, length: ns.length)),
+                  match.numberOfRanges > 1 else {
+                continue
+            }
+            let src = ns.substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !src.isEmpty else { continue }
+            let caption = stripBasicHTML(chunk)
+                .replacingOccurrences(of: "\n", with: " · ")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            rows.append(MarkdownImageRow(id: "img-row-\(idx)", imageURL: src, caption: caption))
+        }
+        return rows
+    }
+
     private var markdownBody: some View {
         let resolvedTitle = store.displayTemplateText(card.title)
-        let resolvedBody = card.content.flatMap { raw -> String? in
+        let rawRendered: String? = card.content.flatMap { raw -> String? in
             if let rendered = store.resolveTemplateText(raw) {
-                return Self.stripBasicHTML(rendered)
+                return rendered
             }
-            return AppStore.containsJinjaTemplate(raw) ? "…" : Self.stripBasicHTML(raw)
+            return AppStore.containsJinjaTemplate(raw) ? "…" : raw
         }
+        let htmlImageRows = rawRendered.map(Self.extractHTMLImageRows(from:)) ?? []
+        let resolvedBody = rawRendered.map(Self.stripBasicHTML)
 
         return HACardSurface {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
                 if let resolvedTitle, !resolvedTitle.isEmpty {
                     Text(resolvedTitle)
                         .font(HATypography.cardTitle)
                         .foregroundStyle(Color.primary)
                 }
-                if let resolvedBody, !resolvedBody.isEmpty {
+                if !htmlImageRows.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(htmlImageRows.prefix(8)) { row in
+                            HStack(spacing: 12) {
+                                HAAuthenticatedImageView(source: row.imageURL, store: store) {
+                                    Color.white.opacity(0.06)
+                                }
+                                .frame(width: 112, height: 64)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                                if !row.caption.isEmpty {
+                                    Text(row.caption)
+                                        .font(HATypography.body)
+                                        .foregroundStyle(Color.primary)
+                                        .lineLimit(3)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                        }
+                    }
+                } else if let resolvedBody, !resolvedBody.isEmpty {
                     let lines = resolvedBody.components(separatedBy: .newlines)
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
