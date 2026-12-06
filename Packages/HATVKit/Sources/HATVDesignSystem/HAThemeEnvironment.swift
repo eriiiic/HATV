@@ -9,17 +9,23 @@ public struct HAThemeConfiguration: Equatable, Sendable {
     public let colorPreset: HATVColorThemePreset
     public let serverTheme: HAServerTheme?
     public let textScale: HATVTextScalePreset
+    public let cardGlassOpacityOverride: Double?
+    public let wallpaperDimming: Double
 
     public init(
         backgroundPreset: HATVBackgroundPreset = .haDefault,
         colorPreset: HATVColorThemePreset = .haClassic,
         serverTheme: HAServerTheme? = nil,
-        textScale: HATVTextScalePreset = .standard
+        textScale: HATVTextScalePreset = .standard,
+        cardGlassOpacityOverride: Double? = nil,
+        wallpaperDimming: Double = 0.14
     ) {
         self.backgroundPreset = backgroundPreset
         self.colorPreset = colorPreset
         self.serverTheme = serverTheme
         self.textScale = textScale
+        self.cardGlassOpacityOverride = cardGlassOpacityOverride
+        self.wallpaperDimming = wallpaperDimming
     }
 
     public var primaryBackgroundColor: Color? {
@@ -66,12 +72,15 @@ public struct HAThemeConfiguration: Equatable, Sendable {
     }
 
     public var cardFillOpacity: Double {
+        if let override = cardGlassOpacityOverride {
+            return min(max(override, 0.35), 1.0)
+        }
         if serverTheme?.cardBackgroundColor?.lowercased().hasPrefix("rgba") == true {
             return 1.0
         }
         switch colorPreset {
-        case .liquidGlass: return 0.74
-        default: return 0.90
+        case .liquidGlass: return 0.72
+        default: return 0.88
         }
     }
 

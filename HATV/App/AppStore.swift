@@ -62,6 +62,7 @@ final class AppStore {
         case quickSearch
         case themePicker
         case cameraManage
+        case advancedSetup
 
         var id: String {
             switch self {
@@ -72,6 +73,7 @@ final class AppStore {
             case .quickSearch: "quickSearch"
             case .themePicker: "themePicker"
             case .cameraManage: "cameraManage"
+            case .advancedSetup: "advancedSetup"
             }
         }
     }
@@ -105,6 +107,13 @@ final class AppStore {
     var textScalePreset: HATVTextScalePreset = .standard
     var themesCatalog: HAThemesCatalog = .init()
     var selectedServerThemeName: String = AppStore.followHAServerThemeSentinel
+    var pinnedGlobalWallpaperSource: String?
+    var discoveredWallpapers: [String] = []
+    var cardGlassOpacityOverride: Double?
+    var wallpaperDimming: Double = 0.14
+    var cameraDefaultLiveMode: Bool = true
+    var cameraSnapshotInterval: Double = 4.0
+    var cameraHighRes1080p: Bool = false
     var lovelaceConfig: LovelaceDashboardConfig?
     var selectedViewIndex: Int = 0
     var subviewIndexStack: [Int] = []
@@ -338,7 +347,8 @@ final class AppStore {
         return sameTitleCount > 1 ? "\(dashboard.title) (\(urlPath))" : dashboard.title
     }
 
-    /// Raw background image path or `media-source://` URI from the current Lovelace view, dashboard, or active HA server theme.
+    /// Raw background image path or `media-source://` URI from the current Lovelace view, dashboard, active HA server theme,
+    /// or user-pinned global wallpaper (e.g. reused from `TV Dashboard` across all dashboards).
     var effectiveBackgroundImageSource: String? {
         if let viewBG = currentLovelaceView?.backgroundImagePath, !viewBG.isEmpty {
             return resolveEntityMediaSourceIfNeeded(viewBG)
@@ -349,6 +359,10 @@ final class AppStore {
         if let themeBG = effectiveServerTheme?.lovelaceBackground,
            let cleaned = LovelaceViewConfig.cleanCSSURL(themeBG) {
             return resolveEntityMediaSourceIfNeeded(cleaned)
+        }
+        if let pinned = pinnedGlobalWallpaperSource?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !pinned.isEmpty {
+            return resolveEntityMediaSourceIfNeeded(pinned)
         }
         return nil
     }
@@ -940,6 +954,33 @@ final class AppStore {
             textScalePreset = .standard
         }
         HATypography.setScalePreset(textScalePreset)
+
+        let pinnedRaw = defaults.string(forKey: "hatv.theme.pinnedWallpaper.\(serverID)")?.trimmingCharacters(in: .whitespacesAndNewlines)
+        pinnedGlobalWallpaperSource = (pinnedRaw?.isEmpty == false) ? pinnedRaw : nil
+        discoveredWallpapers = defaults.stringArray(forKey: "hatv.theme.discoveredWallpapers.\(serverID)") ?? []
+
+        if defaults.object(forKey: "hatv.theme.glassOpacity.\(serverID)") != nil {
+            let v = defaults.double(forKey: "hatv.theme.glassOpacity.\(serverID)")
+            cardGlassOpacityOverride = v > 0 ? v : nil
+        } else {
+            cardGlassOpacityOverride = nil
+        }
+        if defaults.object(forKey: "hatv.theme.dimming.\(serverID)") != nil {
+            wallpaperDimming = defaults.double(forKey: "hatv.theme.dimming.\(serverID)")
+        } else {
+            wallpaperDimming = 0.14
+        }
+        if defaults.object(forKey: "hatv.camera.defaultLive.\(serverID)") != nil {
+            cameraDefaultLiveMode = defaults.bool(forKey: "hatv.camera.defaultLive.\(serverID)")
+        } else {
+            cameraDefaultLiveMode = true
+        }
+        if defaults.object(forKey: "hatv.camera.snapInterval.\(serverID)") != nil {
+            cameraSnapshotInterval = max(2.0, defaults.double(forKey: "hatv.camera.snapInterval.\(serverID)"))
+        } else {
+            cameraSnapshotInterval = 4.0
+        }
+        cameraHighRes1080p = defaults.bool(forKey: "hatv.camera.highRes1080p.\(serverID)")
     }
 
     func setDashboardRenderStyle(_ style: DashboardRenderStyle) {
@@ -979,6 +1020,100 @@ final class AppStore {
         if let serverID = activeServer?.id {
             defaults.set(preset.rawValue, forKey: "hatv.theme.textscale.\(serverID)")
         }
+    }
+
+    func setPinnedGlobalWallpaper(_ source: String?) {
+        let trimmed = source?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalized = (trimmed?.isEmpty == false) ? trimmed : nil
+        pinnedGlobalWallpaperSource = normalized
+        if normalized != nil {
+            setBackgroundPreset(.haDefault)
+            recordDiscoveredWallpaper(normalized)
+        }
+        if let serverID = activeServer?.id {
+            if let normalized {
+                defaults.set(normalized, forKey: "hatv.theme.pinnedWallpaper.\(serverID)")
+            } else {
+                defaults.removeObject(forKey: "hatv.theme.pinnedWallpaper.\(serverID)")
+            }
+        }
+    }
+
+    func recordDiscoveredWallpaper(_ raw: String?) {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return }
+        guard !discoveredWallpapers.contains(raw) else { return }
+        discoveredWallpapers.insert(raw, at: 0)
+        if discoveredWallpapers.count > 12 {
+            discoveredWallpapers = Array(discoveredWallpapers.prefix(12))
+        }
+        if let serverID = activeServer?.id {
+            defaults.set(discoveredWallpapers, forKey: "hatv.theme.discoveredWallpapers.\(serverID)")
+        }
+    }
+
+    func setCardGlassOpacity(_ opacity: Double?) {
+        cardGlassOpacityOverride = opacity
+        if let serverID = activeServer?.id {
+            defaults.set(opacity ?? 0, forKey: "hatv.theme.glassOpacity.\(serverID)")
+        }
+    }
+
+    func setWallpaperDimming(_ dimming: Double) {
+        wallpaperDimming = min(max(dimming, 0.0), 0.65)
+        if let serverID = activeServer?.id {
+            defaults.set(wallpaperDimming, forKey: "hatv.theme.dimming.\(serverID)")
+        }
+    }
+
+    func setCameraDefaultLiveMode(_ enabled: Bool) {
+        cameraDefaultLiveMode = enabled
+        if let serverID = activeServer?.id {
+            defaults.set(enabled, forKey: "hatv.camera.defaultLive.\(serverID)")
+        }
+    }
+
+    func setCameraSnapshotInterval(_ seconds: Double) {
+        cameraSnapshotInterval = max(2.0, min(seconds, 15.0))
+        if let serverID = activeServer?.id {
+            defaults.set(cameraSnapshotInterval, forKey: "hatv.camera.snapInterval.\(serverID)")
+        }
+    }
+
+    func setCameraHighRes1080p(_ enabled: Bool) {
+        cameraHighRes1080p = enabled
+        if let serverID = activeServer?.id {
+            defaults.set(enabled, forKey: "hatv.camera.highRes1080p.\(serverID)")
+        }
+    }
+
+    func clearMediaAndHistoryCaches() {
+        imageCache.removeAllObjects()
+        historyCache.removeAll()
+        stateSegmentsCache.removeAll()
+        weatherForecastCache.removeAll()
+        energySeriesCache.removeAll()
+        cameraPreviewURLs.removeAll()
+    }
+
+    func reloadThemesAndCurrentDashboard() async {
+        if let fetchedThemes = try? await session.fetchThemes() {
+            themesCatalog = fetchedThemes
+            for t in fetchedThemes.themes {
+                if let bg = t.lovelaceBackground, let cleaned = LovelaceViewConfig.cleanCSSURL(bg) {
+                    recordDiscoveredWallpaper(cleaned)
+                }
+            }
+        }
+        await selectDashboard(selectedDashboard, persistSelection: false)
+    }
+
+    func resetAppearanceDefaults() {
+        setBackgroundPreset(.haDefault)
+        setServerThemeSelection(Self.followHAServerThemeSentinel)
+        setPinnedGlobalWallpaper(nil)
+        setCardGlassOpacity(nil)
+        setWallpaperDimming(0.14)
+        setTextScalePreset(.standard)
     }
 
     private func selectReachableURL(for profile: ServerProfile, token: String) async -> URL? {
@@ -1243,6 +1378,10 @@ final class AppStore {
         lovelaceConfig = config
         subviewIndexStack = []
         selectedViewIndex = config.primaryViews.first?.index ?? 0
+        recordDiscoveredWallpaper(config.backgroundImagePath)
+        for view in config.views {
+            recordDiscoveredWallpaper(view.backgroundImagePath)
+        }
         if persistSelection, let activeServer {
             activeServer.selectedDashboardPath = dashboard.normalizedURLPath
             activeServer.selectedDashboardTitle = dashboard.title

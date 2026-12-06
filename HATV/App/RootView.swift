@@ -19,7 +19,9 @@ struct RootView: View {
             backgroundPreset: store.backgroundPreset,
             colorPreset: store.colorThemePreset,
             serverTheme: store.effectiveServerTheme,
-            textScale: store.textScalePreset
+            textScale: store.textScalePreset,
+            cardGlassOpacityOverride: store.cardGlassOpacityOverride,
+            wallpaperDimming: store.wallpaperDimming
         )
         ZStack {
             HATVAppBackgroundView(store: store)
@@ -116,6 +118,9 @@ struct RootView: View {
 
                 case .cameraManage:
                     CameraManageSheetView(store: store)
+
+                case .advancedSetup:
+                    AdvancedSetupSheetView(store: store)
                 }
             }
             .preferredColorScheme(.dark)
