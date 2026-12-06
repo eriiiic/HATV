@@ -61,8 +61,8 @@ struct WeatherForecastCardView: View {
         let isClockCard = card.rawType.lowercased().contains("clock")
 
         let hasFeatures = !card.features.isEmpty && entity != nil
-        let mainAction = {
-            Task {
+        let mainAction: @MainActor () -> Void = {
+            _ = Task {
                 if let tap = card.tapAction {
                     await store.executeLovelaceAction(tap, fallbackEntityID: entityID)
                 } else if let entityID {
