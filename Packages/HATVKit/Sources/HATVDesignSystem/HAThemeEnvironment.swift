@@ -37,6 +37,7 @@ public struct HAThemeConfiguration: Equatable, Sendable {
     public var lovelaceGradientColors: [Color]? {
         guard backgroundPreset == .haDefault else { return nil }
         return HAEntityColor.extractCSSGradientColors(from: serverTheme?.lovelaceBackground)
+            ?? HAEntityColor.extractCSSGradientColors(from: serverTheme?.primaryBackgroundColor)
     }
 
     public var cardSurfaceColor: Color {

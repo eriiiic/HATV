@@ -795,7 +795,29 @@ struct HATVKitTests {
             Issue.record("Expected chips block from status HTML")
         }
 
-        // 5. New custom card kinds
+        // 5. Multi-column CSS grid weather forecast strip parsing
+        let gridHTML = """
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">
+            <div><div>Lun</div><ha-icon icon="mdi:weather-sunny"></ha-icon><div>14° / 3°</div></div>
+            <div><div>Mar</div><ha-icon icon="mdi:weather-rainy"></ha-icon><div>10° / 1°</div></div>
+            <div><div>Mer</div><ha-icon icon="mdi:weather-cloudy"></ha-icon><div>11° / 2°</div></div>
+        </div>
+        """
+        let gridBlocks = ButtonCardHTMLParser.parse(fieldKey: "days", html: gridHTML)
+        if case .columns(let cols) = gridBlocks.first {
+            #expect(cols.count == 3)
+            #expect(cols[0].icon == "mdi:weather-sunny")
+            #expect(cols[0].lines.first == "Lun")
+            #expect(cols[1].icon == "mdi:weather-rainy")
+        } else {
+            Issue.record("Expected .columns block from CSS grid forecast HTML")
+        }
+
+        // 6. HSL/HSLA CSS color parsing for HACS themes
+        #expect(HAEntityColor.resolveLovelaceColor("hsl(210, 80%, 50%)") != nil)
+        #expect(HAEntityColor.resolveLovelaceColor("hsla(210, 80%, 50%, 0.6)") != nil)
+
+        // 7. New custom card kinds
         #expect(LovelaceCardKind(rawType: "custom:ha-washdata-hero-card") == .washDataHero)
         #expect(LovelaceCardKind(rawType: "custom:hue-like-light-card") == .hueLikeLight)
         #expect(LovelaceCardKind(rawType: "custom:blitzortung-lightning-card") == .lightningCard)

@@ -8,9 +8,9 @@ import SwiftUI
 
 /// Native tvOS implementation of `dermotduffy/advanced-camera-card` (`custom:advanced-camera-card`,
 /// `custom:frigate-card`, `custom:webrtc-camera`, and `custom:camera-card`).
-/// Supports multi-camera `cameras:` arrays, `dimensions.aspect_ratio`, live HLS playback via `HATVPlayerLayerView`
-/// with automatic snapshot fallback when stream initialization fails, active motion/occupancy trigger badges,
-/// multi-camera switcher pills, Fullscreen, and Live Mosaic launch.
+/// Displays **all configured cameras stacked in a vertical column**, each with independent low-latency
+/// HLS playback via `HATVPlayerLayerView` + automatic snapshot fallback, active motion/occupancy badges,
+/// Fullscreen launch, and Live Mosaic support.
 struct AdvancedCameraCardView: View {
     struct CameraItem: Identifiable, Equatable {
         let id: String
@@ -24,13 +24,7 @@ struct AdvancedCameraCardView: View {
     let card: LovelaceCardConfig
     @Bindable var store: AppStore
 
-    @State private var selectedCameraIndex = 0
-    @State private var preferLiveStream: Bool?
-    @State private var player: AVPlayer?
-    @State private var isStreamReady = false
-    @State private var streamFailed = false
-    @State private var isLoadingStream = false
-    @State private var statusCancellable: AnyCancellable?
+    @State private var globalLiveOverride: Bool?
 
     private var parsedCameras: [CameraItem] {
         var items: [CameraItem] = []
@@ -118,287 +112,63 @@ struct AdvancedCameraCardView: View {
 
     var body: some View {
         let cameras = parsedCameras
-        let safeIndex = cameras.indices.contains(selectedCameraIndex) ? selectedCameraIndex : 0
-        let activeItem = cameras.indices.contains(safeIndex) ? cameras[safeIndex] : nil
-        let entity = activeItem.flatMap { store.entity(for: $0.entityID) }
-        let isLiveMode = preferLiveStream ?? defaultWantsLive
-        let activeTriggers = activeItem.map { triggeredSensorNames(for: $0) } ?? []
+        let isLiveMode = globalLiveOverride ?? defaultWantsLive
+        let allEntityIDs = cameras.map(\.entityID)
 
-        HACardSurface(padding: 0) {
-            VStack(spacing: 0) {
-                if let activeItem {
-                    Button {
-                        if let tapAction = card.tapAction {
-                            Task {
-                                await store.executeLovelaceAction(tapAction, fallbackEntityID: activeItem.entityID)
-                            }
-                        } else {
-                            store.presentCamera(
-                                entityID: activeItem.entityID,
-                                within: cameras.map(\.entityID)
-                            )
-                        }
-                    } label: {
-                        Color(red: 0.05, green: 0.06, blue: 0.08)
-                            .aspectRatio(clampedAspectRatio, contentMode: .fit)
-                            .overlay {
-                                videoViewport(for: activeItem, isLiveMode: isLiveMode)
-                            }
-                            .overlay(alignment: .topLeading) {
-                                topOverlayBar(
-                                    activeItem: activeItem,
-                                    entity: entity,
-                                    isLiveMode: isLiveMode,
-                                    activeTriggers: activeTriggers,
-                                    totalCameras: cameras.count,
-                                    currentIndex: safeIndex
-                                )
-                            }
-                            .overlay(alignment: .bottomLeading) {
-                                bottomTitleGradient(activeItem: activeItem, entity: entity)
-                            }
-                            .clipped()
-                    }
-                    .buttonStyle(
-                        HAFocusableSurfaceButtonStyle(
-                            accent: .haPrimary,
-                            cornerRadius: HATVMetrics.cardCornerRadius,
-                            fillOpacity: 0.01
-                        )
-                    )
-                    .onPlayPauseCommand {
-                        if let holdAction = card.holdAction {
-                            Task {
-                                await store.executeHoldAction(holdAction, fallbackEntityID: activeItem.entityID)
-                            }
-                        } else {
-                            preferLiveStream = !isLiveMode
-                        }
-                    }
-                    .contextMenu {
-                        Button("Open Fullscreen") {
-                            store.presentCamera(entityID: activeItem.entityID, within: cameras.map(\.entityID))
-                        }
-                        if cameras.count > 1 {
-                            Button("Open Camera Mosaic") {
-                                store.presentMosaic(cameraList: cameras.map(\.entityID))
-                            }
-                        }
-                        if let holdAction = card.holdAction {
-                            Button("Hold Action") {
-                                Task {
-                                    await store.executeHoldAction(holdAction, fallbackEntityID: activeItem.entityID)
-                                }
-                            }
-                        }
-                        Button("More Info") {
-                            store.moreInfoPresentation = .init(entityID: activeItem.entityID)
-                        }
-                    }
-                    .focusSection()
-
-                    // Interactive Advanced Camera Card control & multi-camera bar
-                    controlToolbar(
-                        cameras: cameras,
-                        safeIndex: safeIndex,
-                        activeItem: activeItem,
-                        isLiveMode: isLiveMode
-                    )
-                    .focusSection()
-                } else {
-                    emptyCameraState
-                }
-            }
-        }
-        .task(id: "\(activeItem?.entityID ?? "none")#\(isLiveMode)") {
-            guard let activeItem else {
-                tearDownPlayer()
-                return
-            }
-            if isLiveMode {
-                await startHLSStream(for: activeItem.entityID)
-            } else {
-                tearDownPlayer()
-            }
-        }
-        .onDisappear {
-            tearDownPlayer()
-        }
-    }
-
-    // MARK: - Viewport & Overlays
-
-    @ViewBuilder
-    private func videoViewport(for item: CameraItem, isLiveMode: Bool) -> some View {
-        if isLiveMode, !streamFailed, let player {
-            ZStack {
-                if !isStreamReady {
-                    LiveCameraSnapshotView(entityID: item.entityID, store: store, refreshInterval: 0)
-                }
-                HATVPlayerLayerView(player: player, videoGravity: .resizeAspectFill)
+        if cameras.isEmpty {
+            HACardSurface(padding: 0) {
+                emptyCameraState
             }
         } else {
-            LiveCameraSnapshotView(entityID: item.entityID, store: store, refreshInterval: 4.0)
-        }
-    }
-
-    private func topOverlayBar(
-        activeItem: CameraItem,
-        entity: HAEntitySnapshot?,
-        isLiveMode: Bool,
-        activeTriggers: [String],
-        totalCameras: Int,
-        currentIndex: Int
-    ) -> some View {
-        let isOffline = entity?.isUnavailable == true
-        let statusColor: Color = isOffline ? .haWarning : ((isLiveMode && !streamFailed) ? .haSuccess : .haPrimary)
-        let statusText: String = isOffline ? "OFFLINE" : ((isLiveMode && !streamFailed) ? "LIVE" : "SNAP")
-
-        return HStack(spacing: 8) {
-            HStack(spacing: 5) {
-                Circle()
-                    .fill(statusColor)
-                    .frame(width: 7, height: 7)
-                Text(statusText)
-                    .font(HATypography.overline)
-                    .foregroundStyle(Color.white)
-            }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .background(Color.black.opacity(0.62), in: Capsule())
-
-            if isLoadingStream {
-                ProgressView()
-                    .scaleEffect(0.7)
-                    .tint(Color.white)
-            }
-
-            if !activeTriggers.isEmpty {
-                HStack(spacing: 5) {
-                    Image(systemName: "figure.walk.motion")
-                        .font(.system(size: 11, weight: .bold))
-                    Text(activeTriggers.first ?? "Motion")
-                        .font(HATypography.overline)
-                        .lineLimit(1)
-                }
-                .foregroundStyle(Color.black)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
-                .background(Color.haActiveAmber, in: Capsule())
-            }
-
-            Spacer(minLength: 8)
-
-            if totalCameras > 1 {
-                Text("\(currentIndex + 1)/\(totalCameras)")
-                    .font(HATypography.overline.monospacedDigit())
-                    .foregroundStyle(Color.white.opacity(0.9))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.black.opacity(0.55), in: Capsule())
-            }
-        }
-        .padding(12)
-    }
-
-    private func bottomTitleGradient(activeItem: CameraItem, entity: HAEntitySnapshot?) -> some View {
-        let resolvedTitle = activeItem.customTitle.flatMap { store.displayTemplateText($0) }
-            ?? entity?.friendlyName
-            ?? store.displayTemplateText(card.title)
-            ?? activeItem.entityID
-
-        return VStack(alignment: .leading, spacing: 2) {
-            Text(resolvedTitle)
-                .font(HATypography.cardTitle)
-                .foregroundStyle(Color.white)
-                .lineLimit(1)
-
-            HStack(spacing: 8) {
-                if let area = store.areaName(for: activeItem.entityID) {
-                    Text(area)
-                }
-                if let state = entity?.formattedState {
-                    Text(state)
-                }
-            }
-            .font(HATypography.caption)
-            .foregroundStyle(Color.white.opacity(0.78))
-            .lineLimit(1)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            LinearGradient(
-                colors: [.clear, Color.black.opacity(0.84)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        )
-    }
-
-    private func controlToolbar(
-        cameras: [CameraItem],
-        safeIndex: Int,
-        activeItem: CameraItem,
-        isLiveMode: Bool
-    ) -> some View {
-        VStack(spacing: 8) {
-            Divider()
-                .overlay(Color.white.opacity(0.08))
-
-            HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 14) {
                 if cameras.count > 1 {
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 6) {
-                            ForEach(Array(cameras.enumerated()), id: \.element.id) { idx, cam in
-                                let camEntity = store.entity(for: cam.entityID)
-                                let label = cam.customTitle.flatMap { store.displayTemplateText($0) }
-                                    ?? camEntity?.friendlyName
-                                    ?? cam.entityID
-                                let icon = cam.customIcon.flatMap { HAIconResolver.symbolName(forRawIcon: $0) }
-                                    ?? "video.fill"
-                                Button {
-                                    selectedCameraIndex = idx
-                                } label: {
-                                    Label(label, systemImage: icon)
-                                        .lineLimit(1)
-                                }
-                                .buttonStyle(HAPillButtonStyle(isSelected: idx == safeIndex, tint: .haPrimary, cornerRadius: 8))
-                            }
+                    HStack(spacing: 10) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "video.fill")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(Color.haPrimary)
+                            Text(store.displayTemplateText(card.title) ?? "Cameras (\(cameras.count))")
+                                .font(HATypography.cardTitle)
+                                .foregroundStyle(Color.primary)
+                                .lineLimit(1)
                         }
+
+                        Spacer(minLength: 8)
+
+                        Button {
+                            globalLiveOverride = !isLiveMode
+                        } label: {
+                            Label(isLiveMode ? "Live" : "Snap", systemImage: isLiveMode ? "dot.radiowaves.left.and.right" : "camera.fill")
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: isLiveMode, tint: .haSuccess, cornerRadius: 8))
+
+                        Button {
+                            store.presentMosaic(cameraList: allEntityIDs)
+                        } label: {
+                            Label("Mosaic", systemImage: "square.grid.2x2.fill")
+                        }
+                        .buttonStyle(HAPillButtonStyle(tint: .haAccent, cornerRadius: 8))
                     }
-                    .scrollIndicators(.hidden)
-                } else {
-                    Spacer(minLength: 0)
+                    .padding(.horizontal, 4)
+                    .focusSection()
                 }
 
-                Button {
-                    preferLiveStream = !isLiveMode
-                } label: {
-                    Label(isLiveMode ? "Live" : "Snap", systemImage: isLiveMode ? "dot.radiowaves.left.and.right" : "camera.fill")
+                ForEach(Array(cameras.enumerated()), id: \.element.id) { idx, item in
+                    AdvancedCameraFeedRowView(
+                        item: item,
+                        index: idx,
+                        totalCameras: cameras.count,
+                        allEntityIDs: allEntityIDs,
+                        aspectRatio: clampedAspectRatio,
+                        card: card,
+                        isLiveMode: isLiveMode,
+                        onToggleGlobalLive: {
+                            globalLiveOverride = !isLiveMode
+                        },
+                        store: store
+                    )
                 }
-                .buttonStyle(HAPillButtonStyle(isSelected: isLiveMode && !streamFailed, tint: .haSuccess, cornerRadius: 8))
-
-                if cameras.count > 1 {
-                    Button {
-                        store.presentMosaic(cameraList: cameras.map(\.entityID))
-                    } label: {
-                        Image(systemName: "square.grid.2x2.fill")
-                    }
-                    .buttonStyle(HAPillButtonStyle(tint: .haAccent, cornerRadius: 8))
-                    .accessibilityLabel("Open Camera Mosaic")
-                }
-
-                Button {
-                    store.presentCamera(entityID: activeItem.entityID, within: cameras.map(\.entityID))
-                } label: {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right")
-                }
-                .buttonStyle(HAPillButtonStyle(tint: .haPrimary, cornerRadius: 8))
-                .accessibilityLabel("Open Fullscreen Camera")
             }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 10)
         }
     }
 
@@ -418,7 +188,198 @@ struct AdvancedCameraCardView: View {
         .haFocusableReadingSurface()
     }
 
-    // MARK: - Stream Lifecycle & Helpers
+    private func resolveFrigateCameraName(_ rawName: String?) -> String? {
+        guard let rawName, !rawName.isEmpty else { return nil }
+        let candidate = rawName.hasPrefix("camera.") ? rawName : "camera.\(rawName)"
+        if store.entity(for: candidate) != nil {
+            return candidate
+        }
+        return store.allCameras.first {
+            $0.entityID.localizedCaseInsensitiveContains(rawName)
+        }?.entityID ?? candidate
+    }
+
+    private func extractTriggerEntities(from obj: HAJSONObject?) -> [String] {
+        guard let obj else { return [] }
+        return obj["entities"]?.arrayValue?.compactMap(\.stringValue) ?? []
+    }
+}
+
+/// Individual live camera row inside `AdvancedCameraCardView`'s vertical column.
+private struct AdvancedCameraFeedRowView: View {
+    let item: AdvancedCameraCardView.CameraItem
+    let index: Int
+    let totalCameras: Int
+    let allEntityIDs: [String]
+    let aspectRatio: CGFloat
+    let card: LovelaceCardConfig
+    let isLiveMode: Bool
+    let onToggleGlobalLive: () -> Void
+    @Bindable var store: AppStore
+
+    @State private var player: AVPlayer?
+    @State private var isStreamReady = false
+    @State private var streamFailed = false
+    @State private var isLoadingStream = false
+    @State private var statusCancellable: AnyCancellable?
+
+    var body: some View {
+        let entity = store.entity(for: item.entityID)
+        let activeTriggers = triggeredSensorNames(for: item)
+        let isOffline = entity?.isUnavailable == true
+        let statusColor: Color = isOffline ? .haWarning : ((isLiveMode && !streamFailed) ? .haSuccess : .haPrimary)
+        let statusText: String = isOffline ? "OFFLINE" : ((isLiveMode && !streamFailed) ? "LIVE" : "SNAP")
+        let resolvedTitle = item.customTitle.flatMap { store.displayTemplateText($0) }
+            ?? entity?.friendlyName
+            ?? (totalCameras == 1 ? store.displayTemplateText(card.title) : nil)
+            ?? item.entityID
+
+        HACardSurface(padding: 0) {
+            Button {
+                if let tapAction = card.tapAction {
+                    Task {
+                        await store.executeLovelaceAction(tapAction, fallbackEntityID: item.entityID)
+                    }
+                } else {
+                    store.presentCamera(entityID: item.entityID, within: allEntityIDs)
+                }
+            } label: {
+                Color(red: 0.05, green: 0.06, blue: 0.08)
+                    .aspectRatio(aspectRatio, contentMode: .fit)
+                    .overlay {
+                        if isLiveMode, !streamFailed, let player {
+                            ZStack {
+                                if !isStreamReady {
+                                    LiveCameraSnapshotView(entityID: item.entityID, store: store, refreshInterval: 0)
+                                }
+                                HATVPlayerLayerView(player: player, videoGravity: .resizeAspectFill)
+                            }
+                        } else {
+                            LiveCameraSnapshotView(entityID: item.entityID, store: store, refreshInterval: 4.0)
+                        }
+                    }
+                    .overlay(alignment: .topLeading) {
+                        HStack(spacing: 8) {
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(statusColor)
+                                    .frame(width: 7, height: 7)
+                                Text(statusText)
+                                    .font(HATypography.overline)
+                                    .foregroundStyle(Color.white)
+                            }
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(Color.black.opacity(0.62), in: Capsule())
+
+                            if isLoadingStream {
+                                ProgressView()
+                                    .scaleEffect(0.7)
+                                    .tint(Color.white)
+                            }
+
+                            if !activeTriggers.isEmpty {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "figure.walk.motion")
+                                        .font(.system(size: 11, weight: .bold))
+                                    Text(activeTriggers.first ?? "Motion")
+                                        .font(HATypography.overline)
+                                        .lineLimit(1)
+                                }
+                                .foregroundStyle(Color.black)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background(Color.haActiveAmber, in: Capsule())
+                            }
+
+                            Spacer(minLength: 8)
+
+                            if totalCameras > 1 {
+                                Text("\(index + 1)/\(totalCameras)")
+                                    .font(HATypography.overline.monospacedDigit())
+                                    .foregroundStyle(Color.white.opacity(0.9))
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(Color.black.opacity(0.55), in: Capsule())
+                            }
+                        }
+                        .padding(12)
+                    }
+                    .overlay(alignment: .bottomLeading) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(resolvedTitle)
+                                .font(HATypography.cardTitle)
+                                .foregroundStyle(Color.white)
+                                .lineLimit(1)
+
+                            HStack(spacing: 8) {
+                                if let area = store.areaName(for: item.entityID) {
+                                    Text(area)
+                                }
+                                if let state = entity?.formattedState {
+                                    Text(state)
+                                }
+                            }
+                            .font(HATypography.caption)
+                            .foregroundStyle(Color.white.opacity(0.78))
+                            .lineLimit(1)
+                        }
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            LinearGradient(
+                                colors: [.clear, Color.black.opacity(0.84)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                    }
+                    .clipped()
+            }
+            .buttonStyle(
+                HAFocusableSurfaceButtonStyle(
+                    accent: .haPrimary,
+                    cornerRadius: HATVMetrics.cardCornerRadius,
+                    fillOpacity: 0.01
+                )
+            )
+            .onPlayPauseCommand {
+                if let holdAction = card.holdAction {
+                    Task {
+                        await store.executeHoldAction(holdAction, fallbackEntityID: item.entityID)
+                    }
+                } else {
+                    onToggleGlobalLive()
+                }
+            }
+            .contextMenu {
+                Button("Open Fullscreen") {
+                    store.presentCamera(entityID: item.entityID, within: allEntityIDs)
+                }
+                if totalCameras > 1 {
+                    Button("Open Camera Mosaic") {
+                        store.presentMosaic(cameraList: allEntityIDs)
+                    }
+                }
+                Button(isLiveMode ? "Switch to Snapshots" : "Switch to Live Stream") {
+                    onToggleGlobalLive()
+                }
+                Button("More Info") {
+                    store.moreInfoPresentation = .init(entityID: item.entityID)
+                }
+            }
+        }
+        .task(id: "\(item.entityID)#\(isLiveMode)") {
+            if isLiveMode {
+                await startHLSStream(for: item.entityID)
+            } else {
+                tearDownPlayer()
+            }
+        }
+        .onDisappear {
+            tearDownPlayer()
+        }
+    }
 
     private func startHLSStream(for entityID: String) async {
         tearDownPlayer()
@@ -435,7 +396,7 @@ struct AdvancedCameraCardView: View {
 
         let item = AVPlayerItem(url: streamURL)
         item.preferredMaximumResolution = CGSize(width: 1280, height: 720)
-        item.preferredForwardBufferDuration = 1.5
+        item.preferredForwardBufferDuration = 1.0
         statusCancellable = item.publisher(for: \.status)
             .receive(on: RunLoop.main)
             .sink { status in
@@ -452,6 +413,7 @@ struct AdvancedCameraCardView: View {
 
         let avPlayer = AVPlayer(playerItem: item)
         avPlayer.isMuted = true
+        avPlayer.automaticallyWaitsToMinimizeStalling = false
         player = avPlayer
         avPlayer.play()
     }
@@ -465,23 +427,7 @@ struct AdvancedCameraCardView: View {
         player = nil
     }
 
-    private func resolveFrigateCameraName(_ rawName: String?) -> String? {
-        guard let rawName, !rawName.isEmpty else { return nil }
-        let candidate = rawName.hasPrefix("camera.") ? rawName : "camera.\(rawName)"
-        if store.entity(for: candidate) != nil {
-            return candidate
-        }
-        return store.allCameras.first {
-            $0.entityID.localizedCaseInsensitiveContains(rawName)
-        }?.entityID ?? candidate
-    }
-
-    private func extractTriggerEntities(from obj: HAJSONObject?) -> [String] {
-        guard let obj else { return [] }
-        return obj["entities"]?.arrayValue?.compactMap(\.stringValue) ?? []
-    }
-
-    private func triggeredSensorNames(for item: CameraItem) -> [String] {
+    private func triggeredSensorNames(for item: AdvancedCameraCardView.CameraItem) -> [String] {
         var ids = item.triggerEntityIDs
         if ids.isEmpty, let areaID = store.areaID(for: item.entityID) {
             ids = store.entities.values

@@ -311,7 +311,17 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
             $0.localizedCaseInsensitiveCompare($1) == .orderedAscending
         }.compactMap { themeName in
             guard let themeObj = rawThemesDict[themeName] as? [String: Any] else { return nil }
-            var mergedVars: [String: String] = [:]
+            // Seed with Home Assistant core dark-mode CSS defaults so theme expressions like
+            // `rgba(var(--rgb-card-background-color), 0.7)` resolve cleanly instead of returning nil.
+            var mergedVars: [String: String] = [
+                "rgb-primary-background-color": "17, 17, 17",
+                "rgb-secondary-background-color": "32, 32, 32",
+                "rgb-card-background-color": "28, 28, 28",
+                "rgb-primary-color": "3, 169, 244",
+                "rgb-accent-color": "255, 152, 0",
+                "rgb-primary-text-color": "225, 225, 225",
+                "rgb-secondary-text-color": "155, 155, 155",
+            ]
             for (k, v) in themeObj where k != "modes" {
                 if let s = stringified(v) { mergedVars[k] = s }
             }

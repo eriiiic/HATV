@@ -164,7 +164,13 @@ struct SensorChartCardView: View {
                     Spacer(minLength: 4)
                 }
 
-                Text(entity?.formattedState ?? "—")
+                let headlineValue: String = {
+                    if card.kind == .apexCharts, let first = samples.first, entity?.numericState == nil {
+                        return "\(first.value.formatted(.number.precision(.fractionLength(0...1))))°"
+                    }
+                    return entity?.formattedState ?? "—"
+                }()
+                Text(headlineValue)
                     .font(HATypography.entityValue)
                     .foregroundStyle(.primary)
                     .lineLimit(1)

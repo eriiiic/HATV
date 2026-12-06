@@ -136,6 +136,9 @@ public enum HAEntityColor {
         if lower.hasPrefix("rgb") {
             return rgbFunctionColor(lower)
         }
+        if lower.hasPrefix("hsl") {
+            return hslFunctionColor(lower)
+        }
 
         switch lower {
         case "primary": return .haPrimary
@@ -234,6 +237,55 @@ public enum HAEntityColor {
         )
     }
 
+    private static func hslFunctionColor(_ raw: String) -> Color? {
+        guard let open = raw.firstIndex(of: "("),
+              let close = raw.lastIndex(of: ")"),
+              open < close else {
+            return nil
+        }
+        let inner = raw[raw.index(after: open)..<close]
+            .replacingOccurrences(of: "/", with: ",")
+        let parts = inner
+            .split(whereSeparator: { $0 == "," || $0.isWhitespace })
+            .map { String($0).trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        guard parts.count >= 3,
+              let hDeg = Double(parts[0].replacingOccurrences(of: "deg", with: "")),
+              let sPct = Double(parts[1].replacingOccurrences(of: "%", with: "")),
+              let lPct = Double(parts[2].replacingOccurrences(of: "%", with: "")) else {
+            return nil
+        }
+        let alpha: Double = if parts.count >= 4 {
+            if parts[3].hasSuffix("%"), let pct = Double(parts[3].dropLast()) {
+                pct / 100.0
+            } else {
+                Double(parts[3]) ?? 1.0
+            }
+        } else {
+            1.0
+        }
+        let h = ((hDeg.truncatingRemainder(dividingBy: 360)) + 360).truncatingRemainder(dividingBy: 360) / 360.0
+        let s = min(max(sPct / 100.0, 0), 1)
+        let l = min(max(lPct / 100.0, 0), 1)
+        let c = (1.0 - abs(2.0 * l - 1.0)) * s
+        let x = c * (1.0 - abs((h * 6.0).truncatingRemainder(dividingBy: 2.0) - 1.0))
+        let m = l - c / 2.0
+        let (r1, g1, b1): (Double, Double, Double) = switch h * 6.0 {
+        case 0..<1: (c, x, 0)
+        case 1..<2: (x, c, 0)
+        case 2..<3: (0, c, x)
+        case 3..<4: (0, x, c)
+        case 4..<5: (x, 0, c)
+        default: (c, 0, x)
+        }
+        return Color(
+            red: min(max(r1 + m, 0), 1),
+            green: min(max(g1 + m, 0), 1),
+            blue: min(max(b1 + m, 0), 1),
+            opacity: min(max(alpha, 0), 1)
+        )
+    }
+
     /// Estimates WCAG relative luminance (`0.0` black ... `1.0` white) for a CSS `#hex` or `rgb()/rgba()` color string.
     public static func relativeLuminance(of raw: String?) -> Double? {
         guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !raw.isEmpty else {
@@ -284,7 +336,7 @@ public enum HAEntityColor {
             return nil
         }
         guard let regex = try? NSRegularExpression(
-            pattern: #"#[0-9a-fA-F]{3,8}\b|rgba?\([^)]+\)"#,
+            pattern: #"#[0-9a-fA-F]{3,8}\b|rgba?\([^)]+\)|hsla?\([^)]+\)"#,
             options: .caseInsensitive
         ) else {
             return nil

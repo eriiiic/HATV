@@ -480,6 +480,38 @@ struct ButtonCardView: View {
         case .metric(let value, let color, let sublines):
             metricReadoutView(value: value, color: color, sublines: sublines, entity: entity)
 
+        case .columns(let items):
+            HStack(alignment: .top, spacing: 8) {
+                ForEach(items) { col in
+                    VStack(spacing: 4) {
+                        if let firstLine = col.lines.first {
+                            Text(firstLine)
+                                .font(HATypography.captionBold)
+                                .foregroundStyle(Color.secondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                        }
+                        if let icon = col.icon {
+                            Image(systemName: HAIconResolver.symbolName(forRawIcon: icon, fallback: "cloud.sun.fill"))
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(resolveCSSColor(col.iconColor, fallbackEntity: entity) ?? Color.haAccent)
+                                .frame(height: 22)
+                        }
+                        ForEach(Array(col.lines.dropFirst().enumerated()), id: \.offset) { idx, line in
+                            Text(line)
+                                .font(idx == 0 ? HATypography.callout : HATypography.caption)
+                                .foregroundStyle(idx == 0 ? Color.primary : Color.secondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .padding(.horizontal, 4)
+                    .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+            }
+
         case .textLines(let lines):
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(lines) { line in
