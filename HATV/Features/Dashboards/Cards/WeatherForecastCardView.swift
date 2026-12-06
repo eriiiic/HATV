@@ -185,7 +185,10 @@ struct WeatherForecastCardView: View {
                         .foregroundStyle(Color.primary)
                         .lineLimit(1)
 
-                    Text(card.title ?? entity?.friendlyName ?? "Weather")
+                    let resolvedTitle = [card.title, entity?.friendlyName]
+                        .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                        .first(where: { !$0.isEmpty }) ?? "Weather"
+                    Text(resolvedTitle)
                         .font(HATypography.tileSecondary)
                         .foregroundStyle(Color.secondary)
                         .lineLimit(1)
@@ -218,8 +221,8 @@ struct WeatherForecastCardView: View {
             // Atmospheric metrics pill bar (Humidity, Wind + Cardinal Bearing, Pressure, UV, Visibility)
             let metrics = atmosphericMetrics(for: entity)
             if !metrics.isEmpty {
-                HStack(spacing: 10) {
-                    ForEach(metrics, id: \.value) { metric in
+                HAFlowLayout(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                    ForEach(Array(metrics.enumerated()), id: \.offset) { _, metric in
                         HStack(spacing: 5) {
                             Image(systemName: metric.icon)
                                 .font(.system(size: 11, weight: .semibold))
@@ -229,11 +232,10 @@ struct WeatherForecastCardView: View {
                                 .foregroundStyle(Color.secondary)
                                 .lineLimit(1)
                         }
-                        .padding(.horizontal, 8)
+                        .padding(.horizontal, 9)
                         .padding(.vertical, 4)
-                        .background(Color.white.opacity(0.05), in: Capsule())
+                        .background(Color.white.opacity(0.06), in: Capsule())
                     }
-                    Spacer(minLength: 0)
                 }
             }
         }
@@ -381,18 +383,20 @@ struct WeatherForecastCardView: View {
         .frame(height: 118)
     }
 
+    @ViewBuilder
     private func forecastSlotsStrip(
         slots: [HAWeatherForecastEntry],
         isHourly: Bool,
         isTwiceDaily: Bool
     ) -> some View {
-        HStack(spacing: 8) {
+        let strip = HStack(spacing: 8) {
             ForEach(slots) { slot in
                 VStack(spacing: 5) {
                     Text(slotLabel(for: slot, isHourly: isHourly, isTwiceDaily: isTwiceDaily))
                         .font(HATypography.captionBold)
                         .foregroundStyle(Color.secondary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
 
                     Image(systemName: HAIconResolver.weatherSymbolName(for: slot.condition))
                         .font(.system(size: 19, weight: .semibold))
@@ -403,12 +407,16 @@ struct WeatherForecastCardView: View {
                         Text("\(Int(high.rounded()))°")
                             .font(HATypography.callout)
                             .foregroundStyle(Color.primary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
 
                     if !isHourly, let low = slot.lowTemperature {
                         Text("\(Int(low.rounded()))°")
                             .font(HATypography.caption)
                             .foregroundStyle(Color.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
 
                     if let precipMM = slot.precipitation, precipMM >= 0.1 {
@@ -416,14 +424,16 @@ struct WeatherForecastCardView: View {
                             .font(HATypography.overline)
                             .foregroundStyle(Color.haInfo)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     } else if let precipProb = slot.precipitationProbability, precipProb > 0 {
                         Text("\(precipProb)%")
                             .font(HATypography.overline)
                             .foregroundStyle(Color.haInfo)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
                 }
-                .frame(maxWidth: .infinity)
+                .frame(minWidth: slots.count > 6 ? 84 : 0, maxWidth: .infinity)
                 .padding(.vertical, 8)
                 .padding(.horizontal, 4)
                 .background(
@@ -431,6 +441,14 @@ struct WeatherForecastCardView: View {
                     in: RoundedRectangle(cornerRadius: 10, style: .continuous)
                 )
             }
+        }
+
+        if slots.count > 6 {
+            ScrollView(.horizontal, showsIndicators: false) {
+                strip
+            }
+        } else {
+            strip
         }
     }
 

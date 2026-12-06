@@ -70,7 +70,22 @@ public enum ButtonCardVisualBlock: Equatable, Sendable {
     case peopleAvatars([ButtonCardAvatarItem])
     case chips([ButtonCardChipItem])
     case metric(value: String, color: String?, sublines: [ButtonCardIconText])
+    case columns([ButtonCardColumnItem])
     case textLines([ButtonCardIconText])
+}
+
+public struct ButtonCardColumnItem: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let icon: String?
+    public let iconColor: String?
+    public let lines: [String]
+
+    public init(id: String, icon: String? = nil, iconColor: String? = nil, lines: [String]) {
+        self.id = id
+        self.icon = icon
+        self.iconColor = iconColor
+        self.lines = lines
+    }
 }
 
 public struct ButtonCardAvatarItem: Identifiable, Equatable, Sendable {
@@ -489,6 +504,16 @@ public enum ButtonCardHTMLParser {
             }
         }
 
+        // 3b. Multi-column grid/flex strips (e.g. `days` 5-day weather forecast grid in Matemale v2)
+        if trimmed.localizedCaseInsensitiveContains("display:grid")
+            || trimmed.localizedCaseInsensitiveContains("display: grid")
+            || trimmed.localizedCaseInsensitiveContains("grid-template-columns") {
+            let colItems = extractDirectChildDivColumns(from: trimmed, fieldKey: fieldKey)
+            if colItems.count >= 2 {
+                return [.columns(colItems)]
+            }
+        }
+
         // 4. Pill chips (`<span style="...background:...border-radius:...">`)
         if let spanMatches = spanChipRegex?.matches(in: trimmed, range: fullRange), !spanMatches.isEmpty {
             var chips: [ButtonCardChipItem] = []
@@ -527,6 +552,54 @@ public enum ButtonCardHTMLParser {
         }
 
         return []
+    }
+
+    private static func extractDirectChildDivColumns(from html: String, fieldKey: String) -> [ButtonCardColumnItem] {
+        // Strip outer wrapper `<div ...>...</div>`
+        guard let firstClose = html.firstIndex(of: ">"),
+              let lastOpen = html.range(of: "</div>", options: [.backwards, .caseInsensitive])?.lowerBound,
+              firstClose < lastOpen else {
+            return []
+        }
+        let inner = String(html[html.index(after: firstClose)..<lastOpen])
+
+        guard let tagRegex = try? NSRegularExpression(pattern: #"<(/?)div\b[^>]*>"#, options: .caseInsensitive) else {
+            return []
+        }
+        let ns = inner as NSString
+        let matches = tagRegex.matches(in: inner, range: NSRange(location: 0, length: ns.length))
+        var depth = 0
+        var startContentOffset: Int?
+        var chunks: [String] = []
+
+        for match in matches {
+            let isClosing = ns.substring(with: match.range(at: 1)) == "/"
+            if !isClosing {
+                if depth == 0 {
+                    startContentOffset = match.range.location + match.range.length
+                }
+                depth += 1
+            } else {
+                depth -= 1
+                if depth == 0, let start = startContentOffset {
+                    let len = match.range.location - start
+                    if len > 0 {
+                        chunks.append(ns.substring(with: NSRange(location: start, length: len)))
+                    }
+                    startContentOffset = nil
+                }
+            }
+        }
+
+        return chunks.enumerated().compactMap { idx, chunk in
+            let icon = extractFirstHAIcon(in: chunk)
+            let iconColor = extractCSSProperty(styleColorRegex, in: chunk)
+            let lines = extractIconTextLines(from: chunk, idPrefix: "\(fieldKey)-c\(idx)")
+                .map(\.text)
+                .filter { !$0.isEmpty }
+            guard !lines.isEmpty || icon != nil else { return nil }
+            return ButtonCardColumnItem(id: "\(fieldKey)-col-\(idx)", icon: icon, iconColor: iconColor, lines: lines)
+        }
     }
 
     private static func extractIconTextLines(from html: String, idPrefix: String) -> [ButtonCardIconText] {
