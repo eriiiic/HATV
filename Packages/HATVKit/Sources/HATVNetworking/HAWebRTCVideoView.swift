@@ -292,20 +292,25 @@ private final class HAWebRTCStreamController: NSObject {
         }
     }
 
+    private struct UncheckedRTCBox<Value>: @unchecked Sendable {
+        let value: Value
+    }
+
     // MARK: - Async Obj-C Bridges
 
     private func createOffer(on pc: LKRTCPeerConnection, constraints: LKRTCMediaConstraints) async throws -> LKRTCSessionDescription {
-        try await withCheckedThrowingContinuation { continuation in
+        let box: UncheckedRTCBox<LKRTCSessionDescription> = try await withCheckedThrowingContinuation { continuation in
             pc.offer(for: constraints) { sdp, error in
                 if let error {
                     continuation.resume(throwing: error)
                 } else if let sdp {
-                    continuation.resume(returning: sdp)
+                    continuation.resume(returning: UncheckedRTCBox(value: sdp))
                 } else {
                     continuation.resume(throwing: HAKitSessionError.invalidResponse)
                 }
             }
         }
+        return box.value
     }
 
     private func setLocalDescription(_ desc: LKRTCSessionDescription, on pc: LKRTCPeerConnection) async throws {
@@ -349,14 +354,14 @@ extension HAWebRTCStreamController: LKRTCPeerConnectionDelegate {
     nonisolated func peerConnection(_ peerConnection: LKRTCPeerConnection, didChange stateChanged: LKRTCSignalingState) {}
 
     nonisolated func peerConnection(_ peerConnection: LKRTCPeerConnection, didAdd stream: LKRTCMediaStream) {
-        let vTrack = stream.videoTracks.first
-        let aTrack = stream.audioTracks.first
+        let vBox = stream.videoTracks.first.map(UncheckedRTCBox.init)
+        let aBox = stream.audioTracks.first.map(UncheckedRTCBox.init)
         Task { @MainActor [weak self] in
             guard let self else { return }
-            if let vTrack {
+            if let vTrack = vBox?.value {
                 self.attachRemoteVideoTrack(vTrack)
             }
-            if let aTrack {
+            if let aTrack = aBox?.value {
                 self.remoteAudioTrack = aTrack
                 aTrack.isEnabled = !self.isMuted
             }
@@ -401,9 +406,9 @@ extension HAWebRTCStreamController: LKRTCPeerConnectionDelegate {
     nonisolated func peerConnection(_ peerConnection: LKRTCPeerConnection, didOpen dataChannel: LKRTCDataChannel) {}
 
     nonisolated func peerConnection(_ peerConnection: LKRTCPeerConnection, didStartReceivingOn transceiver: LKRTCRtpTransceiver) {
-        let track = transceiver.receiver.track
+        let trackBox = transceiver.receiver.track.map(UncheckedRTCBox.init)
         Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self, let track = trackBox?.value else { return }
             if let vTrack = track as? LKRTCVideoTrack {
                 self.attachRemoteVideoTrack(vTrack)
             } else if let aTrack = track as? LKRTCAudioTrack {
