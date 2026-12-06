@@ -163,7 +163,8 @@ public struct LovelaceBadgeConfig: Identifiable, Equatable, Hashable, Sendable {
             }
         }
         guard !visibilityConditions.isEmpty else { return true }
-        return visibilityConditions.allSatisfy { $0.isSatisfied(using: lookup) }
+        let candidate = entityID.flatMap(lookup)
+        return visibilityConditions.allSatisfy { $0.isSatisfied(candidateEntity: candidate, using: lookup) }
     }
 }
 

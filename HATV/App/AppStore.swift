@@ -1277,6 +1277,11 @@ final class AppStore {
             }
         }
 
+        // Dismiss any active bubble popup when navigating to a view, tab, or dashboard
+        if case .bubblePopup = activeOverlay {
+            activeOverlay = nil
+        }
+
         let cleanPathOnly = trimmed.split(separator: "#", maxSplits: 1).first.map(String.init) ?? trimmed
         let segments = cleanPathOnly
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -1284,6 +1289,22 @@ final class AppStore {
             .map { String($0).lowercased() }
 
         guard let targetSegment = segments.last else { return }
+
+        // Built-in Home Assistant `/energy` panel
+        if segments.count == 1 && segments[0] == "energy" {
+            selectedTab = .energy
+            return
+        }
+
+        // Single-segment dashboard navigation (e.g. `/dashboard-lumieres`)
+        if segments.count == 1,
+           let matchingDashboard = dashboards.first(where: { $0.urlPath.lowercased() == segments[0] }),
+           matchingDashboard.id != selectedDashboard.id {
+            Task {
+                await selectDashboard(matchingDashboard)
+            }
+            return
+        }
 
         // Check if navigating to a different dashboard (`/<dashboard_url_path>/<view_path>`)
         if segments.count >= 2,
@@ -1302,10 +1323,21 @@ final class AppStore {
     private func findBubblePopupCard(matchingHash hash: String) -> LovelaceCardConfig? {
         guard let view = currentLovelaceView else { return nil }
         let normalizedTarget = hash.lowercased()
-        let candidates = view.cards + view.sections.flatMap(\.cards)
-        return candidates.first { card in
-            card.bubblePopupHash?.lowercased() == normalizedTarget
+        let roots = view.cards + view.sections.flatMap(\.cards)
+        return Self.searchBubblePopup(in: roots, matchingHash: normalizedTarget)
+    }
+
+    private static func searchBubblePopup(in cards: [LovelaceCardConfig], matchingHash normalizedTarget: String) -> LovelaceCardConfig? {
+        for card in cards {
+            if card.bubblePopupHash?.lowercased() == normalizedTarget {
+                return card
+            }
+            if !card.childCards.isEmpty,
+               let found = searchBubblePopup(in: card.childCards, matchingHash: normalizedTarget) {
+                return found
+            }
         }
+        return nil
     }
 
     private func navigateToViewInCurrentDashboard(_ cleaned: String) {

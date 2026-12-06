@@ -599,6 +599,8 @@ public struct LovelaceCardConfig: Identifiable, Equatable, Sendable {
     public let chips: [LovelaceChipConfig]
     public let headingBadges: [LovelaceBadgeConfig]
     public let childCards: [LovelaceCardConfig]
+    public let customFieldCards: [String: LovelaceCardConfig]
+    public let customFieldOrder: [String]
     public let stateSwitchCards: [String: LovelaceCardConfig]
     public let tapAction: LovelaceAction?
     public let holdAction: LovelaceAction?
@@ -634,8 +636,12 @@ public struct LovelaceCardConfig: Identifiable, Equatable, Sendable {
             ?? json["camera_image"]?.stringValue
             ?? extractedVarEntity
 
-        // Upgrade `custom:button-card` thermostat/person templates (e.g. UI-Lovelace-Minimalist `card_thermostat`, `card_person`)
-        if resolvedKind == .buttonCard, let resolvedEntityID {
+        let hasCustomFields = !(json["custom_fields"]?.objectValue?.isEmpty ?? true)
+        let hasJSTemplate = Self.containsButtonCardJSTemplate(in: json)
+
+        // Upgrade simple UI-Lovelace-Minimalist `custom:button-card` thermostat/person templates,
+        // but preserve full `button-card` rendering whenever `custom_fields` or `[[[ ... ]]]` JS templates are used.
+        if resolvedKind == .buttonCard, !hasCustomFields, !hasJSTemplate, let resolvedEntityID {
             if resolvedEntityID.hasPrefix("climate.") {
                 resolvedKind = .mushroomClimate
             } else if resolvedEntityID.hasPrefix("person.") {
@@ -749,6 +755,29 @@ public struct LovelaceCardConfig: Identifiable, Equatable, Sendable {
             children = [LovelaceCardConfig(json: singleCard, idPrefix: "\(idPrefix)-card", templateContext: templateContext)]
         }
         self.childCards = children
+
+        // Parse embedded cards inside `custom_fields.<key>.card` (used heavily by `custom:button-card` templates)
+        var parsedCustomCards: [String: LovelaceCardConfig] = [:]
+        var orderedCustomKeys: [String] = []
+        if let cfObj = json["custom_fields"]?.objectValue {
+            orderedCustomKeys = Self.resolveCustomFieldOrder(customFields: cfObj, styles: json["styles"]?.objectValue)
+            for key in orderedCustomKeys {
+                if let fieldObj = cfObj[key]?.objectValue,
+                   let cardObj = fieldObj["card"]?.objectValue {
+                    var normalizedCard = cardObj
+                    if normalizedCard["type"] == nil, normalizedCard["template"] != nil {
+                        normalizedCard["type"] = .string("custom:button-card")
+                    }
+                    parsedCustomCards[key] = LovelaceCardConfig(
+                        json: normalizedCard,
+                        idPrefix: "\(idPrefix)-cf-\(key)",
+                        templateContext: templateContext
+                    )
+                }
+            }
+        }
+        self.customFieldCards = parsedCustomCards
+        self.customFieldOrder = orderedCustomKeys
 
         // Parse `states:` map for `state-switch` / `custom:state-switch`
         var switchMap: [String: LovelaceCardConfig] = [:]
@@ -880,7 +909,7 @@ public struct LovelaceCardConfig: Identifiable, Equatable, Sendable {
     }
 
     private static func mergeButtonCardTemplates(into cardJSON: HAJSONObject, templates: HAJSONObject, depth: Int) -> HAJSONObject {
-        guard depth < 4 else { return cardJSON }
+        guard depth < 8 else { return cardJSON }
         let tplNames: [String] = {
             if let single = cardJSON["template"]?.stringValue { return [single] }
             if let arr = cardJSON["template"]?.arrayValue { return arr.compactMap(\.stringValue) }
@@ -892,27 +921,81 @@ public struct LovelaceCardConfig: Identifiable, Equatable, Sendable {
         for name in tplNames {
             guard let rawTpl = templates[name]?.objectValue else { continue }
             let resolvedTpl = mergeButtonCardTemplates(into: rawTpl, templates: templates, depth: depth + 1)
-            for (k, v) in resolvedTpl where k != "template" {
-                if k == "variables",
-                   let baseVars = mergedBase["variables"]?.objectValue,
-                   let nextVars = v.objectValue {
-                    mergedBase["variables"] = .object(baseVars.merging(nextVars) { _, new in new })
+            mergedBase = mergeButtonCardLayer(base: mergedBase, overlay: resolvedTpl, skipTemplateKey: true)
+        }
+
+        return mergeButtonCardLayer(base: mergedBase, overlay: cardJSON, skipTemplateKey: false)
+    }
+
+    private static func mergeButtonCardLayer(
+        base: HAJSONObject,
+        overlay: HAJSONObject,
+        skipTemplateKey: Bool
+    ) -> HAJSONObject {
+        var result = base
+        for (k, v) in overlay {
+            if skipTemplateKey && k == "template" { continue }
+            switch k {
+            case "variables", "custom_fields":
+                if let baseObj = result[k]?.objectValue, let nextObj = v.objectValue {
+                    result[k] = .object(baseObj.merging(nextObj) { _, new in new })
                 } else {
-                    mergedBase[k] = v
+                    result[k] = v
+                }
+            case "styles":
+                if let baseStyles = result["styles"]?.objectValue, let nextStyles = v.objectValue {
+                    var combinedStyles = baseStyles
+                    for (styleKey, styleVal) in nextStyles {
+                        if let baseArr = combinedStyles[styleKey]?.arrayValue, let nextArr = styleVal.arrayValue {
+                            combinedStyles[styleKey] = .array(baseArr + nextArr)
+                        } else if let baseSub = combinedStyles[styleKey]?.objectValue, let nextSub = styleVal.objectValue {
+                            combinedStyles[styleKey] = .object(baseSub.merging(nextSub) { _, new in new })
+                        } else {
+                            combinedStyles[styleKey] = styleVal
+                        }
+                    }
+                    result["styles"] = .object(combinedStyles)
+                } else {
+                    result["styles"] = v
+                }
+            default:
+                result[k] = v
+            }
+        }
+        return result
+    }
+
+    private static func containsButtonCardJSTemplate(in json: HAJSONObject) -> Bool {
+        for key in ["name", "icon", "label", "state_display"] {
+            if let str = json[key]?.stringValue, str.contains("[[[") {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Resolves display order of `custom_fields` keys using `styles.grid`'s `grid-template-areas` when present,
+    /// falling back to sorted keys.
+    private static func resolveCustomFieldOrder(customFields: HAJSONObject, styles: HAJSONObject?) -> [String] {
+        var ordered: [String] = []
+        if let gridStyles = styles?["grid"]?.arrayValue {
+            for item in gridStyles {
+                if let areaString = item.objectValue?["grid-template-areas"]?.stringValue {
+                    let tokens = areaString
+                        .replacingOccurrences(of: "\"", with: " ")
+                        .replacingOccurrences(of: "'", with: " ")
+                        .split { $0.isWhitespace }
+                        .map(String.init)
+                    for token in tokens where customFields[token] != nil && !ordered.contains(token) {
+                        ordered.append(token)
+                    }
                 }
             }
         }
-
-        for (k, v) in cardJSON {
-            if k == "variables",
-               let baseVars = mergedBase["variables"]?.objectValue,
-               let cardVars = v.objectValue {
-                mergedBase["variables"] = .object(baseVars.merging(cardVars) { _, new in new })
-            } else {
-                mergedBase[k] = v
-            }
+        for key in customFields.keys.sorted() where !ordered.contains(key) {
+            ordered.append(key)
         }
-        return mergedBase
+        return ordered
     }
 
     private static func extractVariableEntityID(from varsObj: HAJSONObject?) -> String? {

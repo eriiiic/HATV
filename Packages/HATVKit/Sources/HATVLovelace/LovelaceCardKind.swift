@@ -87,6 +87,9 @@ public enum LovelaceCardKind: Equatable, Hashable, Sendable {
     case horizonCard
     case meteoAlarm
     case weatherRadar
+    case washDataHero
+    case hueLikeLight
+    case lightningCard
 
     case custom(String)
     case unknown(String)
@@ -188,8 +191,10 @@ public enum LovelaceCardKind: Equatable, Hashable, Sendable {
             self = .horizonCard
         case "custom:meteoalarm-card":
             self = .meteoAlarm
-        case "custom:weather-radar-card":
+        case "custom:weather-radar-card", "custom:windy-card":
             self = .weatherRadar
+        case "custom:blitzortung-lightning-card":
+            self = .lightningCard
 
         // HACS Graph, Layout & Utility cards
         case "custom:mini-graph-card": self = .miniGraph
@@ -205,6 +210,10 @@ public enum LovelaceCardKind: Equatable, Hashable, Sendable {
             self = .betterThermostat
         case "custom:room-summary-card":
             self = .roomSummary
+        case "custom:ha-washdata-hero-card":
+            self = .washDataHero
+        case "custom:hue-like-light-card":
+            self = .hueLikeLight
 
         default:
             if normalized.hasPrefix("custom:") {
@@ -222,7 +231,8 @@ public enum LovelaceCardKind: Equatable, Hashable, Sendable {
              .mushroomEntity, .mushroomLight, .mushroomFan, .mushroomCover,
              .mushroomLock, .mushroomPerson, .mushroomHumidifier,
              .mushroomNumber, .mushroomSelect, .mushroomVacuum, .mushroomUpdate,
-             .mushroomTemplate, .buttonCard, .bubbleCard, .barCard, .roomSummary, .windrose:
+             .mushroomTemplate, .buttonCard, .bubbleCard, .barCard, .roomSummary, .windrose,
+             .lightningCard:
             return 6
         default:
             return 12
@@ -237,9 +247,11 @@ public enum LovelaceCardKind: Equatable, Hashable, Sendable {
         case .tile, .button, .mushroomEntity, .mushroomPerson, .mushroomUpdate, .mushroomTemplate, .buttonCard, .bubbleCard, .barCard:
             return 1
         case .entity, .statistic, .clock, .mushroomLight, .mushroomClimate, .mushroomCover, .mushroomFan,
-             .mushroomLock, .mushroomAlarmPanel, .mushroomHumidifier, .mushroomNumber, .mushroomSelect, .mushroomVacuum, .meteoAlarm:
+             .mushroomLock, .mushroomAlarmPanel, .mushroomHumidifier, .mushroomNumber, .mushroomSelect, .mushroomVacuum, .meteoAlarm,
+             .lightningCard:
             return 2
-        case .gauge, .energyGauge, .light, .humidifier, .area, .roomSummary, .mediaControl, .mushroomMediaPlayer, .alarmPanel, .horizonCard, .plantStatus, .windrose, .webpage:
+        case .gauge, .energyGauge, .light, .humidifier, .area, .roomSummary, .mediaControl, .mushroomMediaPlayer, .alarmPanel, .horizonCard, .plantStatus, .windrose, .webpage,
+             .washDataHero, .hueLikeLight:
             return 3
         case .sensor, .miniGraph, .apexCharts, .weatherForecast, .clockWeather, .hourlyWeather, .weatherChart, .glance, .markdown, .calendar:
             return 4

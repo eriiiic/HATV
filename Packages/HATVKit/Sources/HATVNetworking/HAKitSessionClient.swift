@@ -371,13 +371,33 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
                 primaryBackgroundColor: resolveVar("primary-background-color"),
                 cardBackgroundColor: resolveVar("ha-card-background") ?? resolveVar("card-background-color"),
                 cardBorderRadius: radius,
-                lovelaceBackground: resolveVar("lovelace-background") ?? resolveVar("ha-panel-background")
+                lovelaceBackground: resolveVar("lovelace-background")
+                    ?? resolveVar("ha-panel-background")
+                    ?? resolveVar("ha-view-background")
+                    ?? resolveVar("background-image")
             )
+        }
+
+        // Also fetch the user's personal Home Assistant profile theme (`frontend/get_user_data` key: "core"),
+        // matching how HA Web/iOS/Android resolve the active theme on dashboards without an explicit `theme:`.
+        var userSelectedTheme: String?
+        if let userData = try? await send(
+            HARequest(type: .webSocket("frontend/get_user_data"), data: ["key": "core"])
+        ), case .dictionary(let userDict) = userData,
+           let valueObj = userDict["value"] as? [String: Any] {
+            if let selectedThemeObj = valueObj["selectedTheme"] as? [String: Any],
+               let themeName = selectedThemeObj["theme"] as? String,
+               !themeName.isEmpty {
+                userSelectedTheme = themeName
+            } else if let themeName = valueObj["selectedTheme"] as? String, !themeName.isEmpty {
+                userSelectedTheme = themeName
+            }
         }
 
         return HAThemesCatalog(
             defaultTheme: defaultTheme,
             defaultDarkTheme: defaultDark,
+            userSelectedTheme: userSelectedTheme,
             themes: parsedThemes
         )
     }
