@@ -121,6 +121,7 @@ final class AppStore {
     var cardGlassOpacityOverride: Double?
     var wallpaperDimming: Double = 0.14
     var cameraDefaultLiveMode: Bool = true
+    var cameraPreferWebRTC: Bool = true
     var cameraSnapshotInterval: Double = 4.0
     var cameraHighRes1080p: Bool = false
     var pipAlertsEnabled: Bool = true
@@ -995,6 +996,11 @@ final class AppStore {
             cameraSnapshotInterval = 4.0
         }
         cameraHighRes1080p = defaults.bool(forKey: "hatv.camera.highRes1080p.\(serverID)")
+        if defaults.object(forKey: "hatv.camera.preferWebRTC.\(serverID)") != nil {
+            cameraPreferWebRTC = defaults.bool(forKey: "hatv.camera.preferWebRTC.\(serverID)")
+        } else {
+            cameraPreferWebRTC = true
+        }
         if defaults.object(forKey: "hatv.pip.enabled.\(serverID)") != nil {
             pipAlertsEnabled = defaults.bool(forKey: "hatv.pip.enabled.\(serverID)")
         } else {
@@ -1004,6 +1010,17 @@ final class AppStore {
             ambientShowCameras = defaults.bool(forKey: "hatv.ambient.showCameras.\(serverID)")
         } else {
             ambientShowCameras = true
+        }
+    }
+
+    var webrtcSession: HAKitSessionClient {
+        session
+    }
+
+    func setCameraPreferWebRTC(_ enabled: Bool) {
+        cameraPreferWebRTC = enabled
+        if let serverID = activeServer?.id {
+            defaults.set(enabled, forKey: "hatv.camera.preferWebRTC.\(serverID)")
         }
     }
 

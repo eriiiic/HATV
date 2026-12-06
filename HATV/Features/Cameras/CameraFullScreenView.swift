@@ -3,11 +3,13 @@ import Combine
 import HATVDesignSystem
 import HATVIconic
 import HATVModels
+import HATVNetworking
 import SwiftUI
 import UIKit
 
-/// Fullscreen tvOS camera player supporting native HLS via `HATVPlayerLayerView` (`AVPlayerLayer`) with flicker-free live snapshot fallback,
-/// Siri Remote Left/Right camera switching, auto-hiding HUD, idle-timer suppression, Mosaic jump, Patrol cycle, and Same-Area Quick Controls.
+/// Fullscreen tvOS camera player supporting sub-second WebRTC via `HAWebRTCVideoView` with automatic
+/// low-latency HLS (`HATVPlayerLayerView`) and snapshot fallback, Siri Remote Left/Right switching,
+/// auto-hiding HUD, idle-timer suppression, Mosaic jump, Patrol cycle, and Same-Area Quick Controls.
 struct CameraFullScreenView: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -17,6 +19,7 @@ struct CameraFullScreenView: View {
     @State private var currentIndex: Int
     @State private var isAutoCycling: Bool
     @State private var isMuted = false
+    @State private var webrtcState: HAWebRTCPlaybackState = .connecting
     @State private var player: AVPlayer?
     @State private var statusCancellable: AnyCancellable?
     @State private var isLoadingStream = true
@@ -43,6 +46,10 @@ struct CameraFullScreenView: View {
         store.entity(for: currentEntityID)
     }
 
+    private var shouldUseWebRTC: Bool {
+        store.cameraPreferWebRTC && webrtcState != .failed
+    }
+
     /// Actionable entities (lights, locks, covers, switches) in the same Home Assistant Area as this camera.
     private var sameAreaEntities: [HAEntitySnapshot] {
         guard let areaID = store.areaID(for: currentEntityID),
@@ -59,7 +66,27 @@ struct CameraFullScreenView: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            if let player, streamError == nil {
+            if shouldUseWebRTC {
+                ZStack {
+                    if webrtcState != .connected {
+                        LiveCameraSnapshotView(
+                            entityID: currentEntityID,
+                            store: store,
+                            refreshInterval: 0,
+                            contentMode: .fit
+                        )
+                        .ignoresSafeArea()
+                    }
+                    HAWebRTCVideoView(
+                        entityID: currentEntityID,
+                        session: store.webrtcSession,
+                        isMuted: isMuted
+                    ) { newState in
+                        webrtcState = newState
+                    }
+                    .ignoresSafeArea()
+                }
+            } else if let player, streamError == nil {
                 HATVPlayerLayerView(player: player, videoGravity: .resizeAspect)
                     .ignoresSafeArea()
             } else if streamError != nil {
@@ -80,16 +107,23 @@ struct CameraFullScreenView: View {
                     // Top bar
                     HStack(spacing: 12) {
                         HStack(spacing: 10) {
+                            let isLiveOK = (shouldUseWebRTC && webrtcState == .connected) || (!shouldUseWebRTC && streamError == nil)
                             Circle()
-                                .fill(streamError == nil ? Color.haSuccess : Color.haAccent)
+                                .fill(isLiveOK ? Color.haSuccess : Color.haAccent)
                                 .frame(width: 10, height: 10)
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(currentCamera?.friendlyName ?? currentEntityID)
                                     .font(HATypography.cardTitle)
+                                let protocolLabel: String = {
+                                    if shouldUseWebRTC {
+                                        return webrtcState == .connected ? "Live WebRTC" : "Connecting WebRTC…"
+                                    }
+                                    return streamError == nil ? "Live HLS" : "Live Snapshot (2s)"
+                                }()
                                 Text([
                                     store.areaName(for: currentEntityID),
-                                    streamError == nil ? "Live HLS" : "Live Snapshot (2s)",
+                                    protocolLabel,
                                 ].compactMap { $0 }.joined(separator: " · "))
                                     .font(HATypography.caption)
                                     .foregroundStyle(Color.secondary)
@@ -255,8 +289,15 @@ struct CameraFullScreenView: View {
             guard !Task.isCancelled, store.pendingConfirmation == nil else { return }
             showHUD = false
         }
-        .task(id: currentEntityID) {
+        .task(id: "\(currentEntityID)#\(store.cameraPreferWebRTC)#\(webrtcState == .failed)") {
+            guard !shouldUseWebRTC else {
+                tearDownPlayer()
+                return
+            }
             await startStream(for: currentEntityID)
+        }
+        .onChange(of: currentEntityID) { _, _ in
+            webrtcState = .connecting
         }
         .task(id: isAutoCycling) {
             guard isAutoCycling, presentation.cameraIDs.count > 1 else { return }

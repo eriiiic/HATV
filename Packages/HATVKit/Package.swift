@@ -15,6 +15,7 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/home-assistant/HAKit.git", from: "0.4.21"),
+        .package(url: "https://github.com/livekit/webrtc-xcframework.git", exact: "150.7871.10"),
     ],
     targets: [
         .target(
@@ -34,6 +35,7 @@ let package = Package(
             dependencies: [
                 "HATVModels",
                 .product(name: "HAKit", package: "HAKit"),
+                .product(name: "LiveKitWebRTC", package: "webrtc-xcframework"),
             ]
         ),
         .target(

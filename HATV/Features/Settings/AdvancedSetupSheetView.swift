@@ -258,6 +258,30 @@ struct AdvancedSetupSheetView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack(spacing: 16) {
                         VStack(alignment: .leading, spacing: 2) {
+                            Text("Live Streaming Protocol")
+                                .font(HATypography.cardTitle)
+                            Text("WebRTC delivers sub-second latency via Home Assistant / go2rtc, with automatic HLS fallback.")
+                                .font(HATypography.caption)
+                                .foregroundStyle(Color.secondary)
+                        }
+                        Spacer()
+                        HStack(spacing: 8) {
+                            Button("WebRTC (Sub-Second)") {
+                                store.setCameraPreferWebRTC(true)
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: store.cameraPreferWebRTC, tint: .haSuccess))
+
+                            Button("HLS Only") {
+                                store.setCameraPreferWebRTC(false)
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: !store.cameraPreferWebRTC, tint: .haPrimary))
+                        }
+                    }
+
+                    Divider().overlay(Color.white.opacity(0.08))
+
+                    HStack(spacing: 16) {
+                        VStack(alignment: .leading, spacing: 2) {
                             Text("Default Camera Card Mode")
                                 .font(HATypography.cardTitle)
                             Text("Use live low-latency HLS streams or lightweight periodic snapshots.")
