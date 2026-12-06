@@ -202,6 +202,9 @@ struct EnergyTabView: View {
                 .padding(.horizontal, HATVMetrics.screenHorizontalPadding)
                 .padding(.vertical, HATVMetrics.screenVerticalPadding)
             }
+            .background {
+                HATVAppBackgroundView(store: store)
+            }
             .task(id: hours) {
                 await store.loadEnergyIfNeeded(hours: hours)
             }

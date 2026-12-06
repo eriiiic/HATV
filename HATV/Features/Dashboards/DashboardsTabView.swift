@@ -40,6 +40,9 @@ struct DashboardsTabView: View {
                     scrollProxy.scrollTo("dashboard-scroll-top", anchor: .top)
                 }
             }
+            .background {
+                HATVAppBackgroundView(store: store)
+            }
             .modifier(SubviewBackExitModifier(isEnabled: store.isShowingSubview) {
                 store.navigateBackFromSubview()
             })

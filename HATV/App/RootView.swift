@@ -21,15 +21,8 @@ struct RootView: View {
             serverTheme: store.effectiveServerTheme,
             textScale: store.textScalePreset
         )
-        let bgSource = store.effectiveBackgroundImageSource
-
         ZStack {
-            HATVAmbientBackground(
-                hasWallpaper: bgSource != nil,
-                wallpaperOpacity: store.effectiveBackgroundOpacity
-            ) {
-                HAAuthenticatedImageView(source: bgSource, store: store)
-            }
+            HATVAppBackgroundView(store: store)
 
             Group {
                 switch store.phase {
@@ -269,6 +262,22 @@ private struct BubblePopupOverlayView: View {
         }
         .onExitCommand {
             store.activeOverlay = nil
+        }
+    }
+}
+
+/// Reusable full-bleed background placed inside every tvOS 26 `NavigationStack` tab so `TabView` / `NavigationStack`
+/// system surfaces never occlude Home Assistant wallpapers, server theme gradients, or ambient Apple TV backdrops.
+struct HATVAppBackgroundView: View {
+    let store: AppStore
+
+    var body: some View {
+        let bgSource = store.effectiveBackgroundImageSource
+        HATVAmbientBackground(
+            hasWallpaper: bgSource != nil,
+            wallpaperOpacity: store.effectiveBackgroundOpacity
+        ) {
+            HAAuthenticatedImageView(source: bgSource, store: store)
         }
     }
 }

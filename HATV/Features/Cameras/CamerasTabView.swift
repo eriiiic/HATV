@@ -182,6 +182,9 @@ struct CamerasTabView: View {
                 .padding(.horizontal, HATVMetrics.screenHorizontalPadding)
                 .padding(.vertical, HATVMetrics.screenVerticalPadding)
             }
+            .background {
+                HATVAppBackgroundView(store: store)
+            }
         }
     }
 
