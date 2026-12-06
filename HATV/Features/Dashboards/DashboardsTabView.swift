@@ -33,12 +33,16 @@ struct DashboardsTabView: View {
                     .padding(.horizontal, HATVMetrics.screenHorizontalPadding)
                     .padding(.vertical, 24)
                 }
+                .scrollContentBackground(.hidden)
                 .onChange(of: store.activeViewIndex) { _, _ in
                     scrollProxy.scrollTo("dashboard-scroll-top", anchor: .top)
                 }
                 .onChange(of: store.selectedDashboard.id) { _, _ in
                     scrollProxy.scrollTo("dashboard-scroll-top", anchor: .top)
                 }
+            }
+            .background {
+                HATVAppBackgroundView(store: store)
             }
             .modifier(SubviewBackExitModifier(isEnabled: store.isShowingSubview) {
                 store.navigateBackFromSubview()

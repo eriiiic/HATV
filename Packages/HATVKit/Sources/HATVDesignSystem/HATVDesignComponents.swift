@@ -221,6 +221,7 @@ public struct HATVAmbientBackground<Wallpaper: View>: View {
     public var body: some View {
         ZStack {
             presetBackdrop
+                .ignoresSafeArea()
 
             if theme.backgroundPreset == .haDefault, hasWallpaper {
                 GeometryReader { proxy in
@@ -229,12 +230,15 @@ public struct HATVAmbientBackground<Wallpaper: View>: View {
                         .clipped()
                         .opacity(wallpaperOpacity)
                 }
+                .ignoresSafeArea()
                 .overlay {
                     Color.black.opacity(0.14)
+                        .ignoresSafeArea()
                 }
             }
         }
         .ignoresSafeArea()
+        .allowsHitTesting(false)
     }
 
     @ViewBuilder

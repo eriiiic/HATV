@@ -171,6 +171,10 @@ struct AreaDetailView: View {
             .padding(.horizontal, HATVMetrics.screenHorizontalPadding)
             .padding(.vertical, HATVMetrics.screenVerticalPadding)
         }
+        .scrollContentBackground(.hidden)
+        .background {
+            HATVAppBackgroundView(store: store)
+        }
     }
 
     private func groupByDomain(_ entities: [HAEntitySnapshot]) -> [(title: String, symbol: String, entities: [HAEntitySnapshot])] {

@@ -136,6 +136,10 @@ struct AssistTabView: View {
             }
             .padding(.horizontal, HATVMetrics.screenHorizontalPadding)
             .padding(.vertical, HATVMetrics.screenVerticalPadding)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                HATVAppBackgroundView(store: store)
+            }
         }
     }
 
