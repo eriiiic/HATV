@@ -1,3 +1,6 @@
+#if canImport(Darwin)
+import CoreFoundation
+#endif
 import Foundation
 
 /// A type-safe, Sendable representation of arbitrary JSON payloads returned by Home Assistant.
@@ -55,11 +58,20 @@ public enum HAJSONValue: Codable, Equatable, Hashable, Sendable {
         case let value as Bool:
             self = .bool(value)
         case let value as NSNumber:
+            #if canImport(Darwin)
             if CFGetTypeID(value) == CFBooleanGetTypeID() {
                 self = .bool(value.boolValue)
             } else {
                 self = .number(value.doubleValue)
             }
+            #else
+            let objcType = String(cString: value.objCType)
+            if objcType == "B" || objcType == "c" {
+                self = .bool(value.boolValue)
+            } else {
+                self = .number(value.doubleValue)
+            }
+            #endif
         case let value as Int:
             self = .number(Double(value))
         case let value as Double:

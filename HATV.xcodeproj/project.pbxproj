@@ -18,6 +18,7 @@
 		A10000030000000000000008 /* HATVIconic in Frameworks */ = {isa = PBXBuildFile; productRef = A10000020000000000000008 /* HATVIconic */; };
 		A10000030000000000000009 /* HATVNetworking in Frameworks */ = {isa = PBXBuildFile; productRef = A10000020000000000000009 /* HATVNetworking */; };
 		A1000003000000000000000A /* HATVLovelace in Frameworks */ = {isa = PBXBuildFile; productRef = A1000002000000000000000A /* HATVLovelace */; };
+		A1000003000000000000000B /* HATVDesignSystem in Frameworks */ = {isa = PBXBuildFile; productRef = A1000002000000000000000B /* HATVDesignSystem */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -107,6 +108,7 @@
 			files = (
 				A10000030000000000000007 /* HATVModels in Frameworks */,
 				A10000030000000000000008 /* HATVIconic in Frameworks */,
+				A1000003000000000000000B /* HATVDesignSystem in Frameworks */,
 				A10000030000000000000009 /* HATVNetworking in Frameworks */,
 				A1000003000000000000000A /* HATVLovelace in Frameworks */,
 			);
@@ -204,6 +206,7 @@
 			packageProductDependencies = (
 				A10000020000000000000007 /* HATVModels */,
 				A10000020000000000000008 /* HATVIconic */,
+				A1000002000000000000000B /* HATVDesignSystem */,
 				A10000020000000000000009 /* HATVNetworking */,
 				A1000002000000000000000A /* HATVLovelace */,
 			);
@@ -821,6 +824,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A10000010000000000000001 /* XCLocalSwiftPackageReference "Packages/HATVKit" */;
 			productName = HATVLovelace;
+		};
+		A1000002000000000000000B /* HATVDesignSystem */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000010000000000000001 /* XCLocalSwiftPackageReference "Packages/HATVKit" */;
+			productName = HATVDesignSystem;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

@@ -157,6 +157,7 @@ public enum HATVTopShelfStore {
     public static func cameraSnapshotDirectory(
         appGroupIdentifier: String = HATVTopShelfConstants.appGroupIdentifier
     ) -> URL? {
+        #if canImport(Darwin)
         guard let container = FileManager.default.containerURL(
             forSecurityApplicationGroupIdentifier: appGroupIdentifier
         ) else {
@@ -166,6 +167,11 @@ public enum HATVTopShelfStore {
             .appendingPathComponent("Library", isDirectory: true)
             .appendingPathComponent("Caches", isDirectory: true)
             .appendingPathComponent("TopShelfCameraThumbnails", isDirectory: true)
+        #else
+        return FileManager.default.temporaryDirectory
+            .appendingPathComponent(appGroupIdentifier, isDirectory: true)
+            .appendingPathComponent("TopShelfCameraThumbnails", isDirectory: true)
+        #endif
     }
 
     public static func cameraSnapshotFileURL(

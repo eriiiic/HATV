@@ -648,12 +648,13 @@ public struct LovelaceCardConfig: Identifiable, Equatable, Sendable {
 
         self.primaryTemplate = json["primary"]?.stringValue
         self.secondaryTemplate = json["secondary"]?.stringValue
-        self.title = json["title"]?.stringValue
+        let directTitle: String? = json["title"]?.stringValue
             ?? json["name"]?.stringValue
             ?? json["heading"]?.stringValue
-            ?? json["header"]?.stringValue
+        let fallbackTitle: String? = json["header"]?.stringValue
             ?? json["primary"]?.stringValue
             ?? Self.extractVariableString(from: varsObj, suffixes: ["name", "title", "label"])
+        self.title = directTitle ?? fallbackTitle
         self.subtitle = json["subtitle"]?.stringValue
             ?? json["secondary"]?.stringValue
             ?? json["label"]?.stringValue

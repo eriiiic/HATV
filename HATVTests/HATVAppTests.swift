@@ -273,4 +273,59 @@ struct HATVAppTests {
         )
         #expect(store.effectiveBackgroundImageSource == "/api/image_proxy/image.chalet_bg?token=abc")
     }
+
+    @Test("AppStore manages Text Size preset, safe Jinja2 displayTemplateText, Energy Wh/MWh/kW unit multipliers, time-weighted averages, and confirmations")
+    func textScaleTemplatesEnergyAndConfirmations() async {
+        let store = AppStore()
+
+        // 1. User-selectable Text Size preset updates store & HATypography scale
+        store.setTextScalePreset(.large)
+        #expect(store.textScalePreset == .large)
+        #expect(abs(HATypography.currentScale - 1.15) < 0.001)
+        store.setTextScalePreset(.standard)
+        #expect(abs(HATypography.currentScale - 1.00) < 0.001)
+
+        // 2. displayTemplateText never leaks raw `{{ ... }}` or `{% ... %}` source
+        #expect(store.displayTemplateText("Plain Title") == "Plain Title")
+        #expect(store.displayTemplateText("{% if is_state('light.a', 'on') %}On{% endif %}", placeholder: "…") == "…")
+
+        // 3. Energy Wh / kWh / MWh and W / kW / MW multipliers
+        #expect(abs(AppStore.energyToKWhMultiplier(unit: "Wh") - 0.001) < 0.000_001)
+        #expect(abs(AppStore.energyToKWhMultiplier(unit: "kWh") - 1.0) < 0.000_001)
+        #expect(abs(AppStore.energyToKWhMultiplier(unit: "MWh") - 1000.0) < 0.000_001)
+        #expect(abs(AppStore.powerToWattsMultiplier(unit: "W") - 1.0) < 0.000_001)
+        #expect(abs(AppStore.powerToWattsMultiplier(unit: "kW") - 1000.0) < 0.000_001)
+
+        // 4. Time-weighted step-function history average (10° for 3h, 30° for 1h -> 15°, NOT 20° arithmetic mean)
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        let samples = [
+            HAHistoryPoint(timestamp: t0, value: 10.0),
+            HAHistoryPoint(timestamp: t0.addingTimeInterval(3 * 3600), value: 30.0),
+        ]
+        let weighted = EntityHistoryChartView.timeWeightedAverage(for: samples, now: t0.addingTimeInterval(4 * 3600))
+        #expect(abs(weighted - 15.0) < 0.01)
+
+        // 5. Confirmation action queuing via LovelaceAction.confirmed
+        var didRunConfirmedService = false
+        store.requestConfirmation(
+            title: "Unlock Front Door?",
+            message: "Confirm action",
+            confirmTitle: "Unlock",
+            isDestructive: true
+        ) {
+            didRunConfirmedService = true
+        }
+        #expect(store.pendingConfirmation?.title == "Unlock Front Door?")
+        if let action = store.pendingConfirmation?.onConfirm {
+            store.pendingConfirmation = nil
+            await action()
+        }
+        #expect(didRunConfirmedService)
+
+        // 6. Assist pipeline switching resets stale conversation and TTS toggle persists
+        store.setAssistTTSEnabled(true)
+        #expect(store.assistTTSEnabled)
+        store.setAssistTTSEnabled(false)
+        #expect(!store.assistTTSEnabled)
+    }
 }

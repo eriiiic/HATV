@@ -54,12 +54,13 @@ struct AreaSummaryCardView: View {
         let accent: Color = HAEntityColor.resolveLovelaceColor(card.color, fallbackEntity: primaryEntity)
             ?? (lightsOn > 0 ? .haActiveAmber : (climateHeating ? .haClimateHeat : (climateCooling ? .haClimateCool : .haPrimary)))
 
-        let rawTitle = card.raw["area_name"]?.stringValue
+        let configuredTitle: String? = card.raw["area_name"]?.stringValue
             ?? card.title
             ?? area?.name
-            ?? primaryEntity?.friendlyName
+        let fallbackRoomTitle: String = primaryEntity?.friendlyName
             ?? card.areaID?.replacingOccurrences(of: "_", with: " ").capitalized
             ?? "Room"
+        let rawTitle = configuredTitle ?? fallbackRoomTitle
         let displayTitle = store.displayTemplateText(rawTitle) ?? rawTitle
         let areaPictureSource = card.imagePath ?? area?.picture
 
