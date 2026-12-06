@@ -43,7 +43,7 @@ struct LovelaceBadgeStripView: View {
                         continue
                     }
                     if !badge.filterConditions.isEmpty,
-                       !badge.filterConditions.allSatisfy({ $0.isSatisfied(using: store.entity(for:)) }) {
+                       !badge.filterConditions.allSatisfy({ $0.isSatisfied(candidateEntity: snap, using: store.entity(for:)) }) {
                         continue
                     }
                     output.append(
@@ -57,7 +57,8 @@ struct LovelaceBadgeStripView: View {
                             showName: row.name != nil || badge.showName,
                             showState: badge.showState,
                             showIcon: badge.showIcon,
-                            tapAction: row.tapAction ?? badge.tapAction
+                            tapAction: row.tapAction ?? badge.tapAction,
+                            holdAction: row.holdAction ?? badge.holdAction
                         )
                     )
                 }
@@ -71,12 +72,13 @@ struct LovelaceBadgeStripView: View {
     @ViewBuilder
     private func badgeItem(_ badge: LovelaceBadgeConfig) -> some View {
         let entity = badge.entityID.flatMap(store.entity(for:))
-        let resolvedColorRaw = badge.color.flatMap { store.resolveTemplateText($0) ?? $0 }
+        let resolvedColorRaw = badge.color.flatMap { store.resolveTemplateText($0) }
         let tint = resolveBadgeTint(badge: badge, entity: entity, resolvedColorRaw: resolvedColorRaw)
-        let resolvedIconRaw = badge.icon.flatMap { store.resolveTemplateText($0) ?? $0 }
+        let resolvedIconRaw = badge.icon.flatMap { store.resolveTemplateText($0) }
         let symbol = resolveBadgeSymbol(badge: badge, entity: entity, resolvedIconRaw: resolvedIconRaw)
         let avatarSource = resolveAvatarSource(badge: badge, entity: entity)
         let texts = resolveBadgeTexts(badge: badge, entity: entity)
+        let a11ySummary = [texts.label, texts.content].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
 
         Button {
             Task {
@@ -108,7 +110,7 @@ struct LovelaceBadgeStripView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         if let topLabel = texts.label, !topLabel.isEmpty {
                             Text(topLabel)
-                                .font(.system(size: 10.5, weight: .medium))
+                                .font(HATypography.overline)
                                 .foregroundStyle(Color.secondary)
                                 .lineLimit(1)
                         }
@@ -127,6 +129,28 @@ struct LovelaceBadgeStripView: View {
             .frame(minHeight: 36)
         }
         .buttonStyle(HABadgeCapsuleButtonStyle(tint: tint))
+        .accessibilityLabel(a11ySummary.isEmpty ? (entity?.friendlyName ?? badge.name ?? badge.type) : a11ySummary)
+        .onPlayPauseCommand {
+            if badge.holdAction != nil || badge.entityID != nil {
+                Task {
+                    await store.executeHoldAction(badge.holdAction, fallbackEntityID: badge.entityID)
+                }
+            }
+        }
+        .contextMenu {
+            if let holdAction = badge.holdAction {
+                Button("Hold Action") {
+                    Task {
+                        await store.executeHoldAction(holdAction, fallbackEntityID: badge.entityID)
+                    }
+                }
+            }
+            if let entityID = badge.entityID {
+                Button("More Info") {
+                    store.moreInfoPresentation = .init(entityID: entityID)
+                }
+            }
+        }
     }
 
     private func resolveBadgeTint(
@@ -161,7 +185,7 @@ struct LovelaceBadgeStripView: View {
         entity: HAEntitySnapshot?,
         resolvedIconRaw: String?
     ) -> String {
-        if let resolvedIconRaw, !resolvedIconRaw.isEmpty, !resolvedIconRaw.contains("{{") {
+        if let resolvedIconRaw, !resolvedIconRaw.isEmpty, !resolvedIconRaw.contains("{{"), !resolvedIconRaw.contains("{%") {
             return HAIconResolver.symbolName(forRawIcon: resolvedIconRaw)
         }
         if let entity {
@@ -178,11 +202,12 @@ struct LovelaceBadgeStripView: View {
     }
 
     private func resolveAvatarSource(badge: LovelaceBadgeConfig, entity: HAEntitySnapshot?) -> String? {
-        if let rawPic = badge.imagePath {
-            let resolved = store.resolveTemplateText(rawPic) ?? rawPic
-            if !resolved.isEmpty && !resolved.contains("{{") {
-                return resolved
-            }
+        if let rawPic = badge.imagePath,
+           let resolved = store.resolveTemplateText(rawPic),
+           !resolved.isEmpty,
+           !resolved.contains("{{"),
+           !resolved.contains("{%") {
+            return resolved
         }
         if badge.showEntityPicture || entity?.domain == .person {
             if let entityPic = entity?.entityPicturePath, !entityPic.isEmpty {
@@ -195,9 +220,9 @@ struct LovelaceBadgeStripView: View {
     private func resolveBadgeTexts(badge: LovelaceBadgeConfig, entity: HAEntitySnapshot?) -> (label: String?, content: String?) {
         // 1. `custom:mushroom-template-badge` or `shortcut`
         if badge.type.contains("mushroom-template") || badge.type == "shortcut" {
-            let top = badge.labelTemplate.flatMap { store.resolveTemplateText($0) }
-            let main = badge.contentTemplate.flatMap { store.resolveTemplateText($0) }
-                ?? badge.name
+            let top = badge.labelTemplate.flatMap { store.displayTemplateText($0, placeholder: "") }
+            let main = badge.contentTemplate.flatMap { store.displayTemplateText($0) }
+                ?? badge.name.flatMap { store.displayTemplateText($0) }
                 ?? entity?.formattedState
             return (top?.isEmpty == true ? nil : top, main?.isEmpty == true ? nil : main)
         }
@@ -210,11 +235,12 @@ struct LovelaceBadgeStripView: View {
             default: store.energyPrefs?.gridConsumptionIDs ?? []
             }
             let firstSnap = ids.compactMap(store.entity(for:)).first
-            return (badge.name, firstSnap?.formattedState ?? badge.type.replacingOccurrences(of: "-total", with: "").capitalized)
+            let resolvedLabel = badge.name.flatMap { store.displayTemplateText($0) }
+            return (resolvedLabel, firstSnap?.formattedState ?? badge.type.replacingOccurrences(of: "-total", with: "").capitalized)
         }
 
         // 3. Standard `entity`, `state-label`, & `alert` badges (`ha-badge` label + content layout)
-        let resolvedName = badge.name.flatMap { store.resolveTemplateText($0) ?? $0 } ?? entity?.friendlyName
+        let resolvedName = badge.name.flatMap { store.displayTemplateText($0) } ?? entity?.friendlyName
         let stateText = formatStateContent(badge: badge, entity: entity)
 
         if badge.showState && badge.showName {
@@ -230,7 +256,7 @@ struct LovelaceBadgeStripView: View {
     }
 
     private func formatStateContent(badge: LovelaceBadgeConfig, entity: HAEntitySnapshot?) -> String? {
-        guard let entity else { return badge.name }
+        guard let entity else { return badge.name.flatMap { store.displayTemplateText($0) } }
         guard !badge.stateContent.isEmpty else {
             return entity.formattedState
         }
@@ -240,7 +266,7 @@ struct LovelaceBadgeStripView: View {
             case "state":
                 return entity.formattedState
             case "name":
-                return badge.name ?? entity.friendlyName
+                return badge.name.flatMap { store.displayTemplateText($0) } ?? entity.friendlyName
             case "last_changed", "last_updated":
                 return entity.secondaryStatus ?? entity.formattedState
             default:
@@ -267,6 +293,7 @@ private struct HABadgeCapsuleButtonStyle: ButtonStyle {
 
     private struct BodyView: View {
         @Environment(\.isFocused) private var isFocused
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @Environment(\.haTheme) private var theme
         let configuration: Configuration
         let tint: Color
@@ -293,8 +320,8 @@ private struct HABadgeCapsuleButtonStyle: ButtonStyle {
                     radius: isFocused ? 10 : 3,
                     y: isFocused ? 4 : 1
                 )
-                .scaleEffect(configuration.isPressed ? 0.96 : (isFocused ? 1.04 : 1.0))
-                .animation(.easeOut(duration: 0.14), value: isFocused)
+                .scaleEffect(reduceMotion ? 1.0 : (configuration.isPressed ? 0.96 : (isFocused ? 1.04 : 1.0)))
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isFocused)
         }
     }
 }

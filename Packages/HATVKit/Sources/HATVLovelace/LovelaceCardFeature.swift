@@ -10,19 +10,27 @@ public enum LovelaceCardFeature: Equatable, Hashable, Sendable, Identifiable {
     case coverOpenClose
     case coverPosition
     case coverTiltPosition
+    case valveOpenClose
+    case valvePosition
     case targetTemperature
     case targetHumidity
+    case humidifierModes([String])
+    case waterHeaterOperationModes([String])
     case climateHvacModes([String])
     case climatePresetModes([String])
     case climateFanModes([String])
     case fanSpeed
-    case vacuumFanSpeed
     case fanOscillate
+    case fanDirection
+    case fanPresetModes([String])
+    case vacuumFanSpeed
     case mediaPlayerPlayback
     case mediaPlayerVolumeButtons
     case alarmModes([String])
     case lockCommands
+    case lockOpenDoor
     case vacuumCommands([String])
+    case lawnMowerCommands([String])
     case updateActions
     case selectOptions([String])
     case numericInput
@@ -40,19 +48,27 @@ public enum LovelaceCardFeature: Equatable, Hashable, Sendable, Identifiable {
         case .coverOpenClose: return "cover-open-close"
         case .coverPosition: return "cover-position"
         case .coverTiltPosition: return "cover-tilt-position"
+        case .valveOpenClose: return "valve-open-close"
+        case .valvePosition: return "valve-position"
         case .targetTemperature: return "target-temperature"
         case .targetHumidity: return "target-humidity"
+        case .humidifierModes(let modes): return "humidifier-modes-\(modes.joined(separator: ","))"
+        case .waterHeaterOperationModes(let modes): return "water-heater-modes-\(modes.joined(separator: ","))"
         case .climateHvacModes(let modes): return "climate-hvac-\(modes.joined(separator: ","))"
         case .climatePresetModes(let modes): return "climate-preset-\(modes.joined(separator: ","))"
         case .climateFanModes(let modes): return "climate-fan-\(modes.joined(separator: ","))"
         case .fanSpeed: return "fan-speed"
-        case .vacuumFanSpeed: return "vacuum-fan-speed"
         case .fanOscillate: return "fan-oscillate"
+        case .fanDirection: return "fan-direction"
+        case .fanPresetModes(let modes): return "fan-preset-\(modes.joined(separator: ","))"
+        case .vacuumFanSpeed: return "vacuum-fan-speed"
         case .mediaPlayerPlayback: return "media-playback"
         case .mediaPlayerVolumeButtons: return "media-volume"
         case .alarmModes(let modes): return "alarm-\(modes.joined(separator: ","))"
         case .lockCommands: return "lock-commands"
+        case .lockOpenDoor: return "lock-open-door"
         case .vacuumCommands(let cmds): return "vacuum-\(cmds.joined(separator: ","))"
+        case .lawnMowerCommands(let cmds): return "lawn-mower-\(cmds.joined(separator: ","))"
         case .updateActions: return "update-actions"
         case .selectOptions(let opts): return "select-\(opts.joined(separator: ","))"
         case .numericInput: return "numeric-input"
@@ -69,24 +85,37 @@ public enum LovelaceCardFeature: Equatable, Hashable, Sendable, Identifiable {
         }
 
         switch type {
-        case "toggle", "humidifier-toggle", "water-heater-operation-modes":
+        case "toggle", "humidifier-toggle":
             return .toggle
-        case "button", "lawn-mower-commands":
+        case "water-heater-operation-modes":
+            let modes = raw["operation_modes"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            return .waterHeaterOperationModes(modes)
+        case "button":
             return .button(actionName: raw["action_name"]?.stringValue)
+        case "lawn-mower-commands":
+            let cmds = raw["commands"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            return .lawnMowerCommands(cmds)
         case "light-brightness":
             return .lightBrightness
         case "light-color-temp":
             return .lightColorTemp
-        case "cover-open-close", "valve-open-close":
+        case "cover-open-close":
             return .coverOpenClose
-        case "cover-position", "valve-position":
+        case "cover-position":
             return .coverPosition
         case "cover-tilt-position", "cover-tilt":
             return .coverTiltPosition
+        case "valve-open-close":
+            return .valveOpenClose
+        case "valve-position":
+            return .valvePosition
         case "target-temperature":
             return .targetTemperature
-        case "target-humidity", "humidifier-modes":
+        case "target-humidity":
             return .targetHumidity
+        case "humidifier-modes":
+            let modes = raw["modes"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            return .humidifierModes(modes)
         case "climate-hvac-modes":
             let modes = raw["hvac_modes"]?.arrayValue?.compactMap(\.stringValue) ?? []
             return .climateHvacModes(modes)
@@ -98,10 +127,15 @@ public enum LovelaceCardFeature: Equatable, Hashable, Sendable, Identifiable {
             return .climateFanModes(modes)
         case "fan-speed":
             return .fanSpeed
+        case "fan-oscillate":
+            return .fanOscillate
+        case "fan-direction":
+            return .fanDirection
+        case "fan-preset-modes":
+            let modes = raw["preset_modes"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            return .fanPresetModes(modes)
         case "vacuum-fan-speed":
             return .vacuumFanSpeed
-        case "fan-oscillate", "fan-direction", "fan-preset-modes":
-            return .fanOscillate
         case "media-player-playback":
             return .mediaPlayerPlayback
         case "media-player-volume-buttons", "media-player-volume-slider":
@@ -109,14 +143,16 @@ public enum LovelaceCardFeature: Equatable, Hashable, Sendable, Identifiable {
         case "alarm-modes":
             let modes = raw["modes"]?.arrayValue?.compactMap(\.stringValue) ?? []
             return .alarmModes(modes)
-        case "lock-commands", "lock-open-door":
+        case "lock-commands":
             return .lockCommands
+        case "lock-open-door":
+            return .lockOpenDoor
         case "vacuum-commands":
             let cmds = raw["commands"]?.arrayValue?.compactMap(\.stringValue) ?? []
             return .vacuumCommands(cmds)
         case "update-actions":
             return .updateActions
-        case "select-options", "date":
+        case "select-options":
             let options = raw["options"]?.arrayValue?.compactMap(\.stringValue) ?? []
             return .selectOptions(options)
         case "numeric-input":

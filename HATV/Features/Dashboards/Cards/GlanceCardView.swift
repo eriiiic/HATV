@@ -20,8 +20,8 @@ struct GlanceCardView: View {
 
         HACardSurface {
             VStack(alignment: .leading, spacing: 12) {
-                if let title = card.title, !title.isEmpty {
-                    Text(store.resolveTemplateText(title) ?? title)
+                if let title = store.displayTemplateText(card.title), !title.isEmpty {
+                    Text(title)
                         .font(HATypography.cardTitle)
                         .lineLimit(1)
                 }
@@ -33,6 +33,10 @@ struct GlanceCardView: View {
                         let symbol = row.icon.flatMap { HAIconResolver.symbolName(forRawIcon: $0) }
                             ?? entity.map(HAIconResolver.symbolName(for:))
                             ?? "circle.fill"
+                        let displayName = row.name.flatMap { store.displayTemplateText($0) }
+                            ?? entity?.friendlyName
+                            ?? row.entityID
+                        let holdAction = row.holdAction ?? card.holdAction
 
                         Button {
                             Task {
@@ -45,7 +49,7 @@ struct GlanceCardView: View {
                         } label: {
                             VStack(spacing: 6) {
                                 if showName {
-                                    Text(row.name ?? entity?.friendlyName ?? row.entityID)
+                                    Text(displayName)
                                         .font(HATypography.caption)
                                         .foregroundStyle(Color.secondary)
                                         .lineLimit(1)
@@ -70,6 +74,23 @@ struct GlanceCardView: View {
                             .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(HAFocusableSurfaceButtonStyle(accent: accent, cornerRadius: 10, fillOpacity: 0.01))
+                        .onPlayPauseCommand {
+                            Task {
+                                await store.executeHoldAction(holdAction, fallbackEntityID: row.entityID)
+                            }
+                        }
+                        .contextMenu {
+                            if let holdAction {
+                                Button("Hold Action") {
+                                    Task {
+                                        await store.executeHoldAction(holdAction, fallbackEntityID: row.entityID)
+                                    }
+                                }
+                            }
+                            Button("More Info") {
+                                store.moreInfoPresentation = .init(entityID: row.entityID)
+                            }
+                        }
                     }
                 }
             }

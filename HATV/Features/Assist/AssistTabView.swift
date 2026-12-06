@@ -30,11 +30,21 @@ struct AssistTabView: View {
                     Spacer()
 
                     HStack(spacing: 10) {
+                        Button {
+                            store.setAssistTTSEnabled(!store.assistTTSEnabled)
+                        } label: {
+                            Label(
+                                store.assistTTSEnabled ? "Speak: On" : "Speak: Off",
+                                systemImage: store.assistTTSEnabled ? "speaker.wave.2.fill" : "speaker.slash"
+                            )
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: store.assistTTSEnabled, tint: .haAccent))
+
                         if store.assistPipelines.count > 1 {
                             Menu {
                                 ForEach(store.assistPipelines) { pipeline in
                                     Button(pipeline.name) {
-                                        store.selectedPipelineID = pipeline.id
+                                        store.setSelectedAssistPipeline(pipeline.id)
                                     }
                                 }
                             } label: {

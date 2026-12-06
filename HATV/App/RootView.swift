@@ -5,6 +5,7 @@ import HATVModels
 import HATVNetworking
 import SwiftData
 import SwiftUI
+import UIKit
 
 /// Root tvOS 26 view managing Launch, Onboarding, the native sidebar-adaptable TabView (including Energy),
 /// Home Assistant server theme + authenticated wallpaper + 10-foot Text Size propagation, and unified modal overlays.
@@ -79,7 +80,6 @@ struct RootView: View {
                     .tabViewStyle(.sidebarAdaptable)
                 }
             }
-            .id(store.textScalePreset)
         }
         .preferredColorScheme(.dark)
         .environment(\.haTheme, theme)
@@ -88,6 +88,17 @@ struct RootView: View {
         }
         .onOpenURL { url in
             store.handleIncomingURL(url, existingProfiles: serverProfiles, modelContext: modelContext)
+        }
+        .onChange(of: store.activeOverlay, initial: true) { _, newOverlay in
+            switch newOverlay {
+            case .camera, .mosaic:
+                UIApplication.shared.isIdleTimerDisabled = true
+            default:
+                UIApplication.shared.isIdleTimerDisabled = false
+            }
+        }
+        .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
         }
         .fullScreenCover(item: $store.activeOverlay) { overlay in
             Group {
@@ -114,7 +125,6 @@ struct RootView: View {
                     CameraManageSheetView(store: store)
                 }
             }
-            .id(store.textScalePreset)
             .preferredColorScheme(.dark)
             .environment(\.haTheme, theme)
             .modifier(StoreAlertsModifier(store: store, isOverlayHost: true))

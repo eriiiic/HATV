@@ -4,7 +4,7 @@ import HATVNetworking
 import SwiftData
 import SwiftUI
 
-/// Full-screen centered Home Assistant manual connection dialog for entering local/remote URLs and access tokens.
+/// Full-screen centered Home Assistant manual connection dialog for adding or editing local/remote URLs and access tokens.
 struct ManualConnectionSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -12,6 +12,7 @@ struct ManualConnectionSheet: View {
     @Bindable var store: AppStore
     let existingProfiles: [ServerProfile]
     let prefilledServer: DiscoveredServer?
+    var editingProfile: ServerProfile? = nil
 
     @State private var serverName = "Home Assistant"
     @State private var localURLString = ""
@@ -20,6 +21,14 @@ struct ManualConnectionSheet: View {
     @State private var probeResult: HAInstanceConfig?
     @State private var errorMessage: String?
     @State private var isBusy = false
+
+    private var isEditing: Bool { editingProfile != nil }
+
+    private var canSubmit: Bool {
+        let hasURL = !localURLString.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasToken = isEditing || !accessToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return !isBusy && hasURL && hasToken
+    }
 
     var body: some View {
         ZStack {
@@ -30,11 +39,15 @@ struct ManualConnectionSheet: View {
                 VStack(alignment: .leading, spacing: 20) {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("Add Home Assistant Server")
+                            Text(isEditing ? "Edit Home Assistant Server" : "Add Home Assistant Server")
                                 .font(HATypography.dialogTitle)
-                            Text("Enter your Home Assistant URL and Long-Lived Access Token.")
-                                .font(HATypography.caption)
-                                .foregroundStyle(.secondary)
+                            Text(
+                                isEditing
+                                    ? "Update URLs or paste a new Long-Lived Access Token (leave token blank to keep existing)."
+                                    : "Enter your Home Assistant URL and Long-Lived Access Token."
+                            )
+                            .font(HATypography.caption)
+                            .foregroundStyle(Color.secondary)
                         }
                         Spacer()
                         Button {
@@ -43,6 +56,7 @@ struct ManualConnectionSheet: View {
                             Image(systemName: "xmark")
                         }
                         .buttonStyle(HAPillButtonStyle())
+                        .accessibilityLabel("Close")
                     }
 
                     VStack(alignment: .leading, spacing: 12) {
@@ -50,16 +64,21 @@ struct ManualConnectionSheet: View {
                             .font(HATypography.body)
                         TextField("Local URL (e.g. https://ha.example.com or http://homeassistant.local:8123)", text: $localURLString)
                             .font(HATypography.body)
+                            .keyboardType(.URL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                         TextField("Remote URL (Optional)", text: $remoteURLString)
                             .font(HATypography.body)
+                            .keyboardType(.URL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                        SecureField("Long-Lived Access Token", text: $accessToken)
-                            .font(HATypography.body)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
+                        SecureField(
+                            isEditing ? "New Long-Lived Access Token (Optional)" : "Long-Lived Access Token",
+                            text: $accessToken
+                        )
+                        .font(HATypography.body)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
                     }
 
                     if let probeResult {
@@ -68,27 +87,29 @@ struct ManualConnectionSheet: View {
                             systemImage: "checkmark.seal.fill"
                         )
                         .font(HATypography.callout)
-                        .foregroundStyle(.haSuccess)
+                        .foregroundStyle(Color.haSuccess)
                     }
 
                     if let errorMessage {
                         Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
                             .font(HATypography.caption)
-                            .foregroundStyle(.haError)
+                            .foregroundStyle(Color.haError)
                     }
 
                     HStack(spacing: 12) {
-                        Button("Test Connection") {
-                            Task { await testConnection() }
+                        if !accessToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Button("Test Connection") {
+                                Task { await testConnection() }
+                            }
+                            .buttonStyle(HAPillButtonStyle())
+                            .disabled(!canSubmit)
                         }
-                        .buttonStyle(HAPillButtonStyle())
-                        .disabled(isBusy || localURLString.isEmpty || accessToken.isEmpty)
 
-                        Button(isBusy ? "Connecting…" : "Connect") {
+                        Button(isBusy ? "Saving…" : (isEditing ? "Save Changes" : "Connect")) {
                             Task { await connect() }
                         }
                         .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
-                        .disabled(isBusy || localURLString.isEmpty || accessToken.isEmpty)
+                        .disabled(!canSubmit)
 
                         Spacer()
                     }
@@ -98,7 +119,11 @@ struct ManualConnectionSheet: View {
             .padding(40)
         }
         .onAppear {
-            if let prefilledServer {
+            if let editingProfile {
+                serverName = editingProfile.name
+                localURLString = editingProfile.localURLString
+                remoteURLString = editingProfile.remoteURLString ?? ""
+            } else if let prefilledServer {
                 serverName = prefilledServer.name
                 localURLString = prefilledServer.baseURL.absoluteString
             }
@@ -132,27 +157,50 @@ struct ManualConnectionSheet: View {
         defer { isBusy = false }
 
         guard let baseURL = HAURLNormalizer.normalize(localURLString) else {
-            errorMessage = "Please enter a valid Home Assistant URL."
+            errorMessage = "Please enter a valid Home Assistant Local URL."
             return
         }
 
-        let remoteURL = remoteURLString.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? nil
-            : HAURLNormalizer.normalize(remoteURLString)
+        let trimmedRemote = remoteURLString.trimmingCharacters(in: .whitespacesAndNewlines)
+        let remoteURL: URL?
+        if trimmedRemote.isEmpty {
+            remoteURL = nil
+        } else if let parsedRemote = HAURLNormalizer.normalize(trimmedRemote) {
+            remoteURL = parsedRemote
+        } else {
+            errorMessage = "Remote URL is invalid. Leave it blank or enter a valid http/https URL."
+            return
+        }
 
-        let credentials = PairedCredentials(
-            serverName: serverName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Home Assistant" : serverName,
-            baseURL: baseURL,
-            remoteURL: remoteURL,
-            accessToken: accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        )
+        let cleanName = serverName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "Home Assistant"
+            : serverName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedToken = accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
 
         do {
-            try await store.addAndConnectServer(
-                credentials: credentials,
-                existingProfiles: existingProfiles,
-                modelContext: modelContext
-            )
+            if let editingProfile {
+                try await store.updateServerCredentials(
+                    profile: editingProfile,
+                    name: cleanName,
+                    localURL: baseURL,
+                    remoteURL: remoteURL,
+                    newToken: trimmedToken.isEmpty ? nil : trimmedToken,
+                    allProfiles: existingProfiles,
+                    modelContext: modelContext
+                )
+            } else {
+                let credentials = PairedCredentials(
+                    serverName: cleanName,
+                    baseURL: baseURL,
+                    remoteURL: remoteURL,
+                    accessToken: trimmedToken
+                )
+                try await store.addAndConnectServer(
+                    credentials: credentials,
+                    existingProfiles: existingProfiles,
+                    modelContext: modelContext
+                )
+            }
             dismiss()
         } catch {
             errorMessage = error.localizedDescription

@@ -2,6 +2,7 @@ import HATVDesignSystem
 import HATVIconic
 import HATVLovelace
 import HATVModels
+import HATVNetworking
 import SwiftUI
 
 /// Primary Dashboards tab matching the official Home Assistant iPhone & Android Companion apps (`hui-root`):

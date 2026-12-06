@@ -23,6 +23,7 @@ public struct LovelaceBadgeConfig: Identifiable, Equatable, Hashable, Sendable {
     public let showEntityPicture: Bool
     public let stateContent: [String]
     public let tapAction: LovelaceAction?
+    public let holdAction: LovelaceAction?
     public let visibilityConditions: [LovelaceVisibilityCondition]
 
     public init(
@@ -45,6 +46,7 @@ public struct LovelaceBadgeConfig: Identifiable, Equatable, Hashable, Sendable {
         showEntityPicture: Bool = false,
         stateContent: [String] = [],
         tapAction: LovelaceAction? = nil,
+        holdAction: LovelaceAction? = nil,
         visibilityConditions: [LovelaceVisibilityCondition] = []
     ) {
         self.id = id
@@ -66,6 +68,7 @@ public struct LovelaceBadgeConfig: Identifiable, Equatable, Hashable, Sendable {
         self.showEntityPicture = showEntityPicture
         self.stateContent = stateContent
         self.tapAction = tapAction
+        self.holdAction = holdAction
         self.visibilityConditions = visibilityConditions
     }
 
@@ -123,6 +126,7 @@ public struct LovelaceBadgeConfig: Identifiable, Equatable, Hashable, Sendable {
         let filterConditions = (obj["conditions"]?.arrayValue ?? []).compactMap(LovelaceVisibilityCondition.parse(from:))
 
         let tap = obj["tap_action"]?.objectValue.flatMap { LovelaceAction(raw: $0, defaultEntityID: entityID) }
+        let hold = obj["hold_action"]?.objectValue.flatMap { LovelaceAction(raw: $0, defaultEntityID: entityID) }
         let conditions = (obj["visibility"]?.arrayValue ?? []).compactMap(LovelaceVisibilityCondition.parse(from:))
 
         return LovelaceBadgeConfig(
@@ -145,6 +149,7 @@ public struct LovelaceBadgeConfig: Identifiable, Equatable, Hashable, Sendable {
             showEntityPicture: showEntityPicture,
             stateContent: stateContent,
             tapAction: tap,
+            holdAction: hold,
             visibilityConditions: conditions
         )
     }
@@ -176,6 +181,7 @@ public struct LovelaceChipConfig: Identifiable, Equatable, Hashable, Sendable {
     public let showConditions: Bool
     public let showTemperature: Bool
     public let tapAction: LovelaceAction?
+    public let holdAction: LovelaceAction?
     public let conditions: [LovelaceVisibilityCondition]
     public let childChip: IndirectChip?
 
@@ -186,16 +192,18 @@ public struct LovelaceChipConfig: Identifiable, Equatable, Hashable, Sendable {
         public func hash(into hasher: inout Hasher) { hasher.combine(value) }
     }
 
-    public static func parse(from value: HAJSONValue, index: Int) -> LovelaceChipConfig? {
+    public static func parse(from value: HAJSONValue, index: Int, idPrefix: String = "chip") -> LovelaceChipConfig? {
         guard let obj = value.objectValue else { return nil }
         let type = obj["type"]?.stringValue?.lowercased() ?? "entity"
         let entityID = obj["entity"]?.stringValue
         let tap = obj["tap_action"]?.objectValue.flatMap { LovelaceAction(raw: $0, defaultEntityID: entityID) }
+        let hold = obj["hold_action"]?.objectValue.flatMap { LovelaceAction(raw: $0, defaultEntityID: entityID) }
         let conditions = (obj["conditions"]?.arrayValue ?? []).compactMap(LovelaceVisibilityCondition.parse(from:))
-        let nested = obj["chip"].flatMap { parse(from: $0, index: index * 100 + 1) }.map(IndirectChip.init)
+        let uniqueBase = "\(idPrefix)-\(index)"
+        let nested = obj["chip"].flatMap { parse(from: $0, index: 0, idPrefix: "\(uniqueBase)-child") }.map(IndirectChip.init)
 
         return LovelaceChipConfig(
-            id: "chip-\(index)-\(type)-\(entityID ?? "custom")",
+            id: "\(uniqueBase)-\(type)-\(entityID ?? "custom")",
             type: type,
             entityID: entityID,
             contentTemplate: obj["content"]?.stringValue ?? obj["name"]?.stringValue,
@@ -207,6 +215,7 @@ public struct LovelaceChipConfig: Identifiable, Equatable, Hashable, Sendable {
             showConditions: obj["show_conditions"]?.boolValue ?? true,
             showTemperature: obj["show_temperature"]?.boolValue ?? true,
             tapAction: tap,
+            holdAction: hold,
             conditions: conditions,
             childChip: nested
         )

@@ -33,7 +33,7 @@ struct EntityHistoryChartView: View {
                         let values = samples.map(\.value)
                         let minV = values.min() ?? 0
                         let maxV = values.max() ?? 0
-                        let avgV = values.reduce(0, +) / Double(values.count)
+                        let avgV = Self.timeWeightedAverage(for: samples)
 
                         HStack(spacing: 14) {
                             statBadge(label: "Min", value: formatValue(minV, unit: unit))
@@ -70,12 +70,20 @@ struct EntityHistoryChartView: View {
                     }
                     .chartYScale(domain: yDomain)
                     .chartXAxis {
-                        AxisMarks(values: .automatic(desiredCount: 6)) {
+                        AxisMarks(values: .automatic(desiredCount: 6)) { val in
                             AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
                                 .foregroundStyle(Color.white.opacity(0.08))
-                            AxisValueLabel()
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(.secondary)
+                            AxisValueLabel {
+                                if let date = val.as(Date.self) {
+                                    Text(
+                                        hours > 36
+                                            ? date.formatted(.dateTime.weekday(.abbreviated).day())
+                                            : date.formatted(.dateTime.hour().minute())
+                                    )
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(Color.secondary)
+                                }
+                            }
                         }
                     }
                     .chartYAxis {
@@ -86,7 +94,7 @@ struct EntityHistoryChartView: View {
                                 if let d = val.as(Double.self) {
                                     Text(formatValue(d, unit: unit))
                                         .font(.system(size: 11, weight: .medium))
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(Color.secondary)
                                 }
                             }
                         }
@@ -182,6 +190,30 @@ struct EntityHistoryChartView: View {
     private func formatValue(_ val: Double, unit: String) -> String {
         let num = val.formatted(.number.precision(.fractionLength(0...1)))
         return unit.isEmpty ? num : "\(num)\(unit.hasPrefix("°") ? "" : " ")\(unit)"
+    }
+
+    static func timeWeightedAverage(for points: [HAHistoryPoint], now: Date = .now) -> Double {
+        guard !points.isEmpty else { return 0 }
+        let sorted = points.sorted { $0.timestamp < $1.timestamp }
+        guard sorted.count >= 2 else { return sorted[0].value }
+
+        var weightedSum: Double = 0
+        var totalSeconds: Double = 0
+        for idx in 0..<(sorted.count - 1) {
+            let dt = max(0, sorted[idx + 1].timestamp.timeIntervalSince(sorted[idx].timestamp))
+            weightedSum += sorted[idx].value * dt
+            totalSeconds += dt
+        }
+        // Hold final recorded state up to `now` if newer than last sample
+        if let last = sorted.last {
+            let tail = max(0, now.timeIntervalSince(last.timestamp))
+            weightedSum += last.value * tail
+            totalSeconds += tail
+        }
+        guard totalSeconds > 0 else {
+            return sorted.map(\.value).reduce(0, +) / Double(sorted.count)
+        }
+        return weightedSum / totalSeconds
     }
 
     private func chartYDomain(for points: [HAHistoryPoint]) -> ClosedRange<Double> {

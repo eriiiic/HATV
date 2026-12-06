@@ -518,4 +518,156 @@ struct HATVKitTests {
         )
         #expect(gradientStops?.count == 2)
     }
+
+    @Test("Security, RFC1918/Tailscale URL normalization, Bonjour host sanitization, and template NSNull safety")
+    func securityAndNetworkingHelpers() {
+        // 1. RFC 1918 172.16-31 vs public 172.x, Tailscale 100.64-127, .lan/.home.arpa, and public :8123 HTTPS preservation
+        #expect(HAURLNormalizer.normalize("172.16.10.5:8123")?.scheme == "http")
+        #expect(HAURLNormalizer.normalize("172.31.255.1:8123")?.scheme == "http")
+        #expect(HAURLNormalizer.normalize("172.64.10.5")?.scheme == "https")
+        #expect(HAURLNormalizer.normalize("100.100.42.10:8123")?.scheme == "http")
+        #expect(HAURLNormalizer.normalize("homeassistant.lan:8123")?.scheme == "http")
+        #expect(HAURLNormalizer.normalize("ha.example.com:8123")?.scheme == "https")
+
+        // 2. Reject non-http/https scheme injection in resolve(path:relativeTo:)
+        let base = URL(string: "https://ha.example.com")!
+        let safeJavascript = HAURLNormalizer.resolve(path: "javascript:alert(1)", relativeTo: base)
+        #expect(safeJavascript.scheme == "https")
+        #expect(safeJavascript.host == "ha.example.com")
+
+        // 3. LocalPairingServer query parameter extraction & HTML escaping
+        #expect(LocalPairingServer.queryParameter("pin", inPath: "/?pin=482910") == "482910")
+        #expect(LocalPairingServer.queryParameter("pin", inPath: "/") == nil)
+        let escaped = LocalPairingServer.escapeHTML(#"<script>alert("xss"&'pwn')</script>"#)
+        #expect(!escaped.contains("<"))
+        #expect(!escaped.contains(">"))
+        #expect(escaped.contains("&lt;script&gt;"))
+
+        // 4. Bonjour mDNS label sanitization ("Home Assistant" -> "home-assistant")
+        #expect(BonjourDiscoveryService.sanitizeMDNSHostLabel("Home Assistant") == "home-assistant")
+        #expect(BonjourDiscoveryService.sanitizeMDNSHostLabel("Chalet_Matemale (HA)") == "chalet-matemale-ha")
+
+        // 5. HAKitSessionClient NSNull template result safety
+        #expect(HAKitSessionClient.stringifyTemplateResult(NSNull()) == "")
+        #expect(HAKitSessionClient.stringifyTemplateResult("21.5 °C") == "21.5 °C")
+        #expect(HAKitSessionClient.stringifyTemplateResult(NSNumber(value: 42)) == "42")
+    }
+
+    @Test("Expanded HA domains, dual-setpoint climate, Lovelace confirmations/targets, entity-filter conditions, token-safe icons, text scale, and Top Shelf Equatable")
+    func expandedDomainsLovelaceAndTypography() throws {
+        // 1. Expanded domains & jammed lock / dual-setpoint climate formatting
+        #expect(HAEntityDomain(rawValue: "valve") == .valve)
+        #expect(HAEntityDomain(rawValue: "lawn_mower") == .lawnMower)
+        #expect(HAEntityDomain(rawValue: "siren") == .siren)
+        #expect(HAEntityDomain(rawValue: "water_heater") == .waterHeater)
+
+        let jammedLock = HAEntitySnapshot(entityID: "lock.front_door", state: "jammed")
+        #expect(jammedLock.formattedState == "Jammed")
+
+        let dualClimate = HAEntitySnapshot(
+            entityID: "climate.upstairs",
+            state: "heat_cool",
+            attributes: [
+                "current_temperature": .number(21.0),
+                "target_temp_low": .number(19.5),
+                "target_temp_high": .number(23.5),
+                "temperature_unit": .string("°C"),
+            ]
+        )
+        #expect(dualClimate.targetTemperatureLow == 19.5)
+        #expect(dualClimate.targetTemperatureHigh == 23.5)
+        #expect(dualClimate.secondaryStatus?.contains("19.5") == true)
+        #expect(dualClimate.secondaryStatus?.contains("23.5") == true)
+
+        // 2. Token-bounded icon matching ("card"/"carrot" must NOT match "car", "package-up" maps to HA update icon)
+        #expect(HAIconResolver.symbolName(forRawIcon: "mdi:car") == "car.fill")
+        #expect(HAIconResolver.symbolName(forRawIcon: "mdi:credit-card") != "car.fill")
+        #expect(HAIconResolver.symbolName(forRawIcon: "mdi:package-up") == "arrow.down.circle.fill")
+        #expect(HAIconResolver.symbolName(forRawIcon: "mdi:package") == "shippingbox.fill")
+
+        // 3. LovelaceAction confirmation wrapper, assist action, and area/device service targets
+        let confirmedAction = LovelaceAction(raw: [
+            "action": .string("call-service"),
+            "service": .string("lock.unlock"),
+            "target": .object([
+                "entity_id": .string("lock.front_door"),
+                "area_id": .array([.string("entryway")]),
+            ]),
+            "confirmation": .object([
+                "text": .string("Unlock the front door?"),
+            ]),
+        ])
+        if case .confirmed(let inner, let prompt) = confirmedAction {
+            #expect(prompt == "Unlock the front door?")
+            if case .performAction(let service, let entityIDs, let areaIDs, _, _) = inner {
+                #expect(service == "lock.unlock")
+                #expect(entityIDs == ["lock.front_door"])
+                #expect(areaIDs == ["entryway"])
+            } else {
+                Issue.record("Expected inner performAction")
+            }
+        } else {
+            Issue.record("Expected .confirmed LovelaceAction wrapper")
+        }
+
+        #expect(LovelaceAction(raw: ["action": .string("assist"), "pipeline_id": .string("p1")]) == .assist(pipelineID: "p1", startListening: false))
+
+        // 4. Separated LovelaceCardFeature cases & entity-filter per-candidate conditions
+        #expect(LovelaceCardFeature.parse(from: ["type": .string("valve-open-close")]) == .valveOpenClose)
+        #expect(LovelaceCardFeature.parse(from: ["type": .string("humidifier-modes")]) == .humidifierModes([]))
+        #expect(LovelaceCardFeature.parse(from: ["type": .string("water-heater-operation-modes")]) == .waterHeaterOperationModes([]))
+        #expect(LovelaceCardFeature.parse(from: ["type": .string("lock-open-door")]) == .lockOpenDoor)
+
+        let filterCard = LovelaceCardConfig(
+            json: [
+                "type": .string("entity-filter"),
+                "entities": .array([.string("light.a"), .string("light.b")]),
+                "conditions": .array([
+                    .object([
+                        "condition": .string("state"),
+                        "state": .string("on"),
+                    ]),
+                ]),
+            ],
+            idPrefix: "ef"
+        )
+        // Card itself stays visible even though per-row condition omits `entity:`
+        #expect(filterCard.visibilityConditions.isEmpty)
+        #expect(filterCard.entityFilterConditions.count == 1)
+        let snapOn = HAEntitySnapshot(entityID: "light.a", state: "on")
+        let snapOff = HAEntitySnapshot(entityID: "light.b", state: "off")
+        #expect(filterCard.entityFilterConditions[0].isSatisfied(candidateEntity: snapOn, using: { _ in nil }))
+        #expect(!filterCard.entityFilterConditions[0].isSatisfied(candidateEntity: snapOff, using: { _ in nil }))
+
+        // 5. HATVTextScalePreset Codable & HATypography scale lock + HATVTopShelfSnapshot timestamp-insensitive Equatable
+        let scaleData = try JSONEncoder().encode(HATVTextScalePreset.large)
+        let decodedScale = try JSONDecoder().decode(HATVTextScalePreset.self, from: scaleData)
+        #expect(decodedScale == .large)
+        HATypography.setScalePreset(.extraLarge)
+        #expect(abs(HATypography.currentScale - 1.30) < 0.001)
+        HATypography.setScalePreset(.standard)
+        #expect(abs(HATypography.currentScale - 1.00) < 0.001)
+
+        let snap1 = HATVTopShelfSnapshot(
+            locationName: "Home",
+            dashboardTitle: "Matemale",
+            lightsOnCount: 3,
+            activeClimateCount: 1,
+            activeMediaCount: 0,
+            totalCamerasCount: 4,
+            favoriteCameras: [],
+            updatedAt: Date(timeIntervalSince1970: 1_000)
+        )
+        let snap2 = HATVTopShelfSnapshot(
+            locationName: "Home",
+            dashboardTitle: "Matemale",
+            lightsOnCount: 3,
+            activeClimateCount: 1,
+            activeMediaCount: 0,
+            totalCamerasCount: 4,
+            favoriteCameras: [],
+            updatedAt: Date(timeIntervalSince1970: 9_999)
+        )
+        #expect(snap1 == snap2)
+    }
 }

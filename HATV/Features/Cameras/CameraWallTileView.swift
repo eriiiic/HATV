@@ -85,6 +85,15 @@ struct CameraWallTileView: View {
                 .clipped()
         }
         .buttonStyle(HAFocusableSurfaceButtonStyle(accent: .haPrimary))
+        .accessibilityLabel(
+            [
+                camera.friendlyName,
+                areaName,
+                camera.formattedState,
+                isFavorite ? "Favorite" : nil,
+            ].compactMap { $0 }.joined(separator: ", ")
+        )
+        .accessibilityHint("Select to open live fullscreen camera")
         .contextMenu {
             Button(action: onSelect) {
                 Label("Open Live Fullscreen", systemImage: "play.fill")

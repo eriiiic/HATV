@@ -5,10 +5,18 @@ import HATVModels
 import SwiftUI
 
 /// Renders HACS `custom:mushroom-template-card` using live Home Assistant WebSocket Jinja2 template rendering
-/// (`primary`, `secondary`, `icon`, `icon_color`, `badge_icon`, `badge_color`) and optional inline `features`.
+/// (`primary`, `secondary`, `icon`, `icon_color`, `picture`, `badge_icon`, `badge_color`) and optional inline `features`.
 struct MushroomTemplateCardView: View {
     let card: LovelaceCardConfig
     @Bindable var store: AppStore
+
+    private func evaluateTemplateField(_ raw: String?) -> String? {
+        guard let raw, !raw.isEmpty else { return nil }
+        if AppStore.containsJinjaTemplate(raw) {
+            return store.resolveTemplateText(raw)
+        }
+        return raw
+    }
 
     var body: some View {
         let entity = card.entityID.flatMap(store.entity(for:))
@@ -19,21 +27,21 @@ struct MushroomTemplateCardView: View {
             }
             return ""
         }()
-        let rawIcon = card.icon.flatMap { store.resolveTemplateText($0) ?? ($0.contains("{{") ? nil : $0) }
+        let rawIcon = evaluateTemplateField(card.icon)
         let symbol: String = rawIcon.flatMap { HAIconResolver.symbolName(forRawIcon: $0) }
             ?? entity.map(HAIconResolver.symbolName(for:))
             ?? "sparkles"
-        let rawColor = card.color.flatMap { store.resolveTemplateText($0) ?? ($0.contains("{{") ? nil : $0) }
+        let pictureSource = evaluateTemplateField(card.raw["picture"]?.stringValue)
+        let rawColor = evaluateTemplateField(card.color)
         let accent = HAEntityColor.resolveLovelaceColor(rawColor, fallbackEntity: entity)
             ?? entity.map(HAEntityColor.accent(for:))
             ?? .haPrimary
         let isActive = (rawColor != nil && rawColor?.lowercased() != "disabled" && rawColor?.lowercased() != "grey")
             || (entity?.isActive == true)
 
-        let resolvedBadgeIcon = card.badgeIcon
-            .flatMap { store.resolveTemplateText($0) ?? ($0.contains("{{") ? nil : $0) }
+        let resolvedBadgeIcon = evaluateTemplateField(card.badgeIcon)
             .flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : HAIconResolver.symbolName(forRawIcon: $0) }
-        let rawBadgeColor = card.badgeColor.flatMap { store.resolveTemplateText($0) ?? ($0.contains("{{") ? nil : $0) }
+        let rawBadgeColor = evaluateTemplateField(card.badgeColor)
         let badgeTint = HAEntityColor.resolveLovelaceColor(rawBadgeColor, fallbackEntity: entity) ?? .haWarning
 
         let mainButton = Button {
@@ -47,7 +55,14 @@ struct MushroomTemplateCardView: View {
         } label: {
             if card.vertical {
                 VStack(spacing: 8) {
-                    iconCircle(symbol: symbol, accent: accent, isActive: isActive, badgeSymbol: resolvedBadgeIcon, badgeTint: badgeTint)
+                    iconCircle(
+                        symbol: symbol,
+                        pictureSource: pictureSource,
+                        accent: accent,
+                        isActive: isActive,
+                        badgeSymbol: resolvedBadgeIcon,
+                        badgeTint: badgeTint
+                    )
                     VStack(spacing: 2) {
                         if !primaryText.isEmpty {
                             Text(primaryText)
@@ -68,7 +83,14 @@ struct MushroomTemplateCardView: View {
                 .frame(maxWidth: .infinity)
             } else {
                 HStack(spacing: 12) {
-                    iconCircle(symbol: symbol, accent: accent, isActive: isActive, badgeSymbol: resolvedBadgeIcon, badgeTint: badgeTint)
+                    iconCircle(
+                        symbol: symbol,
+                        pictureSource: pictureSource,
+                        accent: accent,
+                        isActive: isActive,
+                        badgeSymbol: resolvedBadgeIcon,
+                        badgeTint: badgeTint
+                    )
 
                     VStack(alignment: .leading, spacing: 2) {
                         if !primaryText.isEmpty {
@@ -93,12 +115,17 @@ struct MushroomTemplateCardView: View {
             }
         }
         .contextMenu {
-            if let entity {
+            if card.holdAction != nil || entity != nil {
                 Button {
-                    store.moreInfoPresentation = .init(entityID: entity.entityID)
+                    Task { await store.executeHoldAction(card.holdAction, fallbackEntityID: entity?.entityID) }
                 } label: {
                     Label("More Info & Controls", systemImage: "slider.horizontal.3")
                 }
+            }
+        }
+        .onPlayPauseCommand {
+            if card.holdAction != nil || entity != nil {
+                Task { await store.executeHoldAction(card.holdAction, fallbackEntityID: entity?.entityID) }
             }
         }
 
@@ -112,6 +139,7 @@ struct MushroomTemplateCardView: View {
                         .padding(.bottom, 10)
                 }
             }
+            .focusSection()
         } else {
             mainButton
                 .buttonStyle(HAFocusableSurfaceButtonStyle(accent: accent))
@@ -120,20 +148,29 @@ struct MushroomTemplateCardView: View {
 
     private func iconCircle(
         symbol: String,
+        pictureSource: String?,
         accent: Color,
         isActive: Bool,
         badgeSymbol: String?,
         badgeTint: Color
     ) -> some View {
         ZStack(alignment: .topTrailing) {
-            Circle()
-                .fill(isActive ? accent.opacity(0.20) : Color.white.opacity(0.08))
-                .frame(width: HATVMetrics.haTileIconCircleSize, height: HATVMetrics.haTileIconCircleSize)
-                .overlay {
-                    Image(systemName: symbol)
-                        .font(.system(size: HATVMetrics.haTileIconGlyphSize, weight: .semibold))
-                        .foregroundStyle(isActive ? accent : Color.secondary)
+            if let pictureSource, !pictureSource.isEmpty {
+                HAAuthenticatedImageView(source: pictureSource, store: store) {
+                    Circle().fill(Color.white.opacity(0.08))
                 }
+                .frame(width: HATVMetrics.haTileIconCircleSize, height: HATVMetrics.haTileIconCircleSize)
+                .clipShape(Circle())
+            } else {
+                Circle()
+                    .fill(isActive ? accent.opacity(0.20) : Color.white.opacity(0.08))
+                    .frame(width: HATVMetrics.haTileIconCircleSize, height: HATVMetrics.haTileIconCircleSize)
+                    .overlay {
+                        Image(systemName: symbol)
+                            .font(.system(size: HATVMetrics.haTileIconGlyphSize, weight: .semibold))
+                            .foregroundStyle(isActive ? accent : Color.secondary)
+                    }
+            }
 
             if let badgeSymbol {
                 Circle()

@@ -5,10 +5,10 @@ import HATVModels
 import SwiftUI
 
 /// Native Home Assistant Energy Dashboard (`hui-energy-strategy`) for Apple TV:
-/// - Period switcher (`Today 24h`, `7 Days`, `30 Days`) + Live Instantaneous Power badge
+/// - Period switcher (`Today`, `7 Days`, `30 Days`) + Live Instantaneous Power badge
 /// - Home Assistant 4-Node Energy Distribution Flow (`Solar` → `Home` ← `Grid` + `Battery`)
-/// - Self-Sufficiency & Grid Return Circular Gauges
-/// - Hourly/Daily Stacked Energy Usage Bar Chart (`Grid` + `Solar` vs negative `Returned`)
+/// - Self-Sufficiency & Self-Consumed Solar / Net Grid Circular Gauges
+/// - Hourly/Daily Stacked Energy Usage Bar Chart (`Grid` + `Self-Consumed Solar` vs negative `Returned`)
 /// - Solar Production, Gas & Water Consumption, and Per-Device Energy Ranking (`energy-devices-graph`).
 struct EnergyTabView: View {
     @Bindable var store: AppStore
@@ -17,7 +17,7 @@ struct EnergyTabView: View {
         let id: String
         let date: Date
         let label: String
-        let kWh: Double
+        let value: Double
         let color: Color
     }
 
@@ -33,24 +33,29 @@ struct EnergyTabView: View {
         let prefs = store.energyPrefs
         let unitUnit: Calendar.Component = hours <= 48 ? .hour : .day
 
-        let gridImported = sumSeries(ids: prefs?.gridConsumptionIDs ?? [], hours: hours)
-        let gridReturned = sumSeries(ids: prefs?.gridReturnIDs ?? [], hours: hours)
-        let solarProduced = sumSeries(ids: prefs?.solarIDs ?? [], hours: hours)
-        let batteryOut = sumSeries(ids: prefs?.batteryFromIDs ?? [], hours: hours)
-        let batteryIn = sumSeries(ids: prefs?.batteryToIDs ?? [], hours: hours)
-        let gasTotal = sumSeries(ids: prefs?.gasIDs ?? [], hours: hours)
-        let waterTotal = sumSeries(ids: prefs?.waterIDs ?? [], hours: hours)
+        let gridImported = sumKWhSeries(ids: prefs?.gridConsumptionIDs ?? [], hours: hours)
+        let gridReturned = sumKWhSeries(ids: prefs?.gridReturnIDs ?? [], hours: hours)
+        let solarProduced = sumKWhSeries(ids: prefs?.solarIDs ?? [], hours: hours)
+        let batteryOut = sumKWhSeries(ids: prefs?.batteryFromIDs ?? [], hours: hours)
+        let batteryIn = sumKWhSeries(ids: prefs?.batteryToIDs ?? [], hours: hours)
+        let gasTotal = sumRawResourceSeries(ids: prefs?.gasIDs ?? [], hours: hours)
+        let waterTotal = sumRawResourceSeries(ids: prefs?.waterIDs ?? [], hours: hours)
 
         let solarSelfConsumed = max(0, solarProduced - gridReturned)
-        let totalHomeConsumed = max(0, gridImported + solarSelfConsumed + batteryOut - batteryIn)
+        let netBatteryContribution = max(0, solarSelfConsumed + batteryOut - batteryIn)
+        let totalHomeConsumed = max(0, gridImported + netBatteryContribution)
         let selfSufficiencyPct: Double = totalHomeConsumed > 0.01
-            ? min(100, max(0, ((solarSelfConsumed + batteryOut) / totalHomeConsumed) * 100.0))
+            ? min(100, max(0, (netBatteryContribution / totalHomeConsumed) * 100.0))
             : 0
         let solarConsumedPct: Double = solarProduced > 0.01
             ? min(100, max(0, (solarSelfConsumed / solarProduced) * 100.0))
             : 0
 
-        let liveWatts = totalLiveWatts
+        let liveWatts = netLiveGridOrHomeWatts
+        let hasAnyEnergyConfig = !(prefs?.allStatisticIDs.isEmpty ?? true)
+        let hasAnyEnergySensors = store.entities.values.contains {
+            $0.domain == .sensor && ["energy", "power"].contains($0.deviceClass ?? "") && !$0.isUnavailable
+        }
 
         NavigationStack {
             ScrollView {
@@ -75,7 +80,7 @@ struct EnergyTabView: View {
 
                         Spacer()
 
-                        ForEach([(24, "Today (24h)"), (168, "7 Days"), (720, "30 Days")], id: \.0) { option in
+                        ForEach([(24, "Today"), (168, "7 Days"), (720, "30 Days")], id: \.0) { option in
                             Button(option.1) {
                                 store.energyPeriodHours = option.0
                             }
@@ -90,89 +95,109 @@ struct EnergyTabView: View {
                             Image(systemName: "arrow.clockwise")
                         }
                         .buttonStyle(HAPillButtonStyle())
+                        .accessibilityLabel("Refresh Energy Statistics")
                     }
                     .padding(.top, 8)
                     .focusSection()
 
-                    // Row 1: Energy Distribution Flow + Self-Sufficiency Gauges
-                    HStack(alignment: .top, spacing: 16) {
-                        energyDistributionFlowCard(
-                            gridIn: gridImported,
-                            gridOut: gridReturned,
-                            solar: solarProduced,
-                            home: totalHomeConsumed,
-                            batteryOut: batteryOut,
-                            batteryIn: batteryIn,
-                            hasSolar: !(prefs?.solarIDs.isEmpty ?? true) || solarProduced > 0,
-                            hasBattery: !(prefs?.batteryFromIDs.isEmpty ?? true) || !(prefs?.batteryToIDs.isEmpty ?? true)
+                    if !hasAnyEnergyConfig && !hasAnyEnergySensors && !store.isLoadingEnergy {
+                        HATVEmptyStateView(
+                            symbolName: "bolt.slash.fill",
+                            title: "Energy Dashboard Not Configured",
+                            message: "Configure Grid, Solar, Battery, Gas, Water, or Device energy sources in Home Assistant → Settings → Dashboards → Energy to view real-time distribution and usage charts.",
+                            actionTitle: "Refresh",
+                            action: {
+                                Task { await store.loadEnergyIfNeeded(hours: hours, force: true) }
+                            }
                         )
-                        .frame(maxWidth: .infinity)
-
-                        energyGaugesColumn(
-                            gridIn: gridImported,
-                            gridOut: gridReturned,
-                            solar: solarProduced,
-                            home: totalHomeConsumed,
-                            selfSufficiencyPct: selfSufficiencyPct,
-                            solarConsumedPct: solarConsumedPct
-                        )
-                        .frame(width: 460)
-                    }
-                    .focusSection()
-
-                    // Row 2: Main Electricity Usage Graph (`hui-energy-usage-graph-card`)
-                    electricityUsageChart(hours: hours, bucketUnit: unitUnit)
-                        .focusSection()
-
-                    // Row 3: Solar + Gas + Water Breakdown (when configured)
-                    let hasSolarGraph = !(prefs?.solarIDs.isEmpty ?? true)
-                    let hasGas = !(prefs?.gasIDs.isEmpty ?? true)
-                    let hasWater = !(prefs?.waterIDs.isEmpty ?? true)
-                    if hasSolarGraph || hasGas || hasWater {
+                    } else {
+                        // Row 1: Energy Distribution Flow + Self-Sufficiency Gauges
                         HStack(alignment: .top, spacing: 16) {
-                            if hasSolarGraph {
-                                singleResourceChartCard(
-                                    title: "Solar Production",
-                                    icon: "sun.max.fill",
-                                    ids: prefs?.solarIDs ?? [],
-                                    total: solarProduced,
-                                    unit: "kWh",
-                                    tint: .haActiveAmber,
-                                    hours: hours,
-                                    bucketUnit: unitUnit
-                                )
-                            }
-                            if hasGas {
-                                singleResourceChartCard(
-                                    title: "Gas Consumption",
-                                    icon: "flame.fill",
-                                    ids: prefs?.gasIDs ?? [],
-                                    total: gasTotal,
-                                    unit: resourceUnit(for: prefs?.gasIDs.first, fallback: "m³"),
-                                    tint: .haClimateHeat,
-                                    hours: hours,
-                                    bucketUnit: unitUnit
-                                )
-                            }
-                            if hasWater {
-                                singleResourceChartCard(
-                                    title: "Water Consumption",
-                                    icon: "drop.fill",
-                                    ids: prefs?.waterIDs ?? [],
-                                    total: waterTotal,
-                                    unit: resourceUnit(for: prefs?.waterIDs.first, fallback: "L"),
-                                    tint: .haInfo,
-                                    hours: hours,
-                                    bucketUnit: unitUnit
-                                )
-                            }
+                            energyDistributionFlowCard(
+                                gridIn: gridImported,
+                                gridOut: gridReturned,
+                                solar: solarProduced,
+                                home: totalHomeConsumed,
+                                batteryOut: batteryOut,
+                                batteryIn: batteryIn,
+                                hasSolar: !(prefs?.solarIDs.isEmpty ?? true) || solarProduced > 0,
+                                hasBattery: !(prefs?.batteryFromIDs.isEmpty ?? true) || !(prefs?.batteryToIDs.isEmpty ?? true)
+                            )
+                            .frame(maxWidth: .infinity)
+                            .haFocusableReadingSurface()
+
+                            energyGaugesColumn(
+                                gridIn: gridImported,
+                                gridOut: gridReturned,
+                                solar: solarProduced,
+                                selfSufficiencyPct: selfSufficiencyPct,
+                                solarConsumedPct: solarConsumedPct
+                            )
+                            .frame(width: 480)
                         }
                         .focusSection()
-                    }
 
-                    // Row 4: Individual Devices Energy Ranking (`hui-energy-devices-graph-card`) & Live Power Sensors
-                    devicesRankingSection(hours: hours)
-                        .focusSection()
+                        // Row 2: Main Electricity Usage Graph (`hui-energy-usage-graph-card`)
+                        electricityUsageChart(hours: hours, bucketUnit: unitUnit)
+                            .haFocusableReadingSurface()
+                            .focusSection()
+
+                        // Row 3: Solar + Gas + Water Breakdown (when configured)
+                        let hasSolarGraph = !(prefs?.solarIDs.isEmpty ?? true)
+                        let hasGas = !(prefs?.gasIDs.isEmpty ?? true)
+                        let hasWater = !(prefs?.waterIDs.isEmpty ?? true)
+                        if hasSolarGraph || hasGas || hasWater {
+                            HStack(alignment: .top, spacing: 16) {
+                                if hasSolarGraph {
+                                    singleResourceChartCard(
+                                        title: "Solar Production",
+                                        icon: "sun.max.fill",
+                                        ids: prefs?.solarIDs ?? [],
+                                        total: solarProduced,
+                                        unit: "kWh",
+                                        normalizeToKWh: true,
+                                        tint: .haActiveAmber,
+                                        hours: hours,
+                                        bucketUnit: unitUnit
+                                    )
+                                    .haFocusableReadingSurface()
+                                }
+                                if hasGas {
+                                    singleResourceChartCard(
+                                        title: "Gas Consumption",
+                                        icon: "flame.fill",
+                                        ids: prefs?.gasIDs ?? [],
+                                        total: gasTotal,
+                                        unit: resourceUnit(for: prefs?.gasIDs.first, fallback: "m³"),
+                                        normalizeToKWh: false,
+                                        tint: .haClimateHeat,
+                                        hours: hours,
+                                        bucketUnit: unitUnit
+                                    )
+                                    .haFocusableReadingSurface()
+                                }
+                                if hasWater {
+                                    singleResourceChartCard(
+                                        title: "Water Consumption",
+                                        icon: "drop.fill",
+                                        ids: prefs?.waterIDs ?? [],
+                                        total: waterTotal,
+                                        unit: resourceUnit(for: prefs?.waterIDs.first, fallback: "L"),
+                                        normalizeToKWh: false,
+                                        tint: .haInfo,
+                                        hours: hours,
+                                        bucketUnit: unitUnit
+                                    )
+                                    .haFocusableReadingSurface()
+                                }
+                            }
+                            .focusSection()
+                        }
+
+                        // Row 4: Individual Devices Energy Ranking (`hui-energy-devices-graph-card`)
+                        devicesRankingSection(hours: hours)
+                            .focusSection()
+                    }
                 }
                 .padding(.horizontal, HATVMetrics.screenHorizontalPadding)
                 .padding(.vertical, HATVMetrics.screenVerticalPadding)
@@ -226,12 +251,13 @@ struct EnergyTabView: View {
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(.haActiveAmber)
                         }
+                        .accessibilityHidden(true)
                     }
 
                     HStack(spacing: 18) {
                         flowNode(
                             title: "Grid",
-                            symbol: "transmission.tower",
+                            symbol: "bolt.horizontal.circle.fill",
                             primaryValue: "\(formatKWh(gridIn)) kWh",
                             subtitle: gridOut > 0.01 ? "← \(formatKWh(gridOut)) kWh returned" : "Imported",
                             tint: .haPrimary
@@ -247,6 +273,7 @@ struct EnergyTabView: View {
                                     .foregroundStyle(.haMediaPurple)
                             }
                         }
+                        .accessibilityHidden(true)
 
                         flowNode(
                             title: "Home",
@@ -261,10 +288,11 @@ struct EnergyTabView: View {
                         Image(systemName: "arrow.up.arrow.down")
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(.haSuccess)
+                            .accessibilityHidden(true)
 
                         flowNode(
                             title: "Battery",
-                            symbol: "battery.100.bolt",
+                            symbol: "battery.100percent.bolt",
                             primaryValue: "\(formatKWh(batteryOut)) kWh",
                             subtitle: "Charged \(formatKWh(batteryIn)) kWh",
                             tint: .haSuccess
@@ -288,21 +316,21 @@ struct EnergyTabView: View {
             ZStack {
                 Circle()
                     .fill(tint.opacity(0.16))
-                    .frame(width: 78, height: 78)
+                    .frame(width: 84, height: 84)
                 Circle()
                     .strokeBorder(tint, lineWidth: 2.5)
-                    .frame(width: 78, height: 78)
+                    .frame(width: 84, height: 84)
                 VStack(spacing: 2) {
                     Image(systemName: symbol)
                         .font(.system(size: 20, weight: .semibold))
                         .foregroundStyle(tint)
                     Text(primaryValue)
-                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .font(HATypography.overline.monospacedDigit())
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                 }
-                .padding(.horizontal, 4)
+                .padding(.horizontal, 6)
             }
             Text(title)
                 .font(HATypography.captionBold)
@@ -312,7 +340,9 @@ struct EnergyTabView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
-        .frame(minWidth: 140)
+        .frame(minWidth: 148)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(title): \(primaryValue), \(subtitle)")
     }
 
     // MARK: - 2. Gauges Column
@@ -321,7 +351,6 @@ struct EnergyTabView: View {
         gridIn: Double,
         gridOut: Double,
         solar: Double,
-        home: Double,
         selfSufficiencyPct: Double,
         solarConsumedPct: Double
     ) -> some View {
@@ -344,6 +373,9 @@ struct EnergyTabView: View {
                     Spacer(minLength: 0)
                 }
             }
+            .haFocusableReadingSurface()
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Self-Sufficiency: \(Int(selfSufficiencyPct.rounded())) percent")
 
             HACardSurface {
                 HStack(spacing: 18) {
@@ -365,6 +397,13 @@ struct EnergyTabView: View {
                     Spacer(minLength: 0)
                 }
             }
+            .haFocusableReadingSurface()
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(
+                solar > 0.01
+                    ? "Self-Consumed Solar: \(Int(solarConsumedPct.rounded())) percent"
+                    : "Net Grid Balance: \(formatKWh(gridIn - gridOut)) kilowatt hours"
+            )
         }
     }
 
@@ -379,41 +418,38 @@ struct EnergyTabView: View {
                 .stroke(tint, style: StrokeStyle(lineWidth: 9, lineCap: .round))
                 .rotationEffect(.degrees(90))
             Text(valueText)
-                .font(.system(size: 17, weight: .bold, design: .rounded))
+                .font(HATypography.callout.monospacedDigit())
                 .foregroundStyle(.primary)
         }
-        .frame(width: 82, height: 82)
+        .frame(width: 86, height: 86)
     }
 
     // MARK: - 3. Electricity Usage Bar Chart (`hui-energy-usage-graph-card`)
 
     private func electricityUsageChart(hours: Int, bucketUnit: Calendar.Component) -> some View {
         let prefs = store.energyPrefs
-        let gridBars = bucketSeries(
-            ids: prefs?.gridConsumptionIDs ?? [],
-            label: "Grid Imported",
-            color: .haPrimary,
-            hours: hours,
-            unit: bucketUnit,
-            negate: false
-        )
-        let solarBars = bucketSeries(
-            ids: prefs?.solarIDs ?? [],
-            label: "Solar",
-            color: .haActiveAmber,
-            hours: hours,
-            unit: bucketUnit,
-            negate: false
-        )
-        let returnBars = bucketSeries(
-            ids: prefs?.gridReturnIDs ?? [],
-            label: "Returned to Grid",
-            color: .haMediaPurple,
-            hours: hours,
-            unit: bucketUnit,
-            negate: true
-        )
-        let allBars = gridBars + solarBars + returnBars
+        let gridBuckets = bucketDictionary(ids: prefs?.gridConsumptionIDs ?? [], hours: hours, unit: bucketUnit, normalizeToKWh: true)
+        let solarBuckets = bucketDictionary(ids: prefs?.solarIDs ?? [], hours: hours, unit: bucketUnit, normalizeToKWh: true)
+        let returnBuckets = bucketDictionary(ids: prefs?.gridReturnIDs ?? [], hours: hours, unit: bucketUnit, normalizeToKWh: true)
+
+        let allDates = Set(gridBuckets.keys).union(solarBuckets.keys).union(returnBuckets.keys).sorted()
+        var allBars: [BucketBar] = []
+        for date in allDates {
+            let gVal = gridBuckets[date] ?? 0
+            let sVal = solarBuckets[date] ?? 0
+            let rVal = returnBuckets[date] ?? 0
+            // Match Home Assistant `hui-energy-usage-graph-card`: stack Grid + Self-Consumed Solar positively, Returned negatively
+            let selfConsumedSolar = max(0, sVal - rVal)
+            if gVal > 0 {
+                allBars.append(BucketBar(id: "grid-\(date.timeIntervalSince1970)", date: date, label: "Grid", value: gVal, color: .haPrimary))
+            }
+            if selfConsumedSolar > 0 {
+                allBars.append(BucketBar(id: "solar-\(date.timeIntervalSince1970)", date: date, label: "Self-Consumed Solar", value: selfConsumedSolar, color: .haActiveAmber))
+            }
+            if rVal > 0 {
+                allBars.append(BucketBar(id: "ret-\(date.timeIntervalSince1970)", date: date, label: "Returned", value: -rVal, color: .haMediaPurple))
+            }
+        }
 
         return HACardSurface {
             VStack(alignment: .leading, spacing: 14) {
@@ -422,10 +458,10 @@ struct EnergyTabView: View {
                         .font(HATypography.cardTitle)
                     Spacer()
                     legendDot("Grid", color: .haPrimary)
-                    if !solarBars.isEmpty {
-                        legendDot("Solar", color: .haActiveAmber)
+                    if !solarBuckets.isEmpty {
+                        legendDot("Solar Used", color: .haActiveAmber)
                     }
-                    if !returnBars.isEmpty {
+                    if !returnBuckets.isEmpty {
                         legendDot("Returned", color: .haMediaPurple)
                     }
                 }
@@ -434,7 +470,7 @@ struct EnergyTabView: View {
                     Chart(allBars) { bar in
                         BarMark(
                             x: .value("Time", bar.date, unit: bucketUnit),
-                            y: .value("kWh", bar.kWh)
+                            y: .value("kWh", bar.value)
                         )
                         .foregroundStyle(bar.color)
                         .cornerRadius(3)
@@ -465,7 +501,7 @@ struct EnergyTabView: View {
                     }
                     .frame(height: 210)
                 } else {
-                    Text("No recorder statistics returned yet for this period — see individual energy & power sensors below.")
+                    Text("No recorder statistics returned yet for this period — see individual energy sensors below.")
                         .font(HATypography.caption)
                         .foregroundStyle(.secondary)
                         .frame(height: 80, alignment: .leading)
@@ -480,11 +516,21 @@ struct EnergyTabView: View {
         ids: [String],
         total: Double,
         unit: String,
+        normalizeToKWh: Bool,
         tint: Color,
         hours: Int,
         bucketUnit: Calendar.Component
     ) -> some View {
-        let bars = bucketSeries(ids: ids, label: title, color: tint, hours: hours, unit: bucketUnit, negate: false)
+        let dict = bucketDictionary(ids: ids, hours: hours, unit: bucketUnit, normalizeToKWh: normalizeToKWh)
+        let bars = dict.keys.sorted().map { date in
+            BucketBar(
+                id: "\(title)-\(date.timeIntervalSince1970)",
+                date: date,
+                label: title,
+                value: dict[date] ?? 0,
+                color: tint
+            )
+        }
 
         return HACardSurface {
             VStack(alignment: .leading, spacing: 12) {
@@ -503,7 +549,7 @@ struct EnergyTabView: View {
                     Chart(bars) { bar in
                         BarMark(
                             x: .value("Time", bar.date, unit: bucketUnit),
-                            y: .value(unit, bar.kWh)
+                            y: .value(unit, bar.value)
                         )
                         .foregroundStyle(tint)
                         .cornerRadius(3)
@@ -528,7 +574,7 @@ struct EnergyTabView: View {
         let items: [DeviceUsageItem] = {
             if !configured.isEmpty {
                 return configured.map { dev in
-                    let val = sumSeries(ids: [dev.statConsumption], hours: hours)
+                    let val = sumKWhSeries(ids: [dev.statConsumption], hours: hours)
                     let friendly = dev.name ?? store.entity(for: dev.statConsumption)?.friendlyName ?? dev.statConsumption
                     return DeviceUsageItem(
                         id: dev.statConsumption,
@@ -540,14 +586,13 @@ struct EnergyTabView: View {
                 .sorted { $0.kWh > $1.kWh }
             }
 
-            // Fallback: auto-discovered energy & power sensors in Home Assistant
+            // Fallback: auto-discovered `energy` sensors ONLY (never mix instantaneous Watts or lifetime odometer states)
             return store.entities.values
-                .filter { $0.domain == .sensor && ["energy", "power"].contains($0.deviceClass ?? "") && !$0.isUnavailable }
+                .filter { $0.domain == .sensor && $0.deviceClass == "energy" && !$0.isUnavailable && store.isPrimaryVisibleEntity($0.entityID) }
                 .compactMap { snap -> DeviceUsageItem? in
-                    let statSum = sumSeries(ids: [snap.entityID], hours: hours)
-                    let val = statSum > 0 ? statSum : (snap.numericState ?? 0)
-                    guard val >= 0 else { return nil }
-                    return DeviceUsageItem(id: snap.entityID, name: snap.friendlyName, kWh: val, entityID: snap.entityID)
+                    let statSum = sumKWhSeries(ids: [snap.entityID], hours: hours)
+                    guard statSum > 0 else { return nil }
+                    return DeviceUsageItem(id: snap.entityID, name: snap.friendlyName, kWh: statSum, entityID: snap.entityID)
                 }
                 .sorted { $0.kWh > $1.kWh }
         }()
@@ -557,7 +602,7 @@ struct EnergyTabView: View {
         HACardSurface {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Label("Individual Devices & Energy Sensors", systemImage: "bolt.horizontal.circle.fill")
+                    Label("Individual Devices Energy", systemImage: "bolt.horizontal.circle.fill")
                         .font(HATypography.cardTitle)
                     Spacer()
                     Text("\(items.count) tracked")
@@ -566,45 +611,31 @@ struct EnergyTabView: View {
                 }
 
                 if items.isEmpty {
-                    Text("Add energy or power sensors in Home Assistant Settings → Dashboards → Energy to rank per-device usage.")
+                    Text("Add per-device energy sensors in Home Assistant Settings → Dashboards → Energy to rank device consumption in kWh.")
                         .font(HATypography.caption)
                         .foregroundStyle(.secondary)
                         .padding(.vertical, 8)
                 } else {
                     VStack(spacing: 8) {
                         ForEach(items.prefix(12)) { item in
-                            let unitLabel = item.entityID.flatMap { store.entity(for: $0)?.unitOfMeasurement } ?? "kWh"
-                            Button {
-                                if let entityID = item.entityID {
+                            if let entityID = item.entityID {
+                                Button {
                                     store.moreInfoPresentation = .init(entityID: entityID)
+                                } label: {
+                                    deviceRankingRowContent(item: item, maxVal: maxVal)
                                 }
-                            } label: {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    HStack {
-                                        Text(item.name)
-                                            .font(HATypography.tilePrimary)
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(1)
-                                        Spacer()
-                                        Text("\(formatKWh(item.kWh)) \(unitLabel)")
-                                            .font(HATypography.captionBold.monospacedDigit())
-                                            .foregroundStyle(.haPrimary)
+                                .buttonStyle(HAFocusableSurfaceButtonStyle(accent: .haPrimary, cornerRadius: 10, fillOpacity: 0.01))
+                                .contextMenu {
+                                    Button {
+                                        store.moreInfoPresentation = .init(entityID: entityID)
+                                    } label: {
+                                        Label("More Info & History", systemImage: "chart.xyaxis.line")
                                     }
-
-                                    GeometryReader { geo in
-                                        ZStack(alignment: .leading) {
-                                            Capsule().fill(Color.white.opacity(0.07))
-                                            Capsule()
-                                                .fill(Color.haPrimary)
-                                                .frame(width: max(6, geo.size.width * CGFloat(min(1, item.kWh / maxVal))))
-                                        }
-                                    }
-                                    .frame(height: 8)
                                 }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
+                            } else {
+                                deviceRankingRowContent(item: item, maxVal: maxVal)
+                                    .haFocusableReadingSurface(cornerRadius: 10)
                             }
-                            .buttonStyle(HAFocusableSurfaceButtonStyle(accent: .haPrimary, cornerRadius: 10, fillOpacity: 0.01))
                         }
                     }
                 }
@@ -612,60 +643,93 @@ struct EnergyTabView: View {
         }
     }
 
-    // MARK: - Math Helpers
-
-    private var totalLiveWatts: Double? {
-        let powerSensors = store.entities.values.filter {
-            $0.domain == .sensor && $0.deviceClass == "power" && !$0.isUnavailable && $0.numericState != nil
-        }
-        guard !powerSensors.isEmpty else { return nil }
-        var watts = 0.0
-        for s in powerSensors {
-            guard let v = s.numericState else { continue }
-            if s.unitOfMeasurement?.lowercased() == "kw" {
-                watts += v * 1000.0
-            } else {
-                watts += v
+    private func deviceRankingRowContent(item: DeviceUsageItem, maxVal: Double) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(item.name)
+                    .font(HATypography.tilePrimary)
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(1)
+                Spacer()
+                Text("\(formatKWh(item.kWh)) kWh")
+                    .font(HATypography.captionBold.monospacedDigit())
+                    .foregroundStyle(Color.haPrimary)
             }
+
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.07))
+                    Capsule()
+                        .fill(Color.haPrimary)
+                        .frame(width: max(6, geo.size.width * CGFloat(min(1, item.kWh / maxVal))))
+                }
+            }
+            .frame(height: 8)
         }
-        return watts
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
     }
 
-    private func sumSeries(ids: [String], hours: Int) -> Double {
+    // MARK: - Math Helpers
+
+    /// Prefers main grid/home power sensor if identifiable, otherwise sums non-diagnostic device power sensors without double-counting whole-home meters.
+    private var netLiveGridOrHomeWatts: Double? {
+        let powerSensors = store.entities.values.filter {
+            $0.domain == .sensor
+                && $0.deviceClass == "power"
+                && !$0.isUnavailable
+                && $0.numericState != nil
+                && store.isPrimaryVisibleEntity($0.entityID)
+        }
+        guard !powerSensors.isEmpty else { return nil }
+
+        // If user has a whole-home / grid power meter, prefer it over summing both main + branch circuits
+        let wholeHomeCandidates = powerSensors.filter { sensor in
+            let lower = (sensor.entityID + " " + sensor.friendlyName).lowercased()
+            return lower.contains("grid") || lower.contains("total_power") || lower.contains("home_power") || lower.contains("house_power") || lower.contains("main_power")
+        }
+        if let primaryMeter = wholeHomeCandidates.first, let val = primaryMeter.numericState {
+            return val * AppStore.powerToWattsMultiplier(unit: primaryMeter.unitOfMeasurement)
+        }
+
+        return powerSensors.reduce(0.0) { acc, sensor in
+            guard let val = sensor.numericState else { return acc }
+            return acc + (val * AppStore.powerToWattsMultiplier(unit: sensor.unitOfMeasurement))
+        }
+    }
+
+    private func sumKWhSeries(ids: [String], hours: Int) -> Double {
+        ids.reduce(0.0) { total, id in
+            let pts = store.normalizedEnergyKWhSeries(for: id, hours: hours)
+            return total + pts.reduce(0.0) { $0 + max(0, $1.value) }
+        }
+    }
+
+    private func sumRawResourceSeries(ids: [String], hours: Int) -> Double {
         ids.reduce(0.0) { total, id in
             let pts = store.energySeries(for: id, hours: hours)
             return total + pts.reduce(0.0) { $0 + max(0, $1.value) }
         }
     }
 
-    private func bucketSeries(
+    private func bucketDictionary(
         ids: [String],
-        label: String,
-        color: Color,
         hours: Int,
         unit: Calendar.Component,
-        negate: Bool
-    ) -> [BucketBar] {
+        normalizeToKWh: Bool
+    ) -> [Date: Double] {
         var buckets: [Date: Double] = [:]
         let cal = Calendar.current
         for id in ids {
-            let pts = store.energySeries(for: id, hours: hours)
+            let pts = normalizeToKWh
+                ? store.normalizedEnergyKWhSeries(for: id, hours: hours)
+                : store.energySeries(for: id, hours: hours)
             for pt in pts {
                 let keyDate = cal.dateInterval(of: unit, for: pt.timestamp)?.start ?? pt.timestamp
                 buckets[keyDate, default: 0] += max(0, pt.value)
             }
         }
-
-        return buckets.keys.sorted().map { date in
-            let raw = buckets[date] ?? 0
-            return BucketBar(
-                id: "\(label)-\(date.timeIntervalSince1970)",
-                date: date,
-                label: label,
-                kWh: negate ? -raw : raw,
-                color: color
-            )
-        }
+        return buckets
     }
 
     private func resourceUnit(for id: String?, fallback: String) -> String {
@@ -686,7 +750,7 @@ struct EnergyTabView: View {
 
     private func periodSubtitle(hours: Int) -> String {
         switch hours {
-        case 24: return "Today · Last 24 hours"
+        case 24: return "Today · Since midnight"
         case 168: return "Last 7 days"
         default: return "Last 30 days"
         }

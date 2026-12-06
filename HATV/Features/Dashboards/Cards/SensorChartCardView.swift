@@ -6,7 +6,7 @@ import HATVModels
 import SwiftUI
 
 /// Renders Home Assistant `sensor`, `history-graph`, `statistics-graph`, and `custom:mini-graph-card`
-/// supporting both single-sensor sparklines and multi-entity overlaid history charts.
+/// supporting single-sensor sparklines, long-term `recorder/statistics_during_period`, and multi-entity overlaid charts.
 struct SensorChartCardView: View {
     let card: LovelaceCardConfig
     @Bindable var store: AppStore
@@ -25,10 +25,33 @@ struct SensorChartCardView: View {
         if let single = card.entityID, !single.isEmpty {
             ids.append(single)
         }
-        for row in card.entities where !ids.contains(row.entityID) {
+        for row in card.entities where !row.entityID.isEmpty && !ids.contains(row.entityID) {
             ids.append(row.entityID)
         }
         return ids
+    }
+
+    private var statPeriodOverride: String? {
+        card.raw["period"]?.stringValue
+    }
+
+    private var statPreferChange: Bool {
+        let statTypes: [String] = {
+            if let s = card.raw["stat_types"]?.stringValue { return [s.lowercased()] }
+            if let arr = card.raw["stat_types"]?.arrayValue { return arr.compactMap { $0.stringValue?.lowercased() } }
+            return []
+        }()
+        return statTypes.contains("change") || statTypes.contains("sum")
+    }
+
+    private func seriesPoints(for entityID: String) -> [HAHistoryPoint] {
+        if card.kind == .statisticsGraph {
+            let statKey = "stat:\(entityID)#\(card.hoursToShow)#\(statPeriodOverride ?? "auto")#\(statPreferChange ? "chg" : "mean")"
+            if let statPts = store.historyCache[statKey], !statPts.isEmpty {
+                return statPts
+            }
+        }
+        return store.historyCache["\(entityID)#\(card.hoursToShow)"] ?? []
     }
 
     var body: some View {
@@ -37,9 +60,18 @@ struct SensorChartCardView: View {
 
         if isMultiEntityGraph {
             multiSeriesCard(entityIDs: ids)
-                .task(id: "\(ids.joined(separator: ","))#\(card.hoursToShow)") {
+                .task(id: "\(card.kind)#\(ids.joined(separator: ","))#\(card.hoursToShow)") {
                     for id in ids {
-                        await store.loadHistoryIfNeeded(for: id, hours: card.hoursToShow)
+                        if card.kind == .statisticsGraph {
+                            await store.loadRecorderStatisticsIfNeeded(
+                                for: id,
+                                hours: card.hoursToShow,
+                                period: statPeriodOverride,
+                                preferChange: statPreferChange
+                            )
+                        } else {
+                            await store.loadHistoryIfNeeded(for: id, hours: card.hoursToShow)
+                        }
                     }
                 }
         } else {
@@ -58,8 +90,9 @@ struct SensorChartCardView: View {
         let accent = HAEntityColor.resolveLovelaceColor(card.color, fallbackEntity: entity)
             ?? entity.map(HAEntityColor.accent(for:))
             ?? .haPrimary
-        let samples = entityID.flatMap { store.historyCache["\($0)#\(card.hoursToShow)"] } ?? []
+        let samples = entityID.map(seriesPoints(for:)) ?? []
         let domain = safeYDomain(for: samples.map(\.value))
+        let resolvedTitle = store.displayTemplateText(card.title) ?? entity?.friendlyName ?? "Sensor"
 
         Button {
             if let entityID {
@@ -87,7 +120,7 @@ struct SensorChartCardView: View {
                             .foregroundStyle(accent)
                         }
 
-                    Text(card.title ?? entity?.friendlyName ?? "Sensor")
+                    Text(resolvedTitle)
                         .font(HATypography.tilePrimary)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -139,6 +172,20 @@ struct SensorChartCardView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(HAFocusableSurfaceButtonStyle(accent: accent))
+        .contextMenu {
+            if let entityID {
+                Button {
+                    Task { await store.executeHoldAction(card.holdAction, fallbackEntityID: entityID) }
+                } label: {
+                    Label("More Info & History", systemImage: "chart.xyaxis.line")
+                }
+            }
+        }
+        .onPlayPauseCommand {
+            if let entityID {
+                Task { await store.executeHoldAction(card.holdAction, fallbackEntityID: entityID) }
+            }
+        }
     }
 
     @ViewBuilder
@@ -147,10 +194,10 @@ struct SensorChartCardView: View {
             entityIDs.enumerated().map { idx, id in
                 let snap = store.entity(for: id)
                 let customRowName = card.entities.first(where: { $0.entityID == id })?.name
-                let name = customRowName ?? snap?.friendlyName ?? id
+                let name = store.displayTemplateText(customRowName) ?? snap?.friendlyName ?? id
                 let stateText = snap?.formattedState ?? "—"
                 let color = Self.seriesPalette[idx % Self.seriesPalette.count]
-                let pts = store.historyCache["\(id)#\(card.hoursToShow)"] ?? []
+                let pts = seriesPoints(for: id)
                 return (id, name, stateText, color, pts)
             }
 
@@ -159,7 +206,7 @@ struct SensorChartCardView: View {
 
         HACardSurface {
             VStack(alignment: .leading, spacing: 12) {
-                if let title = card.title, !title.isEmpty {
+                if let title = store.displayTemplateText(card.title), !title.isEmpty {
                     Text(title)
                         .font(HATypography.cardTitle)
                         .foregroundStyle(Color.primary)
@@ -168,7 +215,7 @@ struct SensorChartCardView: View {
 
                 // Individual focusable legend pills so every series can open its More-Info dialog
                 LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 170), spacing: 8)],
+                    columns: [GridItem(.adaptive(minimum: 180), spacing: 8)],
                     alignment: .leading,
                     spacing: 8
                 ) {
@@ -216,9 +263,15 @@ struct SensorChartCardView: View {
                         AxisMarks(values: .automatic(desiredCount: 4)) { _ in
                             AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
                                 .foregroundStyle(Color.white.opacity(0.08))
-                            AxisValueLabel(format: .dateTime.hour().minute())
-                                .font(HATypography.overline)
-                                .foregroundStyle(Color.secondary)
+                            if card.hoursToShow > 48 {
+                                AxisValueLabel(format: .dateTime.day().month(.abbreviated))
+                                    .font(HATypography.overline)
+                                    .foregroundStyle(Color.secondary)
+                            } else {
+                                AxisValueLabel(format: .dateTime.hour().minute())
+                                    .font(HATypography.overline)
+                                    .foregroundStyle(Color.secondary)
+                            }
                         }
                     }
                     .chartYAxis {

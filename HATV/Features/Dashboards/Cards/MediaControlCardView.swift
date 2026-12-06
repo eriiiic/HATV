@@ -29,7 +29,7 @@ struct MediaControlCardView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(card.title ?? entity?.friendlyName ?? "Media Player")
+                        Text(store.displayTemplateText(card.title) ?? entity?.friendlyName ?? "Media Player")
                             .font(HATypography.captionBold)
                             .foregroundStyle(Color.secondary)
                             .lineLimit(1)
@@ -60,6 +60,7 @@ struct MediaControlCardView: View {
                             Image(systemName: "power")
                         }
                         .buttonStyle(HAPillButtonStyle(isSelected: !isOff && !entity.isUnavailable, tint: accent))
+                        .accessibilityLabel(isOff ? "Turn On \(entity.friendlyName)" : "Turn Off \(entity.friendlyName)")
 
                         Button {
                             store.moreInfoPresentation = .init(entityID: entity.entityID)
@@ -67,6 +68,7 @@ struct MediaControlCardView: View {
                             Image(systemName: "ellipsis")
                         }
                         .buttonStyle(HAPillButtonStyle())
+                        .accessibilityLabel("More Info for \(entity.friendlyName)")
                     }
                 }
 
@@ -78,6 +80,7 @@ struct MediaControlCardView: View {
                             Image(systemName: "backward.fill")
                         }
                         .buttonStyle(HAPillButtonStyle())
+                        .accessibilityLabel("Previous Track")
 
                         Button {
                             Task { await store.callService(domain: "media_player", service: "media_play_pause", entityIDs: [entity.entityID]) }
@@ -85,6 +88,7 @@ struct MediaControlCardView: View {
                             Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                         }
                         .buttonStyle(HAPillButtonStyle(isSelected: isPlaying, tint: accent))
+                        .accessibilityLabel(isPlaying ? "Pause" : "Play")
 
                         Button {
                             Task { await store.callService(domain: "media_player", service: "media_next_track", entityIDs: [entity.entityID]) }
@@ -92,6 +96,7 @@ struct MediaControlCardView: View {
                             Image(systemName: "forward.fill")
                         }
                         .buttonStyle(HAPillButtonStyle())
+                        .accessibilityLabel("Next Track")
 
                         Spacer(minLength: 4)
 
@@ -101,11 +106,13 @@ struct MediaControlCardView: View {
                             Image(systemName: "speaker.wave.1.fill")
                         }
                         .buttonStyle(HAPillButtonStyle())
+                        .accessibilityLabel("Volume Down")
 
                         if let volume = entity.volumePercent {
                             Text("\(volume)%")
                                 .font(HATypography.captionBold.monospacedDigit())
                                 .foregroundStyle(Color.secondary)
+                                .accessibilityLabel("Volume \(volume) percent")
                         }
 
                         Button {
@@ -114,6 +121,7 @@ struct MediaControlCardView: View {
                             Image(systemName: "speaker.wave.3.fill")
                         }
                         .buttonStyle(HAPillButtonStyle())
+                        .accessibilityLabel("Volume Up")
                     }
                 }
             }

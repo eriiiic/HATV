@@ -1155,15 +1155,19 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
 
     // MARK: - Helpers
 
+    private struct UncheckedSendableHAData: @unchecked Sendable {
+        let value: HAData
+    }
+
     private final class SendContinuationBox: @unchecked Sendable {
         private let lock = OSAllocatedUnfairLock(initialState: false)
-        private let continuation: CheckedContinuation<HAData, Error>
+        private let continuation: CheckedContinuation<UncheckedSendableHAData, Error>
 
-        init(continuation: CheckedContinuation<HAData, Error>) {
+        init(continuation: CheckedContinuation<UncheckedSendableHAData, Error>) {
             self.continuation = continuation
         }
 
-        func resume(with result: Result<HAData, Error>) {
+        func resume(with result: Result<UncheckedSendableHAData, Error>) {
             let canResume = lock.withLock { resumed -> Bool in
                 guard !resumed else { return false }
                 resumed = true
@@ -1179,7 +1183,7 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         guard let connection else { throw HAKitSessionError.notConnected }
         let boxHolder = OSAllocatedUnfairLock<SendContinuationBox?>(initialState: nil)
 
-        return try await withTaskCancellationHandler {
+        let wrapped = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 let box = SendContinuationBox(continuation: continuation)
                 boxHolder.withLock { $0 = box }
@@ -1199,7 +1203,7 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
                     timeoutTask.cancel()
                     switch result {
                     case .success(let data):
-                        box.resume(with: .success(data))
+                        box.resume(with: .success(UncheckedSendableHAData(value: data)))
                     case .failure(let error):
                         box.resume(with: .failure(error))
                     }
@@ -1209,6 +1213,7 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
             let box = boxHolder.withLock { $0 }
             box?.resume(with: .failure(CancellationError()))
         }
+        return wrapped.value
     }
 
     private func decode<T: Decodable>(_ type: T.Type, from data: HAData) throws -> T {

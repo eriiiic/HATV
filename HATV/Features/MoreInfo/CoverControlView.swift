@@ -37,7 +37,18 @@ struct CoverControlView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 10) {
                         Button {
-                            Task { await store.callService(domain: "cover", service: "open_cover", entityIDs: [entity.entityID]) }
+                            if entity.deviceClass == "garage" || entity.deviceClass == "gate" {
+                                store.requestConfirmation(
+                                    title: "Open \(entity.friendlyName)?",
+                                    message: "Confirm opening \(entity.friendlyName).",
+                                    confirmTitle: "Open",
+                                    isDestructive: true
+                                ) {
+                                    await store.callService(domain: "cover", service: "open_cover", entityIDs: [entity.entityID])
+                                }
+                            } else {
+                                Task { await store.callService(domain: "cover", service: "open_cover", entityIDs: [entity.entityID]) }
+                            }
                         } label: {
                             Label("Open", systemImage: "chevron.up")
                         }

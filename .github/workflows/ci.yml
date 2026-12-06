@@ -2,7 +2,7 @@ name: tvOS CI
 
 on:
   push:
-    branches: ["main", "rebuild/**"]
+    branches: ["main", "feat/**", "fix/**", "rebuild/**"]
   pull_request:
     branches: ["main"]
 
@@ -35,7 +35,7 @@ jobs:
             -destination 'generic/platform=tvOS' \
             CODE_SIGNING_ALLOWED=NO
 
-      - name: Run HATVTests on tvOS Simulator
+      - name: Run HATVTests & HATVUITests on tvOS Simulator
         run: |
           SIM_ID=$(xcrun simctl list devices available -j | jq -r '
             .devices
@@ -50,6 +50,7 @@ jobs:
             -scheme HATV \
             -destination "id=$SIM_ID" \
             -only-testing:HATVTests \
+            -only-testing:HATVUITests \
             CODE_SIGNING_ALLOWED=NO
 
       - name: Run HATVKit Swift Package tests on tvOS Simulator

@@ -39,6 +39,16 @@
                ReferencedContainer = "container:HATV.xcodeproj">
             </BuildableReference>
          </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "07D471AE2F7CAB2B00C578D3"
+               BuildableName = "HATVUITests.xctest"
+               BlueprintName = "HATVUITests"
+               ReferencedContainer = "container:HATV.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction

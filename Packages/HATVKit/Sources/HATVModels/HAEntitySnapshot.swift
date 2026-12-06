@@ -52,7 +52,13 @@ public struct HAEntitySnapshot: Identifiable, Equatable, Hashable, Sendable {
     }
 
     public var numericState: Double? {
-        Double(state)
+        if let direct = Double(state) {
+            return direct
+        }
+        if state.contains(",") {
+            return Double(state.replacingOccurrences(of: ",", with: "."))
+        }
+        return nil
     }
 
     public var isUnavailable: Bool {
@@ -63,11 +69,11 @@ public struct HAEntitySnapshot: Identifiable, Equatable, Hashable, Sendable {
     public var isActive: Bool {
         let lower = state.lowercased()
         switch domain {
-        case .climate:
+        case .climate, .waterHeater:
             return lower != "off" && !isUnavailable
         case .lock:
-            return lower == "unlocked" || lower == "unlocking"
-        case .cover:
+            return lower == "unlocked" || lower == "unlocking" || lower == "open" || lower == "jammed"
+        case .cover, .valve:
             return lower == "open" || lower == "opening"
         case .alarmControlPanel:
             return lower != "disarmed" && !isUnavailable
@@ -77,8 +83,13 @@ public struct HAEntitySnapshot: Identifiable, Equatable, Hashable, Sendable {
             return lower == "home"
         case .binarySensor:
             return lower == "on"
+        case .plant:
+            return lower == "problem"
         default:
-            return ["on", "open", "playing", "home", "active", "cleaning", "heating", "cooling", "above_horizon"].contains(lower)
+            return [
+                "on", "open", "playing", "home", "active", "cleaning", "mowing",
+                "heating", "cooling", "above_horizon",
+            ].contains(lower)
         }
     }
 
@@ -101,12 +112,17 @@ public struct HAEntitySnapshot: Identifiable, Equatable, Hashable, Sendable {
             if let target = targetTemperature {
                 return "\(target.formatted(.number.precision(.fractionLength(0...1))))\(temperatureUnit)"
             }
+            if let low = targetTemperatureLow, let high = targetTemperatureHigh {
+                let lowStr = low.formatted(.number.precision(.fractionLength(0...1)))
+                let highStr = high.formatted(.number.precision(.fractionLength(0...1)))
+                return "\(lowStr)–\(highStr)\(temperatureUnit)"
+            }
         case .weather:
             if let temp = weatherTemperature {
                 return "\(temp.formatted(.number.precision(.fractionLength(0...1))))\(temperatureUnit)"
             }
-        case .cover:
-            if let pos = currentPosition {
+        case .cover, .valve:
+            if let pos = currentPosition, pos > 0 && pos < 100 {
                 return "\(pos)%"
             }
         case .mediaPlayer:
@@ -140,6 +156,10 @@ public struct HAEntitySnapshot: Identifiable, Equatable, Hashable, Sendable {
             }
             if let target = targetTemperature {
                 parts.append("Target \(target.formatted(.number.precision(.fractionLength(0...1))))\(temperatureUnit)")
+            } else if let low = targetTemperatureLow, let high = targetTemperatureHigh {
+                let lowStr = low.formatted(.number.precision(.fractionLength(0...1)))
+                let highStr = high.formatted(.number.precision(.fractionLength(0...1)))
+                parts.append("Target \(lowStr)–\(highStr)\(temperatureUnit)")
             }
             return parts.joined(separator: " · ")
         case .weather:

@@ -10,12 +10,14 @@ struct OnboardingView: View {
     @Environment(\.modelContext) private var modelContext
     @Bindable var store: AppStore
     let existingProfiles: [ServerProfile]
+    var onClose: (() -> Void)? = nil
 
     @State private var discovery = BonjourDiscoveryService()
     @State private var pairingServer = LocalPairingServer()
     @State private var selectedDiscoveredServer: DiscoveredServer?
     @State private var isShowingManualSheet = false
     @State private var isConnecting = false
+    @State private var pairingError: String?
 
     var body: some View {
         HStack(alignment: .top, spacing: 48) {
@@ -23,7 +25,7 @@ struct OnboardingView: View {
                 HStack(spacing: 16) {
                     Image(systemName: "house.fill")
                         .font(.system(size: 42, weight: .semibold))
-                        .foregroundStyle(.haAccent)
+                        .foregroundStyle(Color.haAccent)
                         .symbolRenderingMode(.hierarchical)
 
                     VStack(alignment: .leading, spacing: 2) {
@@ -31,14 +33,20 @@ struct OnboardingView: View {
                             .font(HATypography.pageTitle)
                         Text("for Apple TV")
                             .font(HATypography.sectionSubtitle)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondary)
                     }
                 }
 
                 Text("Control Lovelace dashboards, rooms, live multi-camera mosaics, and Assist from your living room.")
                     .font(HATypography.body)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondary)
                     .frame(maxWidth: 640, alignment: .leading)
+
+                if let pairingError {
+                    Label(pairingError, systemImage: "exclamationmark.triangle.fill")
+                        .font(HATypography.captionBold)
+                        .foregroundStyle(Color.haError)
+                }
 
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 10) {
@@ -55,13 +63,13 @@ struct OnboardingView: View {
                             HStack(spacing: 14) {
                                 Image(systemName: "bonjour")
                                     .font(.system(size: 22, weight: .semibold))
-                                    .foregroundStyle(.haAccent)
+                                    .foregroundStyle(Color.haAccent)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text("Searching for Home Assistant…")
                                         .font(HATypography.cardTitle)
                                     Text("Make sure Apple TV and Home Assistant are on the same network, or use Manual Setup.")
                                         .font(HATypography.caption)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(Color.secondary)
                                 }
                                 Spacer()
                             }
@@ -71,19 +79,19 @@ struct OnboardingView: View {
                             ForEach(discovery.discoveredServers) { server in
                                 Button {
                                     selectedDiscoveredServer = server
-                                    pairingServer.start(prefilledServerURL: server.baseURL)
+                                    pairingServer.updatePrefilledServerURL(server.baseURL)
                                 } label: {
                                     HStack(spacing: 14) {
                                         Image(systemName: "server.rack")
                                             .font(.system(size: 20, weight: .semibold))
-                                            .foregroundStyle(.haAccent)
+                                            .foregroundStyle(Color.haAccent)
 
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(server.name)
                                                 .font(HATypography.cardTitle)
                                             Text(server.baseURL.absoluteString)
                                                 .font(HATypography.caption)
-                                                .foregroundStyle(.secondary)
+                                                .foregroundStyle(Color.secondary)
                                         }
 
                                         Spacer()
@@ -95,7 +103,7 @@ struct OnboardingView: View {
                                         if selectedDiscoveredServer?.id == server.id {
                                             Image(systemName: "checkmark.circle.fill")
                                                 .font(.system(size: 18, weight: .semibold))
-                                                .foregroundStyle(.haAccent)
+                                                .foregroundStyle(Color.haAccent)
                                         }
                                     }
                                     .padding(16)
@@ -123,6 +131,13 @@ struct OnboardingView: View {
                         Label("Rescan Network", systemImage: "arrow.clockwise")
                     }
                     .buttonStyle(HAPillButtonStyle())
+
+                    if let onClose {
+                        Button(action: onClose) {
+                            Label("Close", systemImage: "xmark")
+                        }
+                        .buttonStyle(HAPillButtonStyle())
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -155,11 +170,13 @@ struct OnboardingView: View {
                 existingProfiles: existingProfiles,
                 prefilledServer: selectedDiscoveredServer
             )
+            .preferredColorScheme(.dark)
         }
     }
 
     private func connectWithCredentials(_ credentials: PairedCredentials) async {
         isConnecting = true
+        pairingError = nil
         defer { isConnecting = false }
         do {
             try await store.addAndConnectServer(
@@ -169,7 +186,7 @@ struct OnboardingView: View {
             )
             pairingServer.stop()
         } catch {
-            store.alertMessage = error.localizedDescription
+            pairingError = error.localizedDescription
         }
     }
 }

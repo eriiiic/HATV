@@ -37,18 +37,34 @@ public enum HAURLNormalizer {
     /// Resolves a Home Assistant relative path (like `/api/camera_proxy/...`) against a server base URL.
     /// Only allows `http` and `https` absolute URLs to pass through directly.
     public static func resolve(path: String, relativeTo baseURL: URL) -> URL {
-        if let absolute = URL(string: path),
-           let scheme = absolute.scheme?.lowercased(),
-           (scheme == "http" || scheme == "https"),
-           absolute.host != nil {
-            return absolute
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return baseURL }
+
+        if let parsed = URL(string: trimmed), let scheme = parsed.scheme?.lowercased() {
+            if (scheme == "http" || scheme == "https"), parsed.host != nil {
+                return parsed
+            }
+            // Reject non-HTTP(S) schemes (e.g. javascript:, file:, data:) rather than letting relativeTo adopt them
+            return baseURL
         }
+
+        // Guard against protocol-relative `//evil.example/x` overriding baseURL.host
+        if trimmed.hasPrefix("//") {
+            return baseURL
+        }
+
         var base = baseURL
         if !base.absoluteString.hasSuffix("/") {
             base = URL(string: base.absoluteString + "/") ?? baseURL
         }
-        let cleaned = path.hasPrefix("/") ? String(path.dropFirst()) : path
-        return URL(string: cleaned, relativeTo: base)?.absoluteURL ?? baseURL.appendingPathComponent(cleaned)
+        let cleaned = trimmed.hasPrefix("/") ? String(trimmed.dropFirst()) : trimmed
+        if let resolved = URL(string: cleaned, relativeTo: base)?.absoluteURL,
+           let resolvedScheme = resolved.scheme?.lowercased(),
+           (resolvedScheme == "http" || resolvedScheme == "https"),
+           resolved.host == baseURL.host {
+            return resolved
+        }
+        return baseURL.appendingPathComponent(cleaned)
     }
 
     private static func extractHostCandidate(from rawWithoutScheme: String) -> String {

@@ -6,16 +6,39 @@ import SwiftUI
 
 /// Renders Home Assistant `tile`, `button`, `light` (`hui-light-card`), `humidifier` (`hui-humidifier-card`),
 /// all interactive `custom:mushroom-*` tile cards (`entity`, `light`, `fan`, `cover`, `lock`, `alarm`,
-/// `person`, `humidifier`, `number`, `select`, `vacuum`, `update`), `custom:button-card`, `custom:bubble-card`,
-/// and `custom:bar-card`.
+/// `person`, `humidifier`, `number`, `select`, `vacuum`, `update`), `custom:button-card`, `custom:bubble-card`
+/// (including `separator` and `horizontal-buttons-stack`), and `custom:bar-card`.
 struct TileCardView: View {
     let card: LovelaceCardConfig
     @Bindable var store: AppStore
 
+    private struct BubbleHorizontalButton: Identifiable {
+        let id: String
+        let name: String
+        let icon: String?
+        let link: String
+        let entityID: String?
+    }
+
+    private var bubbleHorizontalButtons: [BubbleHorizontalButton] {
+        var list: [BubbleHorizontalButton] = []
+        for idx in 1...12 {
+            let link = card.raw["\(idx)_link"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !link.isEmpty else { continue }
+            let name = card.raw["\(idx)_name"]?.stringValue ?? link.trimmingCharacters(in: CharacterSet(charactersIn: "#/")).capitalized
+            let icon = card.raw["\(idx)_icon"]?.stringValue
+            let entity = card.raw["\(idx)_entity"]?.stringValue
+            list.append(BubbleHorizontalButton(id: "hb-\(idx)-\(link)", name: name, icon: icon, link: link, entityID: entity))
+        }
+        return list
+    }
+
     var body: some View {
-        // Support `custom:bubble-card` separator style natively as a section heading
-        if card.kind == .bubbleCard, card.raw["card_type"]?.stringValue?.lowercased() == "separator" {
+        let bubbleType = card.raw["card_type"]?.stringValue?.lowercased()
+        if card.kind == .bubbleCard, bubbleType == "separator" {
             HeadingCardView(card: card, store: store)
+        } else if card.kind == .bubbleCard, bubbleType == "horizontal-buttons-stack" {
+            bubbleHorizontalButtonsStack
         } else if card.kind == .light {
             haLightCard
         } else if card.kind == .humidifier {
@@ -28,6 +51,32 @@ struct TileCardView: View {
             barCardView
         } else {
             standardOrMushroomTile
+        }
+    }
+
+    @ViewBuilder
+    private var bubbleHorizontalButtonsStack: some View {
+        let buttons = bubbleHorizontalButtons
+        if !buttons.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(buttons) { btn in
+                        let entity = btn.entityID.flatMap(store.entity(for:))
+                        let accent = entity.map(HAEntityColor.accent(for:)) ?? .haPrimary
+                        let symbol = btn.icon.flatMap { HAIconResolver.symbolName(forRawIcon: $0) }
+                            ?? entity.map(HAIconResolver.symbolName(for:))
+                            ?? "square.grid.2x2.fill"
+                        Button {
+                            store.navigateToLovelacePath(btn.link)
+                        } label: {
+                            Label(btn.name, systemImage: symbol)
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: entity?.isActive == true, tint: accent))
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            .focusSection()
         }
     }
 
@@ -45,8 +94,8 @@ struct TileCardView: View {
 
     @ViewBuilder
     private var standardOrMushroomTile: some View {
-        let resolvedTitle = stripButtonCardJSTemplate(store.resolveTemplateText(card.title) ?? card.title)
-        let resolvedSubtitle = stripButtonCardJSTemplate(store.resolveTemplateText(card.subtitle) ?? card.subtitle)
+        let resolvedTitle = stripButtonCardJSTemplate(store.displayTemplateText(card.title))
+        let resolvedSubtitle = stripButtonCardJSTemplate(store.displayTemplateText(card.subtitle))
 
         if let entityID = card.entityID, let entity = store.entity(for: entityID) {
             let customColor = HAEntityColor.resolveLovelaceColor(card.color, fallbackEntity: entity)
@@ -73,7 +122,9 @@ struct TileCardView: View {
                     }
                 },
                 onLongPress: {
-                    store.moreInfoPresentation = .init(entityID: entity.entityID)
+                    Task {
+                        await store.executeHoldAction(card.holdAction, fallbackEntityID: entity.entityID)
+                    }
                 },
                 features: {
                     if !card.features.isEmpty {
@@ -135,11 +186,12 @@ struct TileCardView: View {
         let symbol = card.icon.flatMap { HAIconResolver.symbolName(forRawIcon: $0) }
             ?? entity.map(HAIconResolver.symbolName(for:))
             ?? "lightbulb.fill"
+        let resolvedTitle = store.displayTemplateText(card.title) ?? entity?.friendlyName ?? "Light"
 
         HACardSurface(tint: entity?.isActive == true ? accent : nil) {
             VStack(spacing: 12) {
                 HStack {
-                    Text(card.title ?? entity?.friendlyName ?? "Light")
+                    Text(resolvedTitle)
                         .font(HATypography.cardTitle)
                         .lineLimit(1)
                     Spacer()
@@ -150,12 +202,19 @@ struct TileCardView: View {
                             Image(systemName: "slider.horizontal.3")
                         }
                         .buttonStyle(HAPillButtonStyle())
+                        .accessibilityLabel("More controls for \(resolvedTitle)")
                     }
                 }
 
                 Button {
                     if let entity {
-                        Task { await store.performPrimaryAction(for: entity) }
+                        Task {
+                            if let tap = card.tapAction {
+                                await store.executeLovelaceAction(tap, fallbackEntityID: entity.entityID)
+                            } else {
+                                await store.performPrimaryAction(for: entity)
+                            }
+                        }
                     }
                 } label: {
                     ZStack {
@@ -180,12 +239,14 @@ struct TileCardView: View {
                     .padding(6)
                 }
                 .buttonStyle(HAFocusableSurfaceButtonStyle(accent: accent, cornerRadius: 64, fillOpacity: 0.01))
+                .accessibilityLabel("Toggle \(resolvedTitle), \(entity?.formattedState ?? "Off")")
 
                 if let entity, entity.supportsBrightness {
                     CardFeaturesBarView(features: [.lightBrightness], entity: entity, store: store)
                 }
             }
         }
+        .focusSection()
     }
 
     // MARK: - 3. Dedicated Home Assistant `hui-humidifier-card`
@@ -197,11 +258,12 @@ struct TileCardView: View {
         let minHum = entity?.attributes["min_humidity"]?.intValue ?? 30
         let maxHum = max(minHum + 1, entity?.attributes["max_humidity"]?.intValue ?? 80)
         let progress = Double(min(max(targetHum, minHum), maxHum) - minHum) / Double(maxHum - minHum)
+        let resolvedTitle = store.displayTemplateText(card.title) ?? entity?.friendlyName ?? "Humidifier"
 
         HACardSurface(tint: entity?.isActive == true ? .haInfo : nil) {
             VStack(spacing: 12) {
                 HStack {
-                    Text(card.title ?? entity?.friendlyName ?? "Humidifier")
+                    Text(resolvedTitle)
                         .font(HATypography.cardTitle)
                         .lineLimit(1)
                     Spacer()
@@ -212,6 +274,7 @@ struct TileCardView: View {
                             Image(systemName: "power")
                         }
                         .buttonStyle(HAPillButtonStyle(isSelected: entity.isActive, tint: .haInfo))
+                        .accessibilityLabel("Toggle \(resolvedTitle)")
                     }
                 }
 
@@ -239,6 +302,7 @@ struct TileCardView: View {
                 }
             }
         }
+        .focusSection()
     }
 
     // MARK: - 4. HACS `custom:mushroom-person-card` (Avatar + Zone Badge)
@@ -249,10 +313,15 @@ struct TileCardView: View {
         let isHome = entity?.state.lowercased() == "home"
         let accent: Color = isHome ? .haSuccess : .secondary
         let avatarPath = entity?.entityPicturePath
+        let resolvedTitle = store.displayTemplateText(card.title) ?? entity?.friendlyName ?? "Person"
 
         Button {
-            if let entityID = card.entityID {
-                store.moreInfoPresentation = .init(entityID: entityID)
+            Task {
+                if let tap = card.tapAction {
+                    await store.executeLovelaceAction(tap, fallbackEntityID: card.entityID)
+                } else if let entityID = card.entityID {
+                    store.moreInfoPresentation = .init(entityID: entityID)
+                }
             }
         } label: {
             HStack(spacing: 12) {
@@ -286,7 +355,7 @@ struct TileCardView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(card.title ?? entity?.friendlyName ?? "Person")
+                    Text(resolvedTitle)
                         .font(HATypography.tilePrimary)
                         .foregroundStyle(Color.primary)
                         .lineLimit(1)
@@ -303,6 +372,15 @@ struct TileCardView: View {
             .frame(maxWidth: .infinity, minHeight: HATVMetrics.haTileRowHeight, alignment: .leading)
         }
         .buttonStyle(HAFocusableSurfaceButtonStyle(accent: accent))
+        .contextMenu {
+            if let entityID = card.entityID {
+                Button {
+                    Task { await store.executeHoldAction(card.holdAction, fallbackEntityID: entityID) }
+                } label: {
+                    Label("More Info", systemImage: "person.fill")
+                }
+            }
+        }
     }
 
     // MARK: - 5. HACS `custom:mushroom-update-card`
@@ -322,16 +400,22 @@ struct TileCardView: View {
         if let entity {
             HATVEntityTile(
                 entity: entity,
-                customTitle: card.title,
+                customTitle: store.displayTemplateText(card.title),
                 customSubtitle: versionLine,
                 customIcon: card.icon ?? (hasUpdate ? "mdi:package-up" : "mdi:package-check"),
                 customColor: hasUpdate ? .haInfo : .haSuccess,
                 hasFeatures: !card.features.isEmpty,
                 onTap: {
-                    store.moreInfoPresentation = .init(entityID: entity.entityID)
+                    Task {
+                        if let tap = card.tapAction {
+                            await store.executeLovelaceAction(tap, fallbackEntityID: entity.entityID)
+                        } else {
+                            store.moreInfoPresentation = .init(entityID: entity.entityID)
+                        }
+                    }
                 },
                 onLongPress: {
-                    store.moreInfoPresentation = .init(entityID: entity.entityID)
+                    Task { await store.executeHoldAction(card.holdAction, fallbackEntityID: entity.entityID) }
                 },
                 features: {
                     if !card.features.isEmpty {
@@ -363,11 +447,13 @@ struct TileCardView: View {
                 singleBarRow(entityID: entityID)
             }
         }
+        .focusSection()
     }
 
     private func singleBarRow(entityID: String) -> some View {
         let entity = store.entity(for: entityID)
-        let customName = card.entities.first(where: { $0.entityID == entityID })?.name
+        let rowConfig = card.entities.first(where: { $0.entityID == entityID })
+        let customName = store.displayTemplateText(rowConfig?.name ?? card.title)
         let minVal = card.minValue ?? 0
         let maxVal = max(minVal + 0.001, card.maxValue ?? 100)
         let current = entity?.numericState ?? minVal
@@ -377,11 +463,17 @@ struct TileCardView: View {
             ?? .haPrimary
 
         return Button {
-            store.moreInfoPresentation = .init(entityID: entityID)
+            Task {
+                if let tap = rowConfig?.tapAction ?? card.tapAction {
+                    await store.executeLovelaceAction(tap, fallbackEntityID: entityID)
+                } else {
+                    store.moreInfoPresentation = .init(entityID: entityID)
+                }
+            }
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text(customName ?? card.title ?? entity?.friendlyName ?? entityID)
+                    Text(customName ?? entity?.friendlyName ?? entityID)
                         .font(HATypography.tilePrimary)
                         .foregroundStyle(Color.primary)
                         .lineLimit(1)
@@ -406,6 +498,13 @@ struct TileCardView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(HAFocusableSurfaceButtonStyle(accent: accent))
+        .contextMenu {
+            Button {
+                Task { await store.executeHoldAction(rowConfig?.holdAction ?? card.holdAction, fallbackEntityID: entityID) }
+            } label: {
+                Label("More Info", systemImage: "info.circle")
+            }
+        }
     }
 }
 

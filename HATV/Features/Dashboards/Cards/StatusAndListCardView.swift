@@ -43,6 +43,7 @@ struct StatusAndListCardView: View {
         )
         let requiresCodeForArm = entity?.attributes["code_arm_required"]?.boolValue == true
         let requiresCodeForDisarm = entity?.attributes["code_format"]?.stringValue != nil
+        let resolvedTitle = store.displayTemplateText(card.title) ?? entity?.friendlyName ?? "Alarm"
 
         HACardSurface(tint: isTriggered ? .haError : nil) {
             VStack(alignment: .leading, spacing: 14) {
@@ -57,7 +58,7 @@ struct StatusAndListCardView: View {
                         }
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(card.title ?? entity?.friendlyName ?? "Alarm")
+                        Text(resolvedTitle)
                             .font(HATypography.cardTitle)
                             .lineLimit(1)
                         Text(entity?.formattedState ?? "Disarmed")
@@ -74,6 +75,7 @@ struct StatusAndListCardView: View {
                             Image(systemName: "keypad.fill")
                         }
                         .buttonStyle(HAPillButtonStyle(tint: accent))
+                        .accessibilityLabel("Open \(resolvedTitle) keypad")
                     }
                 }
 
@@ -85,6 +87,7 @@ struct StatusAndListCardView: View {
                             active: isDisarmed,
                             tint: .haSuccess,
                             entityID: entityID,
+                            friendlyName: resolvedTitle,
                             needsPINPad: requiresCodeForDisarm && !isDisarmed
                         )
                         if configuredStates.contains("arm_home") {
@@ -94,6 +97,7 @@ struct StatusAndListCardView: View {
                                 active: stateLower == "armed_home",
                                 tint: .haWarning,
                                 entityID: entityID,
+                                friendlyName: resolvedTitle,
                                 needsPINPad: requiresCodeForArm
                             )
                         }
@@ -104,6 +108,7 @@ struct StatusAndListCardView: View {
                                 active: stateLower == "armed_away",
                                 tint: .haError,
                                 entityID: entityID,
+                                friendlyName: resolvedTitle,
                                 needsPINPad: requiresCodeForArm
                             )
                         }
@@ -114,6 +119,7 @@ struct StatusAndListCardView: View {
                                 active: stateLower == "armed_night",
                                 tint: .haMediaPurple,
                                 entityID: entityID,
+                                friendlyName: resolvedTitle,
                                 needsPINPad: requiresCodeForArm
                             )
                         }
@@ -121,6 +127,7 @@ struct StatusAndListCardView: View {
                 }
             }
         }
+        .focusSection()
     }
 
     private func alarmModeButton(
@@ -129,11 +136,20 @@ struct StatusAndListCardView: View {
         active: Bool,
         tint: Color,
         entityID: String,
+        friendlyName: String,
         needsPINPad: Bool
     ) -> some View {
         Button {
             if needsPINPad {
                 store.moreInfoPresentation = .init(entityID: entityID)
+            } else if service == "alarm_disarm" && !active {
+                store.requestConfirmation(
+                    title: "Disarm \(friendlyName)",
+                    message: "Are you sure you want to disarm \(friendlyName)?",
+                    confirmTitle: "Disarm"
+                ) {
+                    await store.callService(domain: "alarm_control_panel", service: service, entityIDs: [entityID])
+                }
             } else {
                 Task {
                     await store.callService(domain: "alarm_control_panel", service: service, entityIDs: [entityID])
@@ -150,7 +166,7 @@ struct StatusAndListCardView: View {
 
     @ViewBuilder
     private var logbookCard: some View {
-        let entityIDs = ([card.entityID].compactMap { $0 } + card.entities.map(\.entityID))
+        let entityIDs = ([card.entityID].compactMap { $0 } + card.entities.map(\.entityID)).filter { !$0.isEmpty }
         let cacheKey = entityIDs.sorted().joined(separator: ",") + "#\(card.hoursToShow)"
         let entries = store.logbookCache[cacheKey] ?? []
 
@@ -160,7 +176,7 @@ struct StatusAndListCardView: View {
                     Image(systemName: "clock.arrow.circlepath")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(Color.haPrimary)
-                    Text(card.title ?? "Recent Activity")
+                    Text(store.displayTemplateText(card.title) ?? "Recent Activity")
                         .font(HATypography.cardTitle)
                         .lineLimit(1)
                     Spacer()
@@ -178,7 +194,7 @@ struct StatusAndListCardView: View {
                                 Text(entry.when, format: .dateTime.hour().minute())
                                     .font(HATypography.overline.monospacedDigit())
                                     .foregroundStyle(Color.secondary)
-                                    .frame(width: 52, alignment: .leading)
+                                    .frame(width: 56, alignment: .leading)
 
                                 Text(entry.name)
                                     .font(HATypography.captionBold)
@@ -197,6 +213,7 @@ struct StatusAndListCardView: View {
                 }
             }
         }
+        .haFocusableReadingSurface()
         .task(id: cacheKey) {
             await store.loadLogbookIfNeeded(for: entityIDs, hours: card.hoursToShow)
         }
@@ -209,7 +226,15 @@ struct StatusAndListCardView: View {
         let entityID = card.entityID
             ?? store.entities.values.first(where: { $0.domain == .todo })?.entityID
         let entity = entityID.flatMap(store.entity(for:))
-        let items = entityID.flatMap { store.todoCache[$0] } ?? []
+        let allItems = entityID.flatMap { store.todoCache[$0] } ?? []
+        let hideCompleted = card.raw["hide_completed"]?.boolValue == true
+        // Prioritize active (uncompleted) items first so pending tasks are never pushed off-screen by old completed items
+        let prioritizedItems: [HATodoItem] = {
+            let pending = allItems.filter { !$0.isCompleted }
+            if hideCompleted { return pending }
+            let completed = allItems.filter(\.isCompleted)
+            return pending + completed
+        }()
 
         HACardSurface {
             VStack(alignment: .leading, spacing: 10) {
@@ -217,23 +242,23 @@ struct StatusAndListCardView: View {
                     Image(systemName: "checklist")
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(Color.haAccent)
-                    Text(card.title ?? entity?.friendlyName ?? "To-Do List")
+                    Text(store.displayTemplateText(card.title) ?? entity?.friendlyName ?? "To-Do List")
                         .font(HATypography.cardTitle)
                         .lineLimit(1)
                     Spacer()
-                    Text("\(items.filter { !$0.isCompleted }.count)")
+                    Text("\(allItems.filter { !$0.isCompleted }.count)")
                         .font(HATypography.captionBold)
                         .foregroundStyle(Color.secondary)
                 }
 
-                if items.isEmpty {
+                if prioritizedItems.isEmpty {
                     Text("All caught up — no items.")
                         .font(HATypography.caption)
                         .foregroundStyle(Color.secondary)
                         .padding(.vertical, 6)
                 } else if let entityID {
                     VStack(spacing: 6) {
-                        ForEach(items.prefix(8)) { item in
+                        ForEach(prioritizedItems.prefix(10)) { item in
                             Button {
                                 Task {
                                     await store.toggleTodoItem(entityID: entityID, item: item)
@@ -254,11 +279,14 @@ struct StatusAndListCardView: View {
                                 .padding(.vertical, 7)
                             }
                             .buttonStyle(HAFocusableSurfaceButtonStyle(accent: .haAccent, cornerRadius: 8))
+                            .accessibilityValue(item.isCompleted ? "Completed" : "Incomplete")
                         }
                     }
                 }
             }
         }
+        .modifier(ConditionalReadingSurfaceModifier(isEnabled: prioritizedItems.isEmpty || entityID == nil))
+        .focusSection()
         .task(id: entityID) {
             if let entityID {
                 await store.loadTodoItemsIfNeeded(for: entityID)
@@ -274,11 +302,12 @@ struct StatusAndListCardView: View {
         let isAbove = sun?.state.lowercased() == "above_horizon"
         let elevation = sun?.attributes["elevation"]?.doubleValue
         let azimuth = sun?.attributes["azimuth"]?.doubleValue
+        let isRising = sun?.attributes["rising"]?.boolValue
         let dawn = formatTimeString(sun?.attributes["next_dawn"]?.stringValue)
         let rising = formatTimeString(sun?.attributes["next_rising"]?.stringValue)
         let noon = formatTimeString(sun?.attributes["next_noon"]?.stringValue)
         let setting = formatTimeString(sun?.attributes["next_setting"]?.stringValue)
-        let sunProgress = normalizedSunArcProgress(elevation: elevation, isAbove: isAbove)
+        let sunProgress = normalizedSunArcProgress(elevation: elevation, azimuth: azimuth, isRising: isRising, isAbove: isAbove)
 
         Button {
             Task {
@@ -296,10 +325,10 @@ struct StatusAndListCardView: View {
                         .foregroundStyle(isAbove ? Color.haActiveAmber : Color.haMediaPurple)
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(card.title ?? "Sun & Horizon")
+                        Text(store.displayTemplateText(card.title) ?? "Sun & Horizon")
                             .font(HATypography.cardTitle)
                             .foregroundStyle(Color.primary)
-                        Text(isAbove ? "Above Horizon" : "Below Horizon")
+                        Text(isAbove ? (isRising == false ? "Afternoon · Above Horizon" : "Morning · Above Horizon") : "Below Horizon")
                             .font(HATypography.caption)
                             .foregroundStyle(Color.secondary)
                     }
@@ -311,13 +340,15 @@ struct StatusAndListCardView: View {
                     }
                 }
 
-                // Solar Horizon Arc visualization
+                // Full Morning (0.0 -> 0.5) + Afternoon (0.5 -> 1.0) Solar Horizon Arc
                 GeometryReader { geo in
                     let w = geo.size.width
                     let h = geo.size.height
                     let horizonY = h * 0.76
                     let sunX = w * (0.08 + 0.84 * sunProgress)
-                    let sunY = horizonY - sin(sunProgress * .pi) * (h * 0.56) * (isAbove ? 1 : -0.35)
+                    let sunY = isAbove
+                        ? (horizonY - sin(sunProgress * .pi) * (h * 0.62))
+                        : (horizonY + (h * 0.16))
 
                     ZStack {
                         Path { p in
@@ -349,7 +380,7 @@ struct StatusAndListCardView: View {
                             .position(x: sunX, y: min(max(sunY, 8), h - 8))
                     }
                 }
-                .frame(height: 54)
+                .frame(height: 56)
 
                 HStack(spacing: 14) {
                     horizonStat(icon: "sunrise.fill", label: "Sunrise", value: rising ?? dawn ?? "—", tint: .haActiveAmber)
@@ -364,13 +395,27 @@ struct StatusAndListCardView: View {
         .buttonStyle(HAFocusableSurfaceButtonStyle(accent: isAbove ? .haActiveAmber : .haMediaPurple))
     }
 
-    private func normalizedSunArcProgress(elevation: Double?, isAbove: Bool) -> CGFloat {
-        guard let elevation else { return isAbove ? 0.5 : 0.1 }
-        if isAbove {
-            let clamped = min(max(elevation / 65.0, 0.05), 1.0)
-            return CGFloat(0.15 + clamped * 0.35)
+    /// Maps morning (`rising == true`) across `0.04...0.50` and afternoon (`rising == false`) across `0.50...0.96`.
+    private func normalizedSunArcProgress(
+        elevation: Double?,
+        azimuth: Double?,
+        isRising: Bool?,
+        isAbove: Bool
+    ) -> CGFloat {
+        guard isAbove else {
+            return isRising == true ? 0.02 : 0.98
         }
-        return 0.06
+        let elevNorm = min(max((elevation ?? 30.0) / 68.0, 0.04), 1.0)
+        let morning: Bool = {
+            if let isRising { return isRising }
+            if let azimuth { return azimuth < 180.0 }
+            return true
+        }()
+        if morning {
+            return CGFloat(0.04 + elevNorm * 0.46)
+        } else {
+            return CGFloat(0.96 - elevNorm * 0.46)
+        }
     }
 
     private func horizonStat(icon: String, label: String, value: String, tint: Color) -> some View {
@@ -449,7 +494,7 @@ struct StatusAndListCardView: View {
                             }
 
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(card.title ?? entity?.friendlyName ?? "Weather Alerts")
+                            Text(store.displayTemplateText(card.title) ?? entity?.friendlyName ?? "Weather Alerts")
                                 .font(HATypography.tilePrimary)
                                 .foregroundStyle(Color.primary)
                                 .lineLimit(1)
@@ -516,6 +561,18 @@ struct StatusAndListCardView: View {
             }
         }
         return active.isEmpty ? Array(green.prefix(3)) : active
+    }
+}
+
+private struct ConditionalReadingSurfaceModifier: ViewModifier {
+    let isEnabled: Bool
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.haFocusableReadingSurface()
+        } else {
+            content
+        }
     }
 }
 

@@ -5,7 +5,7 @@ import HATVModels
 import SwiftUI
 
 /// Authentic Home Assistant `hui-entity-card`, `hui-statistic-card`, and `hui-clock-card`
-/// (`HAEntityCard` in `home-assistant/iOS`: entity name + icon on top, big `28pt` value + baseline unit below).
+/// (`HAEntityCard` in `home-assistant/iOS`: entity name + icon on top, big value + baseline unit below).
 struct EntityCardView: View {
     let card: LovelaceCardConfig
     @Bindable var store: AppStore
@@ -18,6 +18,28 @@ struct EntityCardView: View {
         }
     }
 
+    private var statType: String {
+        card.raw["stat_type"]?.stringValue?.lowercased() ?? "mean"
+    }
+
+    private var statisticComputedValue: Double? {
+        guard card.kind == .statistic, let entityID = card.entityID else { return nil }
+        let preferChange = statType == "change"
+        let key = "stat:\(entityID)#\(card.hoursToShow)#auto#\(preferChange ? "chg" : "mean")"
+        guard let pts = store.historyCache[key], !pts.isEmpty else { return nil }
+        let values = pts.map(\.value)
+        switch statType {
+        case "change":
+            return values.reduce(0, +)
+        case "min":
+            return values.min()
+        case "max":
+            return values.max()
+        default:
+            return values.reduce(0, +) / Double(values.count)
+        }
+    }
+
     private var entityBody: some View {
         let entity = card.entityID.flatMap(store.entity(for:))
         let accent = HAEntityColor.resolveLovelaceColor(card.color, fallbackEntity: entity)
@@ -27,7 +49,10 @@ struct EntityCardView: View {
             ?? entity.map(HAIconResolver.symbolName(for:))
             ?? "circle.fill"
         let unit: String? = card.attribute != nil ? card.unit : (card.unit ?? entity?.unitOfMeasurement)
+        let computedStat = statisticComputedValue
+
         let isNumericDisplay: Bool = {
+            if computedStat != nil { return true }
             if let attr = card.attribute {
                 return entity?.attributes[attr]?.doubleValue != nil
             }
@@ -35,6 +60,9 @@ struct EntityCardView: View {
         }()
 
         let rawValue: String = {
+            if let computedStat {
+                return computedStat.formatted(.number.precision(.fractionLength(0...1)))
+            }
             if let attr = card.attribute, let val = entity?.attributes[attr] {
                 return val.stringValue ?? val.doubleValue.map { $0.formatted(.number.precision(.fractionLength(0...1))) } ?? "—"
             }
@@ -43,6 +71,8 @@ struct EntityCardView: View {
             }
             return entity?.formattedState ?? "—"
         }()
+
+        let resolvedTitle = store.displayTemplateText(card.title) ?? entity?.friendlyName ?? card.entityID ?? "Entity"
 
         return Button {
             Task {
@@ -55,7 +85,7 @@ struct EntityCardView: View {
         } label: {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top) {
-                    Text(card.title ?? entity?.friendlyName ?? card.entityID ?? "Entity")
+                    Text(resolvedTitle)
                         .font(HATypography.bodyMedium)
                         .foregroundStyle(Color.secondary)
                         .lineLimit(1)
@@ -85,13 +115,36 @@ struct EntityCardView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(HAFocusableSurfaceButtonStyle(accent: accent))
+        .contextMenu {
+            if let entityID = card.entityID {
+                Button {
+                    Task { await store.executeHoldAction(card.holdAction, fallbackEntityID: entityID) }
+                } label: {
+                    Label("More Info", systemImage: "info.circle")
+                }
+            }
+        }
+        .onPlayPauseCommand {
+            if let entityID = card.entityID {
+                Task { await store.executeHoldAction(card.holdAction, fallbackEntityID: entityID) }
+            }
+        }
+        .task(id: "\(card.kind)#\(card.entityID ?? "")#\(card.hoursToShow)#\(statType)") {
+            if card.kind == .statistic, let entityID = card.entityID {
+                await store.loadRecorderStatisticsIfNeeded(
+                    for: entityID,
+                    hours: card.hoursToShow,
+                    preferChange: statType == "change"
+                )
+            }
+        }
     }
 
     private var clockBody: some View {
         TimelineView(.periodic(from: .now, by: 15)) { context in
             HACardSurface {
                 VStack(alignment: .leading, spacing: 4) {
-                    if let title = card.title, !title.isEmpty {
+                    if let title = store.displayTemplateText(card.title), !title.isEmpty {
                         Text(title)
                             .font(HATypography.captionBold)
                             .foregroundStyle(.secondary)
@@ -103,6 +156,7 @@ struct EntityCardView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .haFocusableReadingSurface()
         }
     }
 }

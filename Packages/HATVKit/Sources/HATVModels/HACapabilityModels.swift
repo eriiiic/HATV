@@ -518,6 +518,15 @@ public enum HATVTextScalePreset: Equatable, Hashable, Codable, CaseIterable, Sen
         case .extraLarge: return 1.30
         }
     }
+
+    public var symbolName: String {
+        switch self {
+        case .compact: return "textformat.size.smaller"
+        case .standard, .unknown: return "textformat.size"
+        case .large: return "textformat.size.larger"
+        case .extraLarge: return "plus.magnifyingglass"
+        }
+    }
 }
 
 /// Multi-camera live mosaic grid layouts for Apple TV.

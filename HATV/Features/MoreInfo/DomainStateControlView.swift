@@ -13,7 +13,7 @@ struct DomainStateControlView: View {
         let accent = HAEntityColor.accent(for: entity)
 
         switch entity.domain {
-        case .switch, .inputBoolean, .automation, .humidifier, .remote:
+        case .switch, .inputBoolean, .automation, .remote, .siren:
             HACardSurface(cornerRadius: 14, padding: 18) {
                 HStack(spacing: 20) {
                     Button {
@@ -42,8 +42,87 @@ struct DomainStateControlView: View {
             }
             .focusSection()
 
+        case .humidifier:
+            let targetHumidity = entity.attributes["humidity"]?.intValue ?? 50
+            let minH = entity.attributes["min_humidity"]?.intValue ?? 20
+            let maxH = entity.attributes["max_humidity"]?.intValue ?? 80
+            let modes = entity.attributes["available_modes"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            let currentMode = entity.attributes["mode"]?.stringValue
+            HACardSurface(cornerRadius: 14, padding: 18) {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 10) {
+                        Button {
+                            Task { await store.callService(domain: "humidifier", service: "toggle", entityIDs: [entity.entityID]) }
+                        } label: {
+                            Label(entity.isActive ? "Turn Off" : "Turn On", systemImage: "humidity.fill")
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: entity.isActive, tint: .haInfo))
+
+                        Button {
+                            let next = max(minH, targetHumidity - 5)
+                            Task {
+                                await store.callService(
+                                    domain: "humidifier",
+                                    service: "set_humidity",
+                                    entityIDs: [entity.entityID],
+                                    data: ["humidity": .number(Double(next))]
+                                )
+                            }
+                        } label: {
+                            Label("-5%", systemImage: "minus")
+                        }
+                        .buttonStyle(HAPillButtonStyle())
+
+                        Text("Target \(targetHumidity)%")
+                            .font(HATypography.callout.monospacedDigit())
+                            .foregroundStyle(Color.primary)
+
+                        Button {
+                            let next = min(maxH, targetHumidity + 5)
+                            Task {
+                                await store.callService(
+                                    domain: "humidifier",
+                                    service: "set_humidity",
+                                    entityIDs: [entity.entityID],
+                                    data: ["humidity": .number(Double(next))]
+                                )
+                            }
+                        } label: {
+                            Label("+5%", systemImage: "plus")
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haInfo))
+
+                        Spacer()
+                    }
+
+                    if !modes.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(modes, id: \.self) { mode in
+                                    Button(mode.replacingOccurrences(of: "_", with: " ").capitalized) {
+                                        Task {
+                                            await store.callService(
+                                                domain: "humidifier",
+                                                service: "set_mode",
+                                                entityIDs: [entity.entityID],
+                                                data: ["mode": .string(mode)]
+                                            )
+                                        }
+                                    }
+                                    .buttonStyle(HAPillButtonStyle(isSelected: currentMode == mode, tint: .haInfo))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .focusSection()
+
         case .fan:
             let pct = entity.attributes["percentage"]?.intValue ?? (entity.isActive ? 100 : 0)
+            let presets = entity.attributes["preset_modes"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            let activePreset = entity.attributes["preset_mode"]?.stringValue
+            let oscillating = entity.attributes["oscillating"]?.boolValue
             HACardSurface(cornerRadius: 14, padding: 18) {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 10) {
@@ -67,7 +146,95 @@ struct DomainStateControlView: View {
                             }
                             .buttonStyle(HAPillButtonStyle(isSelected: pct == speed, tint: .haAccent))
                         }
+
+                        if let oscillating {
+                            Button {
+                                Task {
+                                    await store.callService(
+                                        domain: "fan",
+                                        service: "oscillate",
+                                        entityIDs: [entity.entityID],
+                                        data: ["oscillating": .bool(!oscillating)]
+                                    )
+                                }
+                            } label: {
+                                Label("Oscillate", systemImage: "arrow.left.and.right")
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: oscillating, tint: .haAccent))
+                        }
+
                         Spacer()
+                    }
+
+                    if !presets.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(presets, id: \.self) { preset in
+                                    Button(preset.replacingOccurrences(of: "_", with: " ").capitalized) {
+                                        Task {
+                                            await store.callService(
+                                                domain: "fan",
+                                                service: "set_preset_mode",
+                                                entityIDs: [entity.entityID],
+                                                data: ["preset_mode": .string(preset)]
+                                            )
+                                        }
+                                    }
+                                    .buttonStyle(HAPillButtonStyle(isSelected: activePreset == preset, tint: .haPrimary))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .focusSection()
+
+        case .valve:
+            let pos = entity.currentPosition
+            let supportsPosition = ((entity.attributes["supported_features"]?.intValue ?? 0) & 4) != 0 || pos != nil
+            HACardSurface(cornerRadius: 14, padding: 18) {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 10) {
+                        Button {
+                            Task { await store.callService(domain: "valve", service: "open_valve", entityIDs: [entity.entityID]) }
+                        } label: {
+                            Label("Open", systemImage: "drop.fill")
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: entity.isActive, tint: .haInfo))
+
+                        Button {
+                            Task { await store.callService(domain: "valve", service: "stop_valve", entityIDs: [entity.entityID]) }
+                        } label: {
+                            Label("Stop", systemImage: "stop.fill")
+                        }
+                        .buttonStyle(HAPillButtonStyle())
+
+                        Button {
+                            Task { await store.callService(domain: "valve", service: "close_valve", entityIDs: [entity.entityID]) }
+                        } label: {
+                            Label("Close", systemImage: "xmark.circle")
+                        }
+                        .buttonStyle(HAPillButtonStyle())
+
+                        Spacer()
+                    }
+
+                    if supportsPosition {
+                        HStack(spacing: 8) {
+                            ForEach([0, 25, 50, 75, 100], id: \.self) { level in
+                                Button("\(level)%") {
+                                    Task {
+                                        await store.callService(
+                                            domain: "valve",
+                                            service: "set_valve_position",
+                                            entityIDs: [entity.entityID],
+                                            data: ["position": .number(Double(level))]
+                                        )
+                                    }
+                                }
+                                .buttonStyle(HAPillButtonStyle(isSelected: pos == level, tint: .haInfo))
+                            }
+                        }
                     }
                 }
             }
@@ -112,6 +279,100 @@ struct DomainStateControlView: View {
                     .buttonStyle(HAPillButtonStyle())
 
                     Spacer()
+                }
+            }
+            .focusSection()
+
+        case .lawnMower:
+            HACardSurface(cornerRadius: 14, padding: 18) {
+                HStack(spacing: 10) {
+                    Button {
+                        Task { await store.callService(domain: "lawn_mower", service: "start_mowing", entityIDs: [entity.entityID]) }
+                    } label: {
+                        Label("Start Mowing", systemImage: "play.fill")
+                    }
+                    .buttonStyle(HAPillButtonStyle(isSelected: entity.isActive, tint: .haSuccess))
+
+                    Button {
+                        Task { await store.callService(domain: "lawn_mower", service: "pause", entityIDs: [entity.entityID]) }
+                    } label: {
+                        Label("Pause", systemImage: "pause.fill")
+                    }
+                    .buttonStyle(HAPillButtonStyle())
+
+                    Button {
+                        Task { await store.callService(domain: "lawn_mower", service: "dock", entityIDs: [entity.entityID]) }
+                    } label: {
+                        Label("Dock", systemImage: "house.fill")
+                    }
+                    .buttonStyle(HAPillButtonStyle())
+
+                    Spacer()
+                }
+            }
+            .focusSection()
+
+        case .timer:
+            HACardSurface(cornerRadius: 14, padding: 18) {
+                HStack(spacing: 10) {
+                    Button {
+                        Task { await store.callService(domain: "timer", service: "start", entityIDs: [entity.entityID]) }
+                    } label: {
+                        Label("Start", systemImage: "play.fill")
+                    }
+                    .buttonStyle(HAPillButtonStyle(isSelected: entity.state == "active", tint: .haPrimary))
+
+                    Button {
+                        Task { await store.callService(domain: "timer", service: "pause", entityIDs: [entity.entityID]) }
+                    } label: {
+                        Label("Pause", systemImage: "pause.fill")
+                    }
+                    .buttonStyle(HAPillButtonStyle())
+
+                    Button {
+                        Task { await store.callService(domain: "timer", service: "cancel", entityIDs: [entity.entityID]) }
+                    } label: {
+                        Label("Cancel", systemImage: "xmark")
+                    }
+                    .buttonStyle(HAPillButtonStyle())
+
+                    Spacer()
+                }
+            }
+            .focusSection()
+
+        case .update:
+            let installed = entity.attributes["installed_version"]?.stringValue
+            let latest = entity.attributes["latest_version"]?.stringValue
+            HACardSurface(cornerRadius: 14, padding: 18) {
+                HStack(spacing: 14) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(entity.isActive ? "Update Available" : "Up to Date")
+                            .font(HATypography.cardTitle)
+                        if let installed, let latest {
+                            Text("\(installed) → \(latest)")
+                                .font(HATypography.caption)
+                                .foregroundStyle(Color.secondary)
+                        }
+                    }
+
+                    Spacer()
+
+                    if entity.isActive {
+                        Button {
+                            store.requestConfirmation(
+                                title: "Install Update on \(entity.friendlyName)?",
+                                message: latest.map { "Upgrade to version \($0)." } ?? "This may restart the target service or device.",
+                                confirmTitle: "Install Update",
+                                isDestructive: false
+                            ) {
+                                await store.callService(domain: "update", service: "install", entityIDs: [entity.entityID])
+                            }
+                        } label: {
+                            Label("Install Update", systemImage: "arrow.down.circle.fill")
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
+                    }
                 }
             }
             .focusSection()

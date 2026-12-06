@@ -17,22 +17,39 @@ struct AreaDetailView: View {
         GridItem(.adaptive(minimum: 380, maximum: 520), spacing: 16),
     ]
 
+    private let cameraColumns = [
+        GridItem(.adaptive(minimum: 420, maximum: 580), spacing: 16),
+    ]
+
     var body: some View {
         let roomEntities = store.entities(in: area)
         let lights = roomEntities.filter { $0.domain == .light }
-        let climates = roomEntities.filter { $0.domain == .climate }
-        let nonClimateEntities = roomEntities.filter { $0.domain != .climate }
-        let grouped = groupByDomain(nonClimateEntities)
+        let cameras = roomEntities.filter { $0.domain == .camera && !store.hiddenCameraIDs.contains($0.entityID) }
+        let climates = roomEntities.filter { $0.domain == .climate || $0.domain == .waterHeater }
+        let remainingEntities = roomEntities.filter {
+            $0.domain != .climate && $0.domain != .waterHeater && $0.domain != .camera
+        }
+        let grouped = groupByDomain(remainingEntities)
+        let roomTemp = RoomTileView.resolveTemperature(in: roomEntities)
+        let roomHumidity = RoomTileView.resolveHumidity(in: roomEntities)
 
         ScrollView {
             VStack(alignment: .leading, spacing: HATVMetrics.sectionSpacing) {
                 HStack(alignment: .center, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(area.name)
                             .font(HATypography.pageTitle)
-                        Text("\(roomEntities.count) entities")
-                            .font(HATypography.caption)
-                            .foregroundStyle(.secondary)
+                        HStack(spacing: 10) {
+                            Text("\(roomEntities.count) entities")
+                                .font(HATypography.caption)
+                                .foregroundStyle(Color.secondary)
+                            if let roomTemp {
+                                HATVStatusPill(title: roomTemp, symbolName: "thermometer.medium", tint: .haAccent)
+                            }
+                            if let roomHumidity {
+                                HATVStatusPill(title: roomHumidity, symbolName: "humidity.fill", tint: .haInfo)
+                            }
+                        }
                     }
 
                     Spacer()
@@ -77,7 +94,37 @@ struct AreaDetailView: View {
                         message: "Assign devices or entities to this area in Home Assistant to control them here."
                     )
                 } else {
-                    // Render full interactive Thermostat cards directly in the room (not hidden behind a popup!)
+                    if !cameras.isEmpty {
+                        VStack(alignment: .leading, spacing: 14) {
+                            HATVSectionHeader(
+                                title: "Cameras",
+                                subtitle: "\(cameras.count)",
+                                symbolName: "video.fill"
+                            )
+
+                            LazyVGrid(columns: cameraColumns, spacing: 16) {
+                                ForEach(cameras) { camera in
+                                    CameraWallTileView(
+                                        camera: camera,
+                                        areaName: area.name,
+                                        isFavorite: store.favoriteCameraIDs.contains(camera.entityID),
+                                        store: store,
+                                        onSelect: {
+                                            store.presentCamera(entityID: camera.entityID, within: cameras.map(\.entityID))
+                                        },
+                                        onToggleFavorite: {
+                                            store.toggleFavoriteCamera(camera.entityID)
+                                        },
+                                        onHide: {
+                                            store.setCameraHidden(camera.entityID, hidden: true)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        .focusSection()
+                    }
+
                     if !climates.isEmpty {
                         VStack(alignment: .leading, spacing: 14) {
                             HATVSectionHeader(
@@ -128,8 +175,10 @@ struct AreaDetailView: View {
 
     private func groupByDomain(_ entities: [HAEntitySnapshot]) -> [(title: String, symbol: String, entities: [HAEntitySnapshot])] {
         let preferredOrder: [HAEntityDomain] = [
-            .light, .mediaPlayer, .camera, .cover, .lock, .alarmControlPanel,
-            .switch, .fan, .scene, .script, .button, .binarySensor, .sensor,
+            .light, .mediaPlayer, .cover, .valve, .lock, .alarmControlPanel, .siren,
+            .switch, .inputBoolean, .fan, .humidifier, .vacuum, .lawnMower,
+            .scene, .script, .button, .inputButton, .number, .inputNumber, .select, .inputSelect,
+            .timer, .todo, .update, .plant, .binarySensor, .sensor,
         ]
         var buckets: [String: (symbol: String, items: [HAEntitySnapshot])] = [:]
         var orderedTitles: [String] = []

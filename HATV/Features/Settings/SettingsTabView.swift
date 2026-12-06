@@ -6,27 +6,37 @@ import SwiftUI
 
 /// Multi-server Settings, Theme/Background customization, & Diagnostics tab modeled after Home Assistant iOS Settings.
 struct SettingsTabView: View {
+    @Environment(\.haTheme) private var theme
     @Environment(\.modelContext) private var modelContext
     @Bindable var store: AppStore
     let serverProfiles: [ServerProfile]
 
-    @State private var isAddingServer = false
+    @State private var isAddingServerManually = false
+    @State private var isPairingViaQR = false
+    @State private var editingProfile: ServerProfile?
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: HATVMetrics.sectionSpacing) {
-                    HStack {
+                    HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Settings")
                                 .font(HATypography.pageTitle)
                             Text("Home Assistant servers, appearance themes, text size, dashboard layout mode, and diagnostics")
                                 .font(HATypography.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.secondary)
                         }
                         Spacer()
                         Button {
-                            isAddingServer = true
+                            isPairingViaQR = true
+                        } label: {
+                            Label("Pair via iPhone QR", systemImage: "qrcode")
+                        }
+                        .buttonStyle(HAPillButtonStyle())
+
+                        Button {
+                            isAddingServerManually = true
                         } label: {
                             Label("Add Server", systemImage: "plus.circle.fill")
                         }
@@ -49,7 +59,7 @@ struct SettingsTabView: View {
                                 )
                             }
 
-                            HStack(spacing: 28) {
+                            HStack(spacing: 26) {
                                 diagnosticMetric(title: "HATV Build", value: appVersionLabel)
                                 diagnosticMetric(title: "Home Assistant", value: store.instanceConfig?.version ?? "—")
                                 diagnosticMetric(title: "Entities", value: "\(store.entities.count)")
@@ -57,6 +67,13 @@ struct SettingsTabView: View {
                                 diagnosticMetric(title: "Cameras", value: "\(store.allCameras.count)")
                                 diagnosticMetric(title: "HA Themes", value: "\(store.themesCatalog.themes.count)")
                                 Spacer()
+                                Button {
+                                    Task { await store.reloadMetadataAndClearCaches() }
+                                } label: {
+                                    Label("Reload Dashboards & Caches", systemImage: "arrow.triangle.2.circlepath")
+                                }
+                                .buttonStyle(HAPillButtonStyle())
+
                                 Button {
                                     store.reconnect()
                                 } label: {
@@ -161,7 +178,7 @@ struct SettingsTabView: View {
                         ForEach(serverProfiles) { profile in
                             let isCurrent = store.activeServer?.id == profile.id
                             HACardSurface(tint: isCurrent ? .haAccent : nil) {
-                                HStack(spacing: 16) {
+                                HStack(spacing: 14) {
                                     Image(systemName: isCurrent ? "checkmark.circle.fill" : "server.rack")
                                         .font(.system(size: 22, weight: .semibold))
                                         .foregroundStyle(isCurrent ? Color.haAccent : Color.secondary)
@@ -171,11 +188,11 @@ struct SettingsTabView: View {
                                             .font(HATypography.cardTitle)
                                         Text(profile.localURLString)
                                             .font(HATypography.caption)
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(Color.secondary)
                                         if let remote = profile.remoteURLString, !remote.isEmpty {
                                             Text("Remote: \(remote)")
                                                 .font(HATypography.overline)
-                                                .foregroundStyle(.secondary)
+                                                .foregroundStyle(Color.secondary)
                                         }
                                     }
 
@@ -194,8 +211,20 @@ struct SettingsTabView: View {
                                         .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
                                     }
 
+                                    Button {
+                                        editingProfile = profile
+                                    } label: {
+                                        Label("Edit / Token", systemImage: "key.fill")
+                                    }
+                                    .buttonStyle(HAPillButtonStyle())
+
                                     Button(role: .destructive) {
-                                        Task {
+                                        store.requestConfirmation(
+                                            title: "Remove \(profile.name)?",
+                                            message: "This deletes the saved Home Assistant server profile, stored Keychain token, and local preferences on this Apple TV.",
+                                            confirmTitle: "Remove Server",
+                                            isDestructive: true
+                                        ) {
                                             await store.removeServer(
                                                 profile,
                                                 remainingProfiles: serverProfiles,
@@ -220,21 +249,54 @@ struct SettingsTabView: View {
                                     .font(HATypography.cardTitle)
                                 Text("Powered by official home-assistant/HAKit, SwiftUI, SwiftData, and Home Assistant Design System.")
                                     .font(HATypography.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.secondary)
                             }
                             Spacer()
                         }
                     }
+                    .haFocusableReadingSurface()
                 }
                 .padding(.horizontal, HATVMetrics.screenHorizontalPadding)
                 .padding(.vertical, HATVMetrics.screenVerticalPadding)
             }
-            .fullScreenCover(isPresented: $isAddingServer) {
+            .fullScreenCover(isPresented: $isAddingServerManually) {
                 ManualConnectionSheet(
                     store: store,
                     existingProfiles: serverProfiles,
                     prefilledServer: nil
                 )
+                .preferredColorScheme(.dark)
+                .environment(\.haTheme, theme)
+            }
+            .fullScreenCover(item: $editingProfile) { profile in
+                ManualConnectionSheet(
+                    store: store,
+                    existingProfiles: serverProfiles,
+                    prefilledServer: nil,
+                    editingProfile: profile
+                )
+                .preferredColorScheme(.dark)
+                .environment(\.haTheme, theme)
+            }
+            .fullScreenCover(isPresented: $isPairingViaQR) {
+                ZStack {
+                    HATVAmbientBackground()
+                    OnboardingView(
+                        store: store,
+                        existingProfiles: serverProfiles,
+                        onClose: { isPairingViaQR = false }
+                    )
+                }
+                .preferredColorScheme(.dark)
+                .environment(\.haTheme, theme)
+                .onExitCommand {
+                    isPairingViaQR = false
+                }
+                .onChange(of: serverProfiles.count) { oldCount, newCount in
+                    if newCount > oldCount {
+                        isPairingViaQR = false
+                    }
+                }
             }
         }
     }

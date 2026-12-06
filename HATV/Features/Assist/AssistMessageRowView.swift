@@ -20,10 +20,11 @@ struct AssistMessageRowView: View {
 
                     Text(message.text)
                         .font(HATypography.body)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.primary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .haFocusableReadingSurface(cornerRadius: 16)
 
             if message.role != .user {
                 Spacer(minLength: 220)

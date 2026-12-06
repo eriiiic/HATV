@@ -6,42 +6,69 @@ import SwiftUI
 struct LockControlView: View {
     let entity: HAEntitySnapshot
     @Bindable var store: AppStore
-    @State private var confirmUnlock = false
 
     var body: some View {
-        let isLocked = entity.state.lowercased() == "locked"
+        let rawState = entity.state.lowercased()
+        let isLocked = rawState == "locked"
+        let isJammed = rawState == "jammed"
+        let isTransitioning = rawState == "locking" || rawState == "unlocking" || rawState == "opening"
+        let supportsOpenLatch = ((entity.attributes["supported_features"]?.intValue ?? 0) & 1) != 0
 
-        HACardSurface(cornerRadius: 14, padding: 18) {
+        let statusTitle: String = switch rawState {
+        case "locked": "Door is Locked"
+        case "unlocked": "Door is Unlocked"
+        case "jammed": "Lock Jammed — Check Mechanism"
+        case "locking": "Locking…"
+        case "unlocking": "Unlocking…"
+        case "open", "opening": "Latch Open"
+        default: entity.isUnavailable ? "Lock Unavailable" : entity.formattedState
+        }
+
+        HACardSurface(tint: isJammed ? .haError : nil, cornerRadius: 14, padding: 18) {
             HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(isLocked ? "Door is Locked" : "Door is Unlocked")
+                    Text(statusTitle)
                         .font(HATypography.cardTitle)
-                    Text("Confirm before unlocking from Apple TV.")
+                        .foregroundStyle(isJammed ? Color.haError : Color.primary)
+                    Text("Security actions require confirmation on Apple TV.")
                         .font(HATypography.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondary)
                 }
 
                 Spacer()
 
+                if supportsOpenLatch && !entity.isUnavailable {
+                    Button {
+                        store.requestConfirmation(
+                            title: "Open Latch on \(entity.friendlyName)?",
+                            message: "This unlatches the door immediately.",
+                            confirmTitle: "Open Latch",
+                            isDestructive: true
+                        ) {
+                            await store.callService(domain: "lock", service: "open", entityIDs: [entity.entityID])
+                        }
+                    } label: {
+                        Label("Open Latch", systemImage: "door.left.hand.open")
+                    }
+                    .buttonStyle(HAPillButtonStyle(tint: .haWarning))
+                    .disabled(isTransitioning)
+                }
+
                 if isLocked {
                     Button {
-                        confirmUnlock = true
+                        store.requestConfirmation(
+                            title: "Unlock \(entity.friendlyName)?",
+                            message: "Confirm unlocking \(entity.friendlyName) from Apple TV.",
+                            confirmTitle: "Unlock",
+                            isDestructive: true
+                        ) {
+                            await store.callService(domain: "lock", service: "unlock", entityIDs: [entity.entityID])
+                        }
                     } label: {
                         Label("Unlock", systemImage: "lock.open.fill")
                     }
                     .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haWarning))
-                    .confirmationDialog(
-                        "Unlock \(entity.friendlyName)?",
-                        isPresented: $confirmUnlock,
-                        titleVisibility: .visible
-                    ) {
-                        Button("Unlock", role: .destructive) {
-                            Task {
-                                await store.callService(domain: "lock", service: "unlock", entityIDs: [entity.entityID])
-                            }
-                        }
-                        Button("Cancel", role: .cancel) {}
-                    }
+                    .disabled(isTransitioning || entity.isUnavailable)
                 } else {
                     Button {
                         Task {
@@ -51,6 +78,7 @@ struct LockControlView: View {
                         Label("Lock", systemImage: "lock.fill")
                     }
                     .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haSuccess))
+                    .disabled(isTransitioning || entity.isUnavailable)
                 }
             }
         }

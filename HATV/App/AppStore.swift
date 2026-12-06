@@ -85,10 +85,16 @@ final class AppStore {
 
     // Live Home Assistant state & registries
     var entities: [String: HAEntitySnapshot] = [:]
-    var areas: [HAArea] = []
+    var areas: [HAArea] = [] {
+        didSet { rebuildRegistryIndexes() }
+    }
     var floors: [HAFloor] = []
-    var devices: [HADevice] = []
-    var entityRegistry: [String: HAEntityRegistryEntry] = [:]
+    var devices: [HADevice] = [] {
+        didSet { rebuildRegistryIndexes() }
+    }
+    var entityRegistry: [String: HAEntityRegistryEntry] = [:] {
+        didSet { rebuildRegistryIndexes() }
+    }
 
     // Dashboards, Lovelace, Server Themes, Typography & Subviews
     var dashboards: [HADashboardSummary] = [.defaultOverview]
@@ -1342,8 +1348,18 @@ final class AppStore {
             await callService(domain: "input_button", service: "press", entityIDs: [entity.entityID])
         case .camera:
             presentCamera(entityID: entity.entityID)
+        case .siren:
+            await callService(domain: "homeassistant", service: "toggle", entityIDs: [entity.entityID])
         default:
             moreInfoPresentation = MoreInfoPresentation(entityID: entity.entityID)
+        }
+    }
+
+    func executeHoldAction(_ holdAction: LovelaceAction?, fallbackEntityID: String?) async {
+        if let holdAction {
+            await executeLovelaceAction(holdAction, fallbackEntityID: fallbackEntityID)
+        } else if let fallbackEntityID {
+            moreInfoPresentation = MoreInfoPresentation(entityID: fallbackEntityID)
         }
     }
 
@@ -1356,22 +1372,61 @@ final class AppStore {
         }
 
         switch action {
+        case .confirmed(let inner, let customText):
+            let entityLabel = fallbackEntityID.flatMap { entities[$0]?.friendlyName }
+            let message = customText
+                ?? (entityLabel.map { "Are you sure you want to perform this action on \($0)?" }
+                    ?? "Are you sure you want to perform this action?")
+            requestConfirmation(
+                title: "Confirm Action",
+                message: message,
+                confirmTitle: "Confirm"
+            ) { [weak self] in
+                await self?.executeLovelaceAction(inner, fallbackEntityID: fallbackEntityID)
+            }
+
         case .toggle(let entityID):
             let target = entityID ?? fallbackEntityID
             if let target {
                 await callService(domain: "homeassistant", service: "toggle", entityIDs: [target])
             }
+
         case .moreInfo(let entityID):
             if let target = entityID ?? fallbackEntityID {
                 moreInfoPresentation = MoreInfoPresentation(entityID: target)
             }
+
         case .navigate(let path):
             navigateToLovelacePath(path)
-        case .performAction(let service, let targetIDs, let data):
+
+        case .performAction(let service, let targetIDs, let areaIDs, let deviceIDs, let data):
             let parts = service.split(separator: ".", maxSplits: 1).map(String.init)
             guard parts.count == 2 else { return }
-            await callService(domain: parts[0], service: parts[1], entityIDs: targetIDs, data: data)
-        case .openURL, .none, .unknown:
+            await callService(
+                domain: parts[0],
+                service: parts[1],
+                entityIDs: targetIDs,
+                areaIDs: areaIDs,
+                deviceIDs: deviceIDs,
+                data: data
+            )
+
+        case .assist(let pipelineID, _):
+            if let pipelineID, !pipelineID.isEmpty {
+                setSelectedAssistPipeline(pipelineID)
+            }
+            activeOverlay = nil
+            selectedTab = .assist
+
+        case .openURL(let url):
+            if let deepLink = HATVDeepLink(url: url) {
+                pendingDeepLink = deepLink
+                applyPendingDeepLinkIfNeeded()
+            } else {
+                navigateToLovelacePath(url.path)
+            }
+
+        case .none, .unknown:
             break
         }
     }
@@ -1478,10 +1533,14 @@ final class AppStore {
     }
 
     func toggleHiddenCamera(_ entityID: String) {
-        if hiddenCameraIDs.contains(entityID) {
-            hiddenCameraIDs.remove(entityID)
-        } else {
+        setCameraHidden(entityID, hidden: !hiddenCameraIDs.contains(entityID))
+    }
+
+    func setCameraHidden(_ entityID: String, hidden: Bool) {
+        if hidden {
             hiddenCameraIDs.insert(entityID)
+        } else {
+            hiddenCameraIDs.remove(entityID)
         }
         if let serverID = activeServer?.id {
             defaults.set(Array(hiddenCameraIDs).sorted(), forKey: "hatv.cameras.hidden.\(serverID)")
@@ -1717,15 +1776,24 @@ final class AppStore {
     }
 
     nonisolated static func energyToKWhMultiplier(unit: String?) -> Double {
-        guard let cleaned = unit?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-              !cleaned.isEmpty else {
+        guard let trimmed = unit?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else {
             return 1.0
         }
-        switch cleaned {
+        // Distinguish SI milli ("mWh") vs Mega ("MWh") before case-insensitive fallback
+        if trimmed == "mWh" { return 0.000_001 }
+        if trimmed == "MWh" { return 1000.0 }
+        if trimmed == "GWh" { return 1_000_000.0 }
+
+        switch trimmed.lowercased() {
         case "wh":
             return 0.001
+        case "kwh":
+            return 1.0
         case "mwh":
             return 1000.0
+        case "gwh":
+            return 1_000_000.0
         case "gj":
             return 277.7777778
         case "mj":
@@ -1736,15 +1804,24 @@ final class AppStore {
     }
 
     nonisolated static func powerToWattsMultiplier(unit: String?) -> Double {
-        guard let cleaned = unit?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-              !cleaned.isEmpty else {
+        guard let trimmed = unit?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else {
             return 1.0
         }
-        switch cleaned {
-        case "mw":
-            return 0.001
+        // Distinguish SI milli ("mW") vs Mega ("MW") before case-insensitive fallback
+        if trimmed == "mW" { return 0.001 }
+        if trimmed == "MW" { return 1_000_000.0 }
+        if trimmed == "GW" { return 1_000_000_000.0 }
+
+        switch trimmed.lowercased() {
+        case "w":
+            return 1.0
         case "kw":
             return 1000.0
+        case "mw":
+            return 1_000_000.0
+        case "gw":
+            return 1_000_000_000.0
         default:
             return 1.0
         }
