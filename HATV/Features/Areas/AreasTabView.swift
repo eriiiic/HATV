@@ -67,7 +67,6 @@ struct AreasTabView: View {
                 .padding(.horizontal, HATVMetrics.screenHorizontalPadding)
                 .padding(.vertical, HATVMetrics.screenVerticalPadding)
             }
-            .scrollContentBackground(.hidden)
             .background {
                 HATVAppBackgroundView(store: store)
             }
