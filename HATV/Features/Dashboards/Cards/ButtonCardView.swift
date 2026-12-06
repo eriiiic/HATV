@@ -72,6 +72,45 @@ struct ButtonCardView: View {
 
     // MARK: - 2. Composite / Room / Weather / Header / Summary Button-Card
 
+    private struct PartitionedBlocks {
+        var photoURL: String?
+        var peopleAvatars: [ButtonCardAvatarItem] = []
+        var headerMetric: (value: String, color: String?, sublines: [ButtonCardIconText])?
+        var bodyBlocks: [(id: String, block: ButtonCardVisualBlock)] = []
+    }
+
+    private func partitionCustomBlocks(from fields: [(key: String, html: String)]) -> PartitionedBlocks {
+        var result = PartitionedBlocks()
+        for field in fields {
+            let blocks = ButtonCardHTMLParser.parse(fieldKey: field.key, html: field.html)
+            for (idx, block) in blocks.enumerated() {
+                switch block {
+                case .photoBanner(let url):
+                    if result.photoURL == nil {
+                        result.photoURL = url
+                    } else {
+                        result.bodyBlocks.append((id: "\(field.key)-\(idx)", block: block))
+                    }
+                case .peopleAvatars(let avatars):
+                    if result.peopleAvatars.isEmpty {
+                        result.peopleAvatars = avatars
+                    } else {
+                        result.bodyBlocks.append((id: "\(field.key)-\(idx)", block: block))
+                    }
+                case .metric(let value, let color, let sublines):
+                    if result.headerMetric == nil && (field.key == "temp" || field.key == "head" || field.key == "metric") {
+                        result.headerMetric = (value, color, sublines)
+                    } else {
+                        result.bodyBlocks.append((id: "\(field.key)-\(idx)", block: block))
+                    }
+                default:
+                    result.bodyBlocks.append((id: "\(field.key)-\(idx)", block: block))
+                }
+            }
+        }
+        return result
+    }
+
     @ViewBuilder
     private func compositeButtonCard(eval: ButtonCardEvaluation) -> some View {
         let entity = card.entityID.flatMap(store.entity(for:))
@@ -84,39 +123,11 @@ struct ButtonCardView: View {
         let borderAccent = extractBorderColor(eval.cardBorder)
         let bgTint = resolveCSSColor(eval.cardBackground, fallbackEntity: entity)
 
-        // Partition parsed HTML blocks into header-slot blocks (photo, avatars, primary metric) vs body blocks (chips, lines)
-        var photoURL: String?
-        var peopleAvatars: [ButtonCardAvatarItem] = []
-        var headerMetric: (value: String, color: String?, sublines: [ButtonCardIconText])?
-        var bodyBlocks: [(id: String, block: ButtonCardVisualBlock)] = []
-
-        for field in eval.customFieldHTML {
-            let blocks = ButtonCardHTMLParser.parse(fieldKey: field.key, html: field.html)
-            for (idx, block) in blocks.enumerated() {
-                switch block {
-                case .photoBanner(let url):
-                    if photoURL == nil {
-                        photoURL = url
-                    } else {
-                        bodyBlocks.append((id: "\(field.key)-\(idx)", block: block))
-                    }
-                case .peopleAvatars(let avatars):
-                    if peopleAvatars.isEmpty {
-                        peopleAvatars = avatars
-                    } else {
-                        bodyBlocks.append((id: "\(field.key)-\(idx)", block: block))
-                    }
-                case .metric(let value, let color, let sublines):
-                    if headerMetric == nil && (field.key == "temp" || field.key == "head" || field.key == "metric") {
-                        headerMetric = (value, color, sublines)
-                    } else {
-                        bodyBlocks.append((id: "\(field.key)-\(idx)", block: block))
-                    }
-                default:
-                    bodyBlocks.append((id: "\(field.key)-\(idx)", block: block))
-                }
-            }
-        }
+        let partitioned = partitionCustomBlocks(from: eval.customFieldHTML)
+        let photoURL = partitioned.photoURL
+        let peopleAvatars = partitioned.peopleAvatars
+        let headerMetric = partitioned.headerMetric
+        let bodyBlocks = partitioned.bodyBlocks
 
         let orderedSubCards: [LovelaceCardConfig] = card.customFieldOrder.compactMap { card.customFieldCards[$0] }
             .filter { $0.isVisible(using: store.entity(for:)) }
@@ -336,8 +347,8 @@ struct ButtonCardView: View {
         }
         .buttonStyle(
             HAFocusableSurfaceButtonStyle(
-                cornerRadius: isCompactChip ? 12 : theme.cardCornerRadius,
-                accent: borderTint ?? iconColor
+                accent: borderTint ?? iconColor,
+                cornerRadius: isCompactChip ? 12 : theme.cardCornerRadius
             )
         )
         .opacity(eval.cardOpacity ?? 1.0)
@@ -502,7 +513,7 @@ struct ButtonCardView: View {
         let resolvedAction: LovelaceAction = {
             if case .confirmed(let inner, let rawText) = tap {
                 let finalText = eval.confirmationText ?? ButtonCardJSEvaluator.stripJSTemplates(rawText)
-                return .confirmed(inner, text: finalText)
+                return .confirmed(action: inner, text: finalText)
             }
             return tap
         }()
