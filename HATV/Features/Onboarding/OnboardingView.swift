@@ -132,6 +132,15 @@ struct OnboardingView: View {
                     }
                     .buttonStyle(HAPillButtonStyle())
 
+                    if onClose == nil {
+                        Button {
+                            store.enterDemoMode()
+                        } label: {
+                            Label("Try Sample Home", systemImage: "sparkles")
+                        }
+                        .buttonStyle(HAPillButtonStyle(tint: .haAccent))
+                    }
+
                     if let onClose {
                         Button(action: onClose) {
                             Label("Close", systemImage: "xmark")

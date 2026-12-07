@@ -12,6 +12,7 @@ struct SettingsTabView: View {
     enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
         case general
         case appearance
+        case security
         case cameras
         case livingRoom
         case servers
@@ -23,6 +24,7 @@ struct SettingsTabView: View {
             switch self {
             case .general: "General"
             case .appearance: "Appearance"
+            case .security: "Security"
             case .cameras: "Cameras & Alerts"
             case .livingRoom: "Living Room"
             case .servers: "Servers & Pairing"
@@ -34,6 +36,7 @@ struct SettingsTabView: View {
             switch self {
             case .general: "slider.horizontal.3"
             case .appearance: "paintbrush.fill"
+            case .security: "lock.shield.fill"
             case .cameras: "video.badge.waveform.fill"
             case .livingRoom: "moon.stars.fill"
             case .servers: "server.rack"
@@ -45,6 +48,7 @@ struct SettingsTabView: View {
             switch self {
             case .general: .haPrimary
             case .appearance: .haAccent
+            case .security: .haWarning
             case .cameras: .haSuccess
             case .livingRoom: .haMediaPurple
             case .servers: .haActiveAmber
@@ -55,11 +59,12 @@ struct SettingsTabView: View {
         var description: String {
             switch self {
             case .general: "Dashboard rendering style, 10-foot Apple TV text scale, and Quick Actions."
-            case .appearance: "Home Assistant themes, global wallpapers, Liquid Glass card opacity, and dimming."
+            case .appearance: "Home Assistant themes, global wallpapers, per-dashboard columns, and Liquid Glass."
+            case .security: "Guest-room View-Only Mode, unlock/disarm protection, and 4-digit App Passcode."
             case .cameras: "Sub-second WebRTC streaming, resolution, snapshot cadence, and Doorbell PiP alerts."
             case .livingRoom: "OLED-safe Ambient Wall-Display mode, idle auto-launch, and Apple TV Home Screen Top Shelf."
             case .servers: "Manage connected Home Assistant servers, iPhone QR pairing, and access tokens."
-            case .diagnostics: "Live connection telemetry, active hardware decoder budget, and cache maintenance."
+            case .diagnostics: "Live connection telemetry, dashboard import report, decoder budget, and cache maintenance."
             }
         }
     }
@@ -75,6 +80,7 @@ struct SettingsTabView: View {
     @State private var statusBanner: String?
     @State private var isAddingServerManually = false
     @State private var isPairingViaQR = false
+    @State private var isSettingPasscode = false
     @State private var editingProfile: ServerProfile?
 
     var body: some View {
@@ -233,6 +239,24 @@ struct SettingsTabView: View {
                     }
                 }
             }
+            .fullScreenCover(isPresented: $isSettingPasscode) {
+                PasscodeLockOverlayView(
+                    title: store.appPasscodePIN == nil ? "Set 4-Digit App Passcode" : "Change App Passcode",
+                    subtitle: "Enter a new 4-digit PIN to lock Home Assistant when this Apple TV wakes or switches apps.",
+                    allowCancel: true,
+                    onSubmit: { pin in
+                        store.setAppPasscodePIN(pin)
+                        isSettingPasscode = false
+                        showBanner("4-digit App Passcode saved.")
+                        return nil
+                    },
+                    onCancel: {
+                        isSettingPasscode = false
+                    }
+                )
+                .preferredColorScheme(.dark)
+                .environment(\.haTheme, theme)
+            }
         }
     }
 
@@ -245,12 +269,16 @@ struct SettingsTabView: View {
         case .appearance:
             let themeName = store.effectiveServerTheme?.name ?? store.colorThemePreset.title
             return "\(store.backgroundPreset.title) · \(themeName)"
+        case .security:
+            let pinLabel = store.appPasscodePIN != nil ? "PIN On" : "No PIN"
+            let modeLabel = store.securityViewOnlyMode ? "View-Only" : (store.securityAllowUnlocking ? "Unlock On" : "Safe")
+            return "\(modeLabel) · \(pinLabel)"
         case .cameras:
             return "\(store.cameraPreferWebRTC ? "WebRTC" : "HLS") · PiP \(store.pipAlertsEnabled ? "On" : "Off")"
         case .livingRoom:
             return "\(store.topShelfDisplayStyle.displayName) · Idle \(store.ambientIdleTimeoutMinutes == 0 ? "Off" : "\(store.ambientIdleTimeoutMinutes)m")"
         case .servers:
-            return "\(serverProfiles.count) saved server\(serverProfiles.count == 1 ? "" : "s")"
+            return store.isDemoMode ? "Sample Home Mode" : "\(serverProfiles.count) saved server\(serverProfiles.count == 1 ? "" : "s")"
         case .diagnostics:
             return "HA \(store.instanceConfig?.version ?? "—") · \(store.entities.count) entities"
         }
@@ -285,6 +313,8 @@ struct SettingsTabView: View {
             generalDetail
         case .appearance:
             appearanceDetail
+        case .security:
+            securityDetail
         case .cameras:
             camerasDetail
         case .livingRoom:
@@ -300,6 +330,10 @@ struct SettingsTabView: View {
 
     private var generalDetail: some View {
         VStack(alignment: .leading, spacing: 22) {
+            if store.isDemoMode {
+                demoModeBannerGroup
+            }
+
             HATVSettingsGroup(title: "Dashboard & Typography") {
                 HATVSettingsRow(
                     title: "Dashboard Rendering Style",
@@ -407,6 +441,47 @@ struct SettingsTabView: View {
                         dimmingButton(title: "Cinema", value: 0.34)
                     }
                 }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                HATVSettingsRow(
+                    title: "Columns for “\(store.displayTitle(for: store.selectedDashboard))”",
+                    subtitle: "Override section & masonry column density for the currently active dashboard.",
+                    symbolName: "rectangle.split.3x1.fill",
+                    tint: .haPrimary
+                ) {
+                    HStack(spacing: 8) {
+                        Button("Auto") {
+                            store.setCurrentDashboardColumnOverride(nil)
+                            showBanner("Dashboard columns set to Auto.")
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: store.currentDashboardColumnOverride == nil, tint: .haPrimary))
+
+                        ForEach([2, 3, 4], id: \.self) { cols in
+                            Button("\(cols) Cols") {
+                                store.setCurrentDashboardColumnOverride(cols)
+                                showBanner("Set \(cols) columns for \(store.displayTitle(for: store.selectedDashboard)).")
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: store.currentDashboardColumnOverride == cols, tint: .haPrimary))
+                        }
+                    }
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                HATVSettingsRow(
+                    title: "Reset to Match Home Assistant",
+                    subtitle: "Restore default HA server theme, auto columns, and clear local backdrop overrides.",
+                    symbolName: "arrow.counterclockwise.circle.fill",
+                    tint: .haWarning
+                ) {
+                    Button("Reset Appearance") {
+                        customWallpaperDraft = ""
+                        store.resetAppearanceToMatchHomeAssistant()
+                        showBanner("Reset appearance to match Home Assistant defaults.")
+                    }
+                    .buttonStyle(HAPillButtonStyle(tint: .haWarning))
+                }
             }
 
             HATVSettingsGroup(
@@ -469,6 +544,91 @@ struct SettingsTabView: View {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // MARK: - 2B. Security & Guest-Room Mode
+
+    private var securityDetail: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            HATVSettingsGroup(title: "Access & Guest-Room Protection") {
+                HATVSettingsRow(
+                    title: "Allow Unlocking Doors & Disarming Alarms",
+                    subtitle: "Off by default for shared living rooms. Prevents unlocking locks, disarming alarms, or opening garages/gates.",
+                    symbolName: "lock.open.trianglebadge.exclamationmark.fill",
+                    tint: store.securityAllowUnlocking ? .haWarning : .haSuccess
+                ) {
+                    Button(store.securityAllowUnlocking ? "Allowed" : "Protected (Off)") {
+                        store.setSecurityAllowUnlocking(!store.securityAllowUnlocking)
+                        showBanner(store.securityAllowUnlocking ? "Unlocking & disarming enabled." : "Unlocking & disarming protected.")
+                    }
+                    .buttonStyle(HAPillButtonStyle(isSelected: store.securityAllowUnlocking, tint: .haWarning))
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                HATVSettingsRow(
+                    title: "View-Only / Guest Mode",
+                    subtitle: "Browse dashboards, cameras, and energy freely while blocking all device control actions.",
+                    symbolName: "eye.fill",
+                    tint: store.securityViewOnlyMode ? .haWarning : .haPrimary
+                ) {
+                    Button(store.securityViewOnlyMode ? "View-Only Active" : "Full Control") {
+                        store.setSecurityViewOnlyMode(!store.securityViewOnlyMode)
+                        showBanner(store.securityViewOnlyMode ? "View-Only Mode enabled." : "Full device control restored.")
+                    }
+                    .buttonStyle(HAPillButtonStyle(isSelected: store.securityViewOnlyMode, tint: .haWarning))
+                }
+            }
+
+            HATVSettingsGroup(title: "4-Digit App Passcode") {
+                HATVSettingsRow(
+                    title: "Require Passcode on Launch & Wake",
+                    subtitle: store.appPasscodePIN != nil
+                        ? "Passcode is active. The Siri Remote keypad appears whenever HATV returns to the foreground."
+                        : "Set a 4-digit PIN to restrict Home Assistant access on this Apple TV.",
+                    symbolName: "key.horizontal.fill",
+                    tint: .haPrimary
+                ) {
+                    HStack(spacing: 10) {
+                        Button(store.appPasscodePIN == nil ? "Set Passcode" : "Change Passcode") {
+                            isSettingPasscode = true
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
+
+                        if store.appPasscodePIN != nil {
+                            Button("Lock Now") {
+                                store.lockAppIfPasscodeConfigured()
+                            }
+                            .buttonStyle(HAPillButtonStyle(tint: .haWarning))
+
+                            Button("Remove") {
+                                store.setAppPasscodePIN(nil)
+                                showBanner("App Passcode removed.")
+                            }
+                            .buttonStyle(HAPillButtonStyle(tint: .haError))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var demoModeBannerGroup: some View {
+        HATVSettingsGroup(title: "Sample Home Mode") {
+            HATVSettingsRow(
+                title: "Exploring Built-In Sample Home",
+                subtitle: "All switches, lights, climate, and timers are simulated locally. Connect your real Home Assistant server anytime.",
+                symbolName: "sparkles",
+                tint: .haAccent
+            ) {
+                Button {
+                    store.exitDemoMode()
+                } label: {
+                    Label("Exit & Connect Server", systemImage: "server.rack")
+                }
+                .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haAccent))
             }
         }
     }
@@ -650,10 +810,14 @@ struct SettingsTabView: View {
 
     private var serversDetail: some View {
         VStack(alignment: .leading, spacing: 22) {
+            if store.isDemoMode {
+                demoModeBannerGroup
+            }
+
             HATVSettingsGroup(title: "Add Home Assistant Server") {
                 HATVSettingsRow(
                     title: "Connect a New Server",
-                    subtitle: "Pair effortlessly from your iPhone camera via QR code or enter URL & token manually.",
+                    subtitle: "Pair effortlessly from your iPhone camera via QR code (One-Tap Home Assistant OAuth) or enter URL & token manually.",
                     symbolName: "qrcode",
                     tint: .haActiveAmber
                 ) {
@@ -748,7 +912,8 @@ struct SettingsTabView: View {
     // MARK: - 6. Diagnostics & Maintenance
 
     private var diagnosticsDetail: some View {
-        VStack(alignment: .leading, spacing: 22) {
+        let report = store.buildCurrentDashboardReport()
+        return VStack(alignment: .leading, spacing: 22) {
             HATVSettingsGroup(title: "Live Telemetry") {
                 let metrics: [(String, String)] = [
                     ("HATV Version", appVersionLabel),
@@ -776,6 +941,54 @@ struct SettingsTabView: View {
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                }
+            }
+
+            HATVSettingsGroup(
+                title: "About This Dashboard · Import Report",
+                subtitle: "\(report.dashboardTitle) (/\(report.urlPath)) — \(report.viewCount) views · \(report.totalCards) cards"
+            ) {
+                if report.customCardCounts.isEmpty {
+                    HStack(spacing: 10) {
+                        Image(systemName: "checkmark.seal.fill")
+                            .foregroundStyle(Color.haSuccess)
+                        Text("100% native Home Assistant Lovelace cards detected — full native tvOS fidelity.")
+                            .font(HATypography.caption)
+                            .foregroundStyle(Color.secondary)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Custom HACS Cards Detected")
+                            .font(HATypography.captionBold)
+                            .foregroundStyle(Color.primary)
+
+                        let cols = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+                        LazyVGrid(columns: cols, alignment: .leading, spacing: 8) {
+                            ForEach(report.customCardCounts, id: \.type) { entry in
+                                let isFallback = report.unsupportedCustomTypes.contains(entry.type)
+                                HStack(spacing: 8) {
+                                    Image(systemName: isFallback ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                                        .foregroundStyle(isFallback ? Color.haWarning : Color.haSuccess)
+                                    Text(entry.type)
+                                        .font(.system(size: 13, weight: .medium, design: .monospaced))
+                                        .lineLimit(1)
+                                    Spacer()
+                                    Text("×\(entry.count)")
+                                        .font(HATypography.captionBold.monospacedDigit())
+                                        .foregroundStyle(Color.secondary)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 8)
+                                .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            }
+                        }
+
+                        if !report.unsupportedCustomTypes.isEmpty {
+                            Text("Cards marked with a warning render using HATV's smart entity fallback tile.")
+                                .font(HATypography.overline)
+                                .foregroundStyle(Color.haWarning)
+                        }
                     }
                 }
             }

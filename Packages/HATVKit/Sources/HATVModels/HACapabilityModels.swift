@@ -318,6 +318,8 @@ public enum HATVBackgroundPreset: Equatable, Hashable, Codable, CaseIterable, Se
     case mountainHearth
     case northernAurora
     case alpineTwilight
+    case sunsetHorizon
+    case forestMist
     case frostedGraphite
     case unknown(String)
 
@@ -328,6 +330,8 @@ public enum HATVBackgroundPreset: Equatable, Hashable, Codable, CaseIterable, Se
         .mountainHearth,
         .northernAurora,
         .alpineTwilight,
+        .sunsetHorizon,
+        .forestMist,
         .frostedGraphite,
     ]
 
@@ -339,6 +343,8 @@ public enum HATVBackgroundPreset: Equatable, Hashable, Codable, CaseIterable, Se
         case "mountainHearth": self = .mountainHearth
         case "northernAurora": self = .northernAurora
         case "alpineTwilight": self = .alpineTwilight
+        case "sunsetHorizon": self = .sunsetHorizon
+        case "forestMist": self = .forestMist
         case "frostedGraphite": self = .frostedGraphite
         default: self = .unknown(rawValue)
         }
@@ -352,6 +358,8 @@ public enum HATVBackgroundPreset: Equatable, Hashable, Codable, CaseIterable, Se
         case .mountainHearth: return "mountainHearth"
         case .northernAurora: return "northernAurora"
         case .alpineTwilight: return "alpineTwilight"
+        case .sunsetHorizon: return "sunsetHorizon"
+        case .forestMist: return "forestMist"
         case .frostedGraphite: return "frostedGraphite"
         case .unknown(let raw): return raw
         }
@@ -375,6 +383,8 @@ public enum HATVBackgroundPreset: Equatable, Hashable, Codable, CaseIterable, Se
         case .mountainHearth: return "Warm Chalet Amber"
         case .northernAurora: return "Northern Aurora"
         case .alpineTwilight: return "Alpine Dusk"
+        case .sunsetHorizon: return "Sunset Horizon"
+        case .forestMist: return "Forest Mist"
         case .frostedGraphite: return "Architectural Graphite"
         }
     }
@@ -387,6 +397,8 @@ public enum HATVBackgroundPreset: Equatable, Hashable, Codable, CaseIterable, Se
         case .mountainHearth: return "Warm Chalet"
         case .northernAurora: return "Aurora"
         case .alpineTwilight: return "Alpine Dusk"
+        case .sunsetHorizon: return "Sunset"
+        case .forestMist: return "Forest Mist"
         case .frostedGraphite: return "Graphite"
         }
     }
@@ -399,6 +411,8 @@ public enum HATVBackgroundPreset: Equatable, Hashable, Codable, CaseIterable, Se
         case .mountainHearth: return "flame.fill"
         case .northernAurora: return "sparkles"
         case .alpineTwilight: return "mountain.2.fill"
+        case .sunsetHorizon: return "sun.horizon.fill"
+        case .forestMist: return "tree.fill"
         case .frostedGraphite: return "square.3.layers.3d"
         }
     }

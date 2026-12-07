@@ -930,5 +930,45 @@ struct HATVKitTests {
         #expect(decodedArea.humidityEntityID == "sensor.salon_hum")
         #expect(decodedArea.labels == ["ground_floor"])
     }
+
+    @Test("v2.5 timer countdown formatting and new curated background presets")
+    func v25TimersAndBackdrops() throws {
+        let now = Date(timeIntervalSince1970: 1_750_000_000)
+        let finishes = now.addingTimeInterval(125) // 2m 05s
+        let iso = ISO8601DateFormatter().string(from: finishes)
+
+        let activeTimer = HAEntitySnapshot(
+            entityID: "timer.pasta",
+            state: "active",
+            attributes: [
+                "finishes_at": .string(iso),
+                "duration": .string("0:10:00"),
+            ]
+        )
+        #expect(activeTimer.timerRemainingSeconds(at: now) == 125)
+        #expect(activeTimer.timerFormattedRemaining(at: now) == "02:05")
+
+        let pausedTimer = HAEntitySnapshot(
+            entityID: "timer.oven",
+            state: "paused",
+            attributes: [
+                "remaining": .string("1:05:09"),
+            ]
+        )
+        #expect(pausedTimer.timerRemainingSeconds(at: now) == 3909)
+        #expect(pausedTimer.timerFormattedRemaining(at: now) == "1:05:09")
+
+        let idleTimer = HAEntitySnapshot(entityID: "timer.idle", state: "idle")
+        #expect(idleTimer.timerRemainingSeconds(at: now) == nil)
+        #expect(idleTimer.timerFormattedRemaining(at: now) == nil)
+
+        // New curated background presets round-trip cleanly
+        for preset in [HATVBackgroundPreset.sunsetHorizon, .forestMist] {
+            let data = try JSONEncoder().encode(preset)
+            let decoded = try JSONDecoder().decode(HATVBackgroundPreset.self, from: data)
+            #expect(decoded == preset)
+            #expect(!preset.title.isEmpty)
+        }
+    }
 }
 

@@ -205,6 +205,8 @@ struct MoreInfoSheetView: View {
             LockControlView(entity: entity, store: store)
         case .alarmControlPanel:
             AlarmControlView(entity: entity, store: store)
+        case .timer:
+            timerMoreInfoControl(for: entity)
         case .camera:
             VStack(spacing: 12) {
                 LiveCameraSnapshotView(entityID: entity.entityID, store: store, refreshInterval: 3.0)
@@ -222,6 +224,68 @@ struct MoreInfoSheetView: View {
         default:
             DomainStateControlView(entity: entity, store: store)
         }
+    }
+
+    // MARK: - Live Timer Countdown Controls
+
+    private func timerMoreInfoControl(for entity: HAEntitySnapshot) -> some View {
+        let state = entity.state.lowercased()
+        let isActive = state == "active"
+        let isPaused = state == "paused"
+
+        return HACardSurface(cornerRadius: 14, padding: 20) {
+            VStack(spacing: 18) {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Text(entity.timerFormattedRemaining(at: context.date) ?? entity.timerDurationAttribute ?? "00:00")
+                        .font(.system(size: 56, weight: .bold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(isActive ? Color.haActiveAmber : Color.primary)
+                }
+
+                if let duration = entity.timerDurationAttribute {
+                    Text("Duration: \(duration)")
+                        .font(HATypography.caption)
+                        .foregroundStyle(Color.secondary)
+                }
+
+                HStack(spacing: 12) {
+                    if !isActive {
+                        Button {
+                            Task { await store.callService(domain: "timer", service: "start", entityIDs: [entity.entityID]) }
+                        } label: {
+                            Label(isPaused ? "Resume" : "Start", systemImage: "play.fill")
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haSuccess))
+                    }
+
+                    if isActive {
+                        Button {
+                            Task { await store.callService(domain: "timer", service: "pause", entityIDs: [entity.entityID]) }
+                        } label: {
+                            Label("Pause", systemImage: "pause.fill")
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haWarning))
+                    }
+
+                    if isActive || isPaused {
+                        Button {
+                            Task { await store.callService(domain: "timer", service: "cancel", entityIDs: [entity.entityID]) }
+                        } label: {
+                            Label("Cancel", systemImage: "xmark.circle.fill")
+                        }
+                        .buttonStyle(HAPillButtonStyle(tint: .haError))
+
+                        Button {
+                            Task { await store.callService(domain: "timer", service: "finish", entityIDs: [entity.entityID]) }
+                        } label: {
+                            Label("Finish", systemImage: "checkmark.circle.fill")
+                        }
+                        .buttonStyle(HAPillButtonStyle())
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .focusSection()
     }
 
     // MARK: - Official `more-info-weather` Forecast & Atmospheric Details

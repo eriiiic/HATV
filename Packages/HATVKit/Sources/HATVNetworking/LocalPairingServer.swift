@@ -27,6 +27,10 @@ public final class LocalPairingServer {
     private struct SharedPairingState: Sendable {
         var expectedPin: String = ""
         var prefilledURL: String = ""
+        var serverOrigin: String = ""
+        var pendingOAuthBaseURL: String = ""
+        var pendingOAuthRemoteURL: String = ""
+        var pendingOAuthServerName: String = "Home Assistant"
         var failedAttempts: Int = 0
     }
 
@@ -48,6 +52,9 @@ public final class LocalPairingServer {
         sharedState.withLock {
             $0.expectedPin = generatedPin
             $0.prefilledURL = prefilled
+            $0.pendingOAuthBaseURL = ""
+            $0.pendingOAuthRemoteURL = ""
+            $0.pendingOAuthServerName = "Home Assistant"
             $0.failedAttempts = 0
         }
 
@@ -100,7 +107,9 @@ public final class LocalPairingServer {
     private func refreshPairingURL() {
         guard let port = activePort else { return }
         if let ip = Self.localIPv4Address() {
-            pairingURL = URL(string: "http://\(ip):\(port)/?pin=\(pinCode)")
+            let origin = "http://\(ip):\(port)"
+            sharedState.withLock { $0.serverOrigin = origin }
+            pairingURL = URL(string: "\(origin)/?pin=\(pinCode)")
             lastError = nil
         } else {
             pairingURL = nil
@@ -175,6 +184,136 @@ public final class LocalPairingServer {
     nonisolated private func routeHTTPRequest(_ rawRequest: String, over connection: NWConnection) {
         let parsed = Self.parseHTTPRequest(rawRequest)
         let snapshot = sharedState.withLock { $0 }
+
+        if parsed.method == "POST", parsed.path.hasPrefix("/oauth-start") {
+            let fields = Self.parseFormURLEncoded(parsed.body)
+            let submittedPin = fields["pin"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let serverName = fields["name"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Home Assistant"
+            let urlRaw = fields["url"] ?? ""
+            let remoteRaw = fields["remote_url"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+
+            guard !snapshot.expectedPin.isEmpty, submittedPin == snapshot.expectedPin else {
+                recordFailedPinAttempt()
+                Self.sendHTML(
+                    Self.resultHTML(title: "Invalid PIN", message: "The pairing PIN did not match your Apple TV. Please re-scan the QR code.", success: false),
+                    status: "403 Forbidden",
+                    over: connection
+                )
+                return
+            }
+
+            guard let baseURL = HAURLNormalizer.normalize(urlRaw), !snapshot.serverOrigin.isEmpty else {
+                Self.sendHTML(
+                    Self.resultHTML(title: "Invalid URL", message: "Enter a valid Home Assistant URL (for example http://homeassistant.local:8123).", success: false),
+                    status: "400 Bad Request",
+                    over: connection
+                )
+                return
+            }
+
+            sharedState.withLock {
+                $0.pendingOAuthBaseURL = baseURL.absoluteString
+                $0.pendingOAuthRemoteURL = remoteRaw
+                $0.pendingOAuthServerName = serverName.isEmpty ? "Home Assistant" : serverName
+            }
+
+            let clientID = snapshot.serverOrigin + "/"
+            let redirectURI = snapshot.serverOrigin + "/oauth-callback"
+            var comps = URLComponents(url: baseURL.appendingPathComponent("auth/authorize"), resolvingAgainstBaseURL: false)
+            comps?.queryItems = [
+                URLQueryItem(name: "client_id", value: clientID),
+                URLQueryItem(name: "redirect_uri", value: redirectURI),
+                URLQueryItem(name: "state", value: snapshot.expectedPin),
+            ]
+            if let authorizeURL = comps?.url?.absoluteString {
+                Self.sendRedirect(to: authorizeURL, over: connection)
+            } else {
+                Self.sendHTML(
+                    Self.resultHTML(title: "OAuth Error", message: "Could not build Home Assistant authorization URL.", success: false),
+                    status: "500 Internal Server Error",
+                    over: connection
+                )
+            }
+            return
+        }
+
+        if parsed.method == "GET", parsed.path.hasPrefix("/oauth-callback") {
+            let stateParam = Self.queryParameter("state", inPath: parsed.path)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let codeParam = Self.queryParameter("code", inPath: parsed.path)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+
+            guard !snapshot.expectedPin.isEmpty, stateParam == snapshot.expectedPin, !codeParam.isEmpty,
+                  let baseURL = HAURLNormalizer.normalize(snapshot.pendingOAuthBaseURL),
+                  !snapshot.serverOrigin.isEmpty else {
+                Self.sendHTML(
+                    Self.resultHTML(title: "Sign-In Cancelled", message: "Authorization code was missing or expired. Re-scan the QR code on Apple TV to try again.", success: false),
+                    status: "400 Bad Request",
+                    over: connection
+                )
+                return
+            }
+
+            let clientID = snapshot.serverOrigin + "/"
+            let serverName = snapshot.pendingOAuthServerName
+            let remoteURL = snapshot.pendingOAuthRemoteURL.isEmpty ? nil : HAURLNormalizer.normalize(snapshot.pendingOAuthRemoteURL)
+
+            Task { [weak self] in
+                do {
+                    let tokenURL = baseURL.appendingPathComponent("auth/token")
+                    var req = URLRequest(url: tokenURL)
+                    req.httpMethod = "POST"
+                    req.timeoutInterval = 15
+                    req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+                    var bodyComps = URLComponents()
+                    bodyComps.queryItems = [
+                        URLQueryItem(name: "grant_type", value: "authorization_code"),
+                        URLQueryItem(name: "code", value: codeParam),
+                        URLQueryItem(name: "client_id", value: clientID),
+                    ]
+                    req.httpBody = bodyComps.percentEncodedQuery?.data(using: .utf8)
+
+                    let (data, response) = try await URLSession.shared.data(for: req)
+                    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                          let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                          let accessToken = json["access_token"] as? String,
+                          !accessToken.isEmpty else {
+                        Self.sendHTML(
+                            Self.resultHTML(title: "Token Exchange Failed", message: "Home Assistant did not return an access token. You can still pair using the manual Long-Lived Access Token form.", success: false),
+                            status: "502 Bad Gateway",
+                            over: connection
+                        )
+                        return
+                    }
+
+                    let credentials = PairedCredentials(
+                        serverName: serverName,
+                        baseURL: baseURL,
+                        remoteURL: remoteURL,
+                        accessToken: accessToken
+                    )
+
+                    Self.sendHTML(
+                        Self.resultHTML(
+                            title: "Signed In to Apple TV",
+                            message: "Check your TV — HATV is now connected to \(credentials.serverName).",
+                            success: true
+                        ),
+                        status: "200 OK",
+                        over: connection
+                    )
+
+                    await MainActor.run { [weak self] in
+                        self?.onCredentialsReceived?(credentials)
+                    }
+                } catch {
+                    Self.sendHTML(
+                        Self.resultHTML(title: "Connection Error", message: "Could not reach Home Assistant to finish sign-in: \(error.localizedDescription)", success: false),
+                        status: "502 Bad Gateway",
+                        over: connection
+                    )
+                }
+            }
+            return
+        }
 
         if parsed.method == "POST", parsed.path.hasPrefix("/pair") {
             let fields = Self.parseFormURLEncoded(parsed.body)
@@ -475,6 +614,13 @@ public final class LocalPairingServer {
         return fallback
     }
 
+    nonisolated private static func sendRedirect(to location: String, over connection: NWConnection) {
+        let header = "HTTP/1.1 302 Found\r\nLocation: \(location)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        connection.send(content: Data(header.utf8), completion: .contentProcessed { _ in
+            connection.cancel()
+        })
+    }
+
     nonisolated private static func pairingPageHTML(pin: String, prefilledURL: String) -> String {
         let escapedPin = escapeHTML(pin)
         let escapedURL = escapeHTML(prefilledURL)
@@ -494,31 +640,46 @@ public final class LocalPairingServer {
             .card { max-width: 460px; margin: 0 auto; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); border-radius: 22px; padding: 24px; }
             h1 { margin: 0 0 8px; font-size: 24px; }
             p { color: #a7b8c9; line-height: 1.45; font-size: 15px; }
-            label { display: block; font-size: 13px; font-weight: 600; color: #9fc5d8; margin: 16px 0 6px; }
+            label { display: block; font-size: 13px; font-weight: 600; color: #9fc5d8; margin: 14px 0 6px; }
             input, textarea { width: 100%; box-sizing: border-box; background: rgba(0,0,0,0.35); border: 1px solid rgba(255,255,255,0.18); border-radius: 12px; color: #fff; padding: 12px; font-size: 16px; }
             button, .secondary { display: block; width: 100%; box-sizing: border-box; text-align: center; text-decoration: none; border: 0; border-radius: 14px; padding: 14px; font-size: 16px; font-weight: 700; margin-top: 16px; cursor: pointer; }
             button { background: #009AC7; color: #fff; }
             .secondary { background: rgba(24,188,242,0.14); color: #67d7fa; }
             .pin { display: inline-block; background: rgba(24,188,242,0.18); color: #67d7fa; padding: 4px 10px; border-radius: 999px; font-weight: 700; letter-spacing: 2px; }
+            details { margin-top: 22px; border-top: 1px solid rgba(255,255,255,0.12); padding-top: 14px; }
+            summary { cursor: pointer; font-weight: 600; color: #9fc5d8; font-size: 14px; }
           </style>
         </head>
         <body>
           <div class="card">
             <h1>Home Assistant for Apple TV</h1>
-            <p>Confirm PIN <span class="pin">\(escapedPin)</span> matches your TV, then enter your server URL and a Long-Lived Access Token from your Home Assistant Profile → Security tab.</p>
-            \(profileLink)
-            <form method="POST" action="/pair" autocomplete="off">
+            <p>Confirm PIN <span class="pin">\(escapedPin)</span> matches your TV, then sign in directly with your Home Assistant account — no manual token needed.</p>
+            <form method="POST" action="/oauth-start" autocomplete="off">
               <input type="hidden" name="pin" value="\(escapedPin)" />
               <label>Server Name</label>
               <input name="name" value="Home Assistant" placeholder="Home" />
-              <label>Local Server URL</label>
+              <label>Home Assistant URL</label>
               <input name="url" type="url" required value="\(escapedURL)" placeholder="http://homeassistant.local:8123" />
               <label>Remote URL (optional)</label>
               <input name="remote_url" type="url" placeholder="https://your-instance.ui.nabu.casa" />
-              <label>Long-Lived Access Token</label>
-              <textarea name="token" rows="3" required placeholder="Paste your Home Assistant token"></textarea>
-              <button type="submit">Send to Apple TV</button>
+              <button type="submit">Sign In with Home Assistant</button>
             </form>
+            <details>
+              <summary>Or pair manually with a Long-Lived Access Token</summary>
+              \(profileLink)
+              <form method="POST" action="/pair" autocomplete="off">
+                <input type="hidden" name="pin" value="\(escapedPin)" />
+                <label>Server Name</label>
+                <input name="name" value="Home Assistant" placeholder="Home" />
+                <label>Local Server URL</label>
+                <input name="url" type="url" required value="\(escapedURL)" placeholder="http://homeassistant.local:8123" />
+                <label>Remote URL (optional)</label>
+                <input name="remote_url" type="url" placeholder="https://your-instance.ui.nabu.casa" />
+                <label>Long-Lived Access Token</label>
+                <textarea name="token" rows="3" required placeholder="Paste your Home Assistant token"></textarea>
+                <button type="submit">Send Token to Apple TV</button>
+              </form>
+            </details>
           </div>
         </body>
         </html>

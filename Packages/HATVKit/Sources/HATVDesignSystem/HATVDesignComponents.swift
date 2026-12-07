@@ -334,6 +334,44 @@ public struct HATVAmbientBackground<Wallpaper: View>: View {
                 )
             }
 
+        case .sunsetHorizon:
+            ZStack {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.34, green: 0.12, blue: 0.22),
+                        Color(red: 0.20, green: 0.08, blue: 0.18),
+                        Color(red: 0.05, green: 0.04, blue: 0.09),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                RadialGradient(
+                    colors: [Color(red: 0.96, green: 0.45, blue: 0.24).opacity(0.36), .clear],
+                    center: .topTrailing,
+                    startRadius: 40,
+                    endRadius: 960
+                )
+            }
+
+        case .forestMist:
+            ZStack {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.05, green: 0.22, blue: 0.16),
+                        Color(red: 0.04, green: 0.12, blue: 0.11),
+                        Color(red: 0.02, green: 0.05, blue: 0.06),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                RadialGradient(
+                    colors: [Color(red: 0.24, green: 0.72, blue: 0.48).opacity(0.30), .clear],
+                    center: .topLeading,
+                    startRadius: 40,
+                    endRadius: 920
+                )
+            }
+
         case .frostedGraphite:
             LinearGradient(
                 colors: [

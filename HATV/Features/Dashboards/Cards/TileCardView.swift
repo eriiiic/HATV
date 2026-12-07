@@ -102,39 +102,75 @@ struct TileCardView: View {
             let isVertical = card.vertical || card.kind == .button
             let hasBottomRow = !card.features.isEmpty || !card.headingBadges.isEmpty
 
-            HATVEntityTile(
-                entity: entity,
-                customTitle: resolvedTitle,
-                customSubtitle: resolvedSubtitle,
-                customIcon: card.icon,
-                customColor: customColor,
-                vertical: isVertical,
-                hasFeatures: hasBottomRow,
-                onTap: {
-                    Task {
-                        if let tap = card.tapAction {
-                            await store.executeLovelaceAction(tap, fallbackEntityID: entity.entityID)
-                        } else if card.kind == .tile && !entity.domain.isToggleable {
-                            store.moreInfoPresentation = .init(entityID: entity.entityID)
-                        } else {
-                            await store.performPrimaryAction(for: entity)
+            if entity.domain == .timer && entity.state.lowercased() == "active" {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    HATVEntityTile(
+                        entity: entity,
+                        customTitle: resolvedTitle,
+                        customSubtitle: resolvedSubtitle ?? entity.timerFormattedRemaining(at: context.date),
+                        customIcon: card.icon,
+                        customColor: customColor,
+                        vertical: isVertical,
+                        hasFeatures: hasBottomRow,
+                        onTap: {
+                            Task {
+                                if let tap = card.tapAction {
+                                    await store.executeLovelaceAction(tap, fallbackEntityID: entity.entityID)
+                                } else {
+                                    store.moreInfoPresentation = .init(entityID: entity.entityID)
+                                }
+                            }
+                        },
+                        onLongPress: {
+                            Task {
+                                await store.executeHoldAction(card.holdAction, fallbackEntityID: entity.entityID)
+                            }
+                        },
+                        features: {
+                            if !card.features.isEmpty {
+                                CardFeaturesBarView(features: card.features, entity: entity, store: store)
+                            }
+                            if !card.headingBadges.isEmpty {
+                                LovelaceBadgeStripView(badges: card.headingBadges, store: store, alignment: .leading)
+                            }
+                        }
+                    )
+                }
+            } else {
+                HATVEntityTile(
+                    entity: entity,
+                    customTitle: resolvedTitle,
+                    customSubtitle: resolvedSubtitle ?? (entity.domain == .timer ? entity.timerFormattedRemaining() : nil),
+                    customIcon: card.icon,
+                    customColor: customColor,
+                    vertical: isVertical,
+                    hasFeatures: hasBottomRow,
+                    onTap: {
+                        Task {
+                            if let tap = card.tapAction {
+                                await store.executeLovelaceAction(tap, fallbackEntityID: entity.entityID)
+                            } else if card.kind == .tile && !entity.domain.isToggleable {
+                                store.moreInfoPresentation = .init(entityID: entity.entityID)
+                            } else {
+                                await store.performPrimaryAction(for: entity)
+                            }
+                        }
+                    },
+                    onLongPress: {
+                        Task {
+                            await store.executeHoldAction(card.holdAction, fallbackEntityID: entity.entityID)
+                        }
+                    },
+                    features: {
+                        if !card.features.isEmpty {
+                            CardFeaturesBarView(features: card.features, entity: entity, store: store)
+                        }
+                        if !card.headingBadges.isEmpty {
+                            LovelaceBadgeStripView(badges: card.headingBadges, store: store, alignment: .leading)
                         }
                     }
-                },
-                onLongPress: {
-                    Task {
-                        await store.executeHoldAction(card.holdAction, fallbackEntityID: entity.entityID)
-                    }
-                },
-                features: {
-                    if !card.features.isEmpty {
-                        CardFeaturesBarView(features: card.features, entity: entity, store: store)
-                    }
-                    if !card.headingBadges.isEmpty {
-                        LovelaceBadgeStripView(badges: card.headingBadges, store: store, alignment: .leading)
-                    }
-                }
-            )
+                )
+            }
         } else {
             let tint = HAEntityColor.resolveLovelaceColor(card.color) ?? .haAccent
             Button {
