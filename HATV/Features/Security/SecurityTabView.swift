@@ -32,7 +32,7 @@ struct SecurityTabView: View {
                             title: "No Security Devices Discovered",
                             message: "Add alarm panels, locks, smoke/leak sensors, door/window contacts, or cameras in Home Assistant — HATV automatically populates this Security dashboard.",
                             actionTitle: "Customize Security",
-                            onAction: { store.activeOverlay = .securityManage }
+                            action: { store.activeOverlay = .securityManage }
                         )
                     } else {
                         // 3. Configurable Ordered Sections
@@ -130,7 +130,7 @@ struct SecurityTabView: View {
                         if isArmed || alarmState == "triggered" || alarmState == "pending" {
                             Button {
                                 if primaryAlarm.attributes["code_format"]?.stringValue != nil {
-                                    store.presentMoreInfo(for: primaryAlarm.entityID)
+                                    store.moreInfoPresentation = .init(entityID: primaryAlarm.entityID)
                                 } else {
                                     store.requestConfirmation(
                                         title: "Disarm \(primaryAlarm.friendlyName)?",
@@ -148,7 +148,7 @@ struct SecurityTabView: View {
                         } else {
                             Button {
                                 if primaryAlarm.attributes["code_format"]?.stringValue != nil && (primaryAlarm.attributes["code_arm_required"]?.boolValue ?? true) {
-                                    store.presentMoreInfo(for: primaryAlarm.entityID)
+                                    store.moreInfoPresentation = .init(entityID: primaryAlarm.entityID)
                                 } else {
                                     Task {
                                         await store.callService(domain: "alarm_control_panel", service: "alarm_arm_home", entityIDs: [primaryAlarm.entityID])
@@ -250,7 +250,7 @@ struct SecurityTabView: View {
                             }
 
                             Button {
-                                store.presentMoreInfo(for: alert.entityID)
+                                store.moreInfoPresentation = .init(entityID: alert.entityID)
                             } label: {
                                 Label("Inspect", systemImage: "info.circle")
                             }
@@ -379,7 +379,7 @@ struct SecurityTabView: View {
         .buttonStyle(HAFocusableSurfaceButtonStyle(accent: accent, cornerRadius: 20, fillOpacity: isUnlockedOrOpen ? 0.14 : 0.06))
         .contextMenu {
             Button {
-                store.presentMoreInfo(for: entity.entityID)
+                store.moreInfoPresentation = .init(entityID: entity.entityID)
             } label: {
                 Label("Details & History", systemImage: "info.circle")
             }
@@ -508,7 +508,7 @@ struct SecurityTabView: View {
         let accent = isAlert ? alertTint : clearTint
 
         return Button {
-            store.presentMoreInfo(for: sensor.entityID)
+            store.moreInfoPresentation = .init(entityID: sensor.entityID)
         } label: {
             HStack(spacing: 14) {
                 Circle()
