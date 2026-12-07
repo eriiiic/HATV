@@ -1045,7 +1045,7 @@ struct EnergyTabView: View {
         }
     }
 
-    private func buildEnergySourceRows(prefs: HAEnergyPreferences?, hours: Int) -> [EnergySourceRow] {
+    private func buildEnergySourceRows(prefs: HAEnergyPrefs?, hours: Int) -> [EnergySourceRow] {
         guard let prefs else { return [] }
         var rows: [EnergySourceRow] = []
 
