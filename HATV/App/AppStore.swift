@@ -138,6 +138,13 @@ final class AppStore {
     var pipAlertsEnabled: Bool = true
     var activeCameraPiP: CameraPiPAlert?
     var ambientShowCameras: Bool = true
+    var ambientPureBlack: Bool = false
+    var ambientShowDate: Bool = true
+    var ambientShowWeather: Bool = true
+    var ambientShowStatusPills: Bool = true
+    var ambientShowPeople: Bool = true
+    var ambientShowTimers: Bool = true
+    var ambientShowNowPlaying: Bool = true
     var ambientIdleTimeoutMinutes: Int = 0
     var topShelfDisplayStyle: HATVTopShelfDisplayStyle = .sectioned
     var securityAllowUnlocking: Bool = false
@@ -1053,6 +1060,13 @@ final class AppStore {
             "hatv.camera.preferWebRTC.",
             "hatv.pip.enabled.",
             "hatv.ambient.showCameras.",
+            "hatv.ambient.pureBlack.",
+            "hatv.ambient.showDate.",
+            "hatv.ambient.showWeather.",
+            "hatv.ambient.showStatusPills.",
+            "hatv.ambient.showPeople.",
+            "hatv.ambient.showTimers.",
+            "hatv.ambient.showNowPlaying.",
             "hatv.ambient.idleMinutes.",
             "hatv.topshelf.style.",
             "hatv.security.allowUnlocking.",
@@ -1146,6 +1160,25 @@ final class AppStore {
         } else {
             ambientShowCameras = true
         }
+        ambientPureBlack = defaults.bool(forKey: "hatv.ambient.pureBlack.\(serverID)")
+        ambientShowDate = defaults.object(forKey: "hatv.ambient.showDate.\(serverID)") != nil
+            ? defaults.bool(forKey: "hatv.ambient.showDate.\(serverID)")
+            : true
+        ambientShowWeather = defaults.object(forKey: "hatv.ambient.showWeather.\(serverID)") != nil
+            ? defaults.bool(forKey: "hatv.ambient.showWeather.\(serverID)")
+            : true
+        ambientShowStatusPills = defaults.object(forKey: "hatv.ambient.showStatusPills.\(serverID)") != nil
+            ? defaults.bool(forKey: "hatv.ambient.showStatusPills.\(serverID)")
+            : true
+        ambientShowPeople = defaults.object(forKey: "hatv.ambient.showPeople.\(serverID)") != nil
+            ? defaults.bool(forKey: "hatv.ambient.showPeople.\(serverID)")
+            : true
+        ambientShowTimers = defaults.object(forKey: "hatv.ambient.showTimers.\(serverID)") != nil
+            ? defaults.bool(forKey: "hatv.ambient.showTimers.\(serverID)")
+            : true
+        ambientShowNowPlaying = defaults.object(forKey: "hatv.ambient.showNowPlaying.\(serverID)") != nil
+            ? defaults.bool(forKey: "hatv.ambient.showNowPlaying.\(serverID)")
+            : true
         ambientIdleTimeoutMinutes = defaults.integer(forKey: "hatv.ambient.idleMinutes.\(serverID)")
         if let styleRaw = defaults.string(forKey: "hatv.topshelf.style.\(serverID)"),
            let style = HATVTopShelfDisplayStyle(rawValue: styleRaw) {

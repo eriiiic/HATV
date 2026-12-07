@@ -13,7 +13,6 @@ struct AmbientDisplayView: View {
     @Bindable var store: AppStore
     var isEmbeddedInTab: Bool = false
 
-    @State private var oledPureBlack: Bool = false
     @FocusState private var isPrimaryActionFocused: Bool
 
     private var primaryWeather: HAEntitySnapshot? {
@@ -71,6 +70,7 @@ struct AmbientDisplayView: View {
     }
 
     var body: some View {
+        let oledPureBlack = store.ambientPureBlack
         ZStack {
             if oledPureBlack {
                 Color.black
@@ -110,32 +110,34 @@ struct AmbientDisplayView: View {
 
                     Spacer()
 
-                    HStack(spacing: 10) {
-                        if let indoor = indoorTemperatureLabel {
-                            HATVStatusPill(title: indoor, symbolName: "thermometer.medium", tint: .haPrimary)
-                        }
-                        HATVStatusPill(
-                            title: "\(store.lightsOnCount) Light\(store.lightsOnCount == 1 ? "" : "s")",
-                            symbolName: "lightbulb.fill",
-                            tint: store.lightsOnCount > 0 ? .haActiveAmber : .secondary
-                        )
-                        if store.activeClimateCount > 0 {
+                    if store.ambientShowStatusPills {
+                        HStack(spacing: 10) {
+                            if let indoor = indoorTemperatureLabel {
+                                HATVStatusPill(title: indoor, symbolName: "thermometer.medium", tint: .haPrimary)
+                            }
                             HATVStatusPill(
-                                title: "\(store.activeClimateCount) Climate",
-                                symbolName: "flame.fill",
-                                tint: .haClimateHeat
+                                title: "\(store.lightsOnCount) Light\(store.lightsOnCount == 1 ? "" : "s")",
+                                symbolName: "lightbulb.fill",
+                                tint: store.lightsOnCount > 0 ? .haActiveAmber : .secondary
                             )
-                        }
-                        if !activeAlerts.isEmpty {
-                            HATVStatusPill(
-                                title: "\(activeAlerts.count) Alert\(activeAlerts.count == 1 ? "" : "s")",
-                                symbolName: "exclamationmark.triangle.fill",
-                                tint: .haError
-                            )
+                            if store.activeClimateCount > 0 {
+                                HATVStatusPill(
+                                    title: "\(store.activeClimateCount) Climate",
+                                    symbolName: "flame.fill",
+                                    tint: .haClimateHeat
+                                )
+                            }
+                            if !activeAlerts.isEmpty {
+                                HATVStatusPill(
+                                    title: "\(activeAlerts.count) Alert\(activeAlerts.count == 1 ? "" : "s")",
+                                    symbolName: "exclamationmark.triangle.fill",
+                                    tint: .haError
+                                )
+                            }
                         }
                     }
 
-                    if !homePersons.isEmpty {
+                    if store.ambientShowPeople, !homePersons.isEmpty {
                         HStack(spacing: 8) {
                             ForEach(homePersons.prefix(5)) { person in
                                 HAAuthenticatedImageView(source: person.entityPicturePath, store: store) {
@@ -182,16 +184,18 @@ struct AmbientDisplayView: View {
                                     .foregroundStyle(Color.white.opacity(oledPureBlack ? 0.88 : 0.96))
                                     .shadow(color: .black.opacity(0.38), radius: 20, y: 6)
 
-                                Text(context.date, format: .dateTime.weekday(.wide).day().month(.wide))
-                                    .font(.system(size: 32, weight: .medium))
-                                    .foregroundStyle(Color.white.opacity(0.78))
+                                if store.ambientShowDate {
+                                    Text(context.date, format: .dateTime.weekday(.wide).day().month(.wide))
+                                        .font(.system(size: 32, weight: .medium))
+                                        .foregroundStyle(Color.white.opacity(0.78))
+                                }
                             }
                             .offset(shift)
                             .animation(.easeInOut(duration: 2.0), value: minuteBucket)
                         }
 
                         // Live Active Countdown Timers Strip
-                        if !activeTimers.isEmpty {
+                        if store.ambientShowTimers, !activeTimers.isEmpty {
                             TimelineView(.periodic(from: .now, by: 1)) { context in
                                 HStack(spacing: 10) {
                                     ForEach(activeTimers.prefix(3)) { timer in
@@ -207,7 +211,7 @@ struct AmbientDisplayView: View {
                         }
 
                         // Weather + 5-Day Mini Forecast
-                        if let weather = primaryWeather {
+                        if store.ambientShowWeather, let weather = primaryWeather {
                             let dailySlots = store.weatherForecast(for: weather.entityID, preferredType: "daily")
                             let todaySlot = dailySlots.first
 
@@ -277,7 +281,7 @@ struct AmbientDisplayView: View {
                         }
 
                         // Now Playing Media Pill with Album Art
-                        if let media = activeMediaPlayer {
+                        if store.ambientShowNowPlaying, let media = activeMediaPlayer {
                             Button {
                                 Task { await store.callService(domain: "media_player", service: "media_play_pause", entityIDs: [media.entityID]) }
                             } label: {
@@ -384,25 +388,27 @@ struct AmbientDisplayView: View {
 
                     Button {
                         withAnimation(.easeInOut(duration: 0.3)) {
-                            oledPureBlack.toggle()
+                            store.setAmbientPureBlack(!oledPureBlack)
                         }
                     } label: {
                         Label(oledPureBlack ? "OLED Black: On" : "OLED Pure Black", systemImage: oledPureBlack ? "moon.fill" : "moon")
                     }
                     .buttonStyle(HAPillButtonStyle(isSelected: oledPureBlack, tint: .haPrimary))
 
-                    Button {
-                        store.setAmbientShowCameras(!store.ambientShowCameras)
-                    } label: {
-                        Label(store.ambientShowCameras ? "Camera: On" : "Camera: Off", systemImage: "video.fill")
-                    }
-                    .buttonStyle(HAPillButtonStyle(isSelected: store.ambientShowCameras, tint: .haAccent))
-
                     if !store.visibleCameras.isEmpty {
                         Button {
                             store.presentMosaic(cameraList: store.visibleCameras.map(\.entityID))
                         } label: {
                             Label("Mosaic", systemImage: "square.grid.2x2.fill")
+                        }
+                        .buttonStyle(HAPillButtonStyle())
+                    }
+
+                    if isEmbeddedInTab {
+                        Button {
+                            store.selectedTab = .settings
+                        } label: {
+                            Label("Customize", systemImage: "slider.horizontal.3")
                         }
                         .buttonStyle(HAPillButtonStyle())
                     }

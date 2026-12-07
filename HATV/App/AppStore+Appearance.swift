@@ -33,6 +33,55 @@ extension AppStore {
         }
     }
 
+    func setAmbientPureBlack(_ enabled: Bool) {
+        ambientPureBlack = enabled
+        if let serverID = activeServer?.id {
+            defaults.set(enabled, forKey: "hatv.ambient.pureBlack.\(serverID)")
+        }
+    }
+
+    func setAmbientShowDate(_ enabled: Bool) {
+        ambientShowDate = enabled
+        if let serverID = activeServer?.id {
+            defaults.set(enabled, forKey: "hatv.ambient.showDate.\(serverID)")
+        }
+    }
+
+    func setAmbientShowWeather(_ enabled: Bool) {
+        ambientShowWeather = enabled
+        if let serverID = activeServer?.id {
+            defaults.set(enabled, forKey: "hatv.ambient.showWeather.\(serverID)")
+        }
+    }
+
+    func setAmbientShowStatusPills(_ enabled: Bool) {
+        ambientShowStatusPills = enabled
+        if let serverID = activeServer?.id {
+            defaults.set(enabled, forKey: "hatv.ambient.showStatusPills.\(serverID)")
+        }
+    }
+
+    func setAmbientShowPeople(_ enabled: Bool) {
+        ambientShowPeople = enabled
+        if let serverID = activeServer?.id {
+            defaults.set(enabled, forKey: "hatv.ambient.showPeople.\(serverID)")
+        }
+    }
+
+    func setAmbientShowTimers(_ enabled: Bool) {
+        ambientShowTimers = enabled
+        if let serverID = activeServer?.id {
+            defaults.set(enabled, forKey: "hatv.ambient.showTimers.\(serverID)")
+        }
+    }
+
+    func setAmbientShowNowPlaying(_ enabled: Bool) {
+        ambientShowNowPlaying = enabled
+        if let serverID = activeServer?.id {
+            defaults.set(enabled, forKey: "hatv.ambient.showNowPlaying.\(serverID)")
+        }
+    }
+
     func presentCameraPiP(cameraEntityID: String, triggerName: String) {
         // Don't show PiP on top of an already-fullscreen camera or mosaic
         if case .camera = activeOverlay { return }

@@ -993,25 +993,30 @@ struct SettingsTabView: View {
 
     private var livingRoomDetail: some View {
         VStack(alignment: .leading, spacing: 22) {
-            HATVSettingsGroup(title: "Ambient Wall-Display Mode") {
+            HATVSettingsGroup(title: "OLED Ambient Display") {
                 HATVSettingsRow(
-                    title: "Launch Ambient Display",
-                    subtitle: "Full-bleed clock, daily weather high/low, people home, Now Playing, and OLED pixel-shift protection.",
+                    title: "Ambient Background Style",
+                    subtitle: "Choose your Home Assistant wallpaper or true #000000 OLED Pure Black with pixel-shift protection.",
                     symbolName: "moon.stars.fill",
-                    tint: .haMediaPurple
+                    tint: .haPrimary
                 ) {
-                    HStack(spacing: 10) {
-                        Button(store.ambientShowCameras ? "Camera: On" : "Camera: Off") {
-                            store.setAmbientShowCameras(!store.ambientShowCameras)
+                    HStack(spacing: 8) {
+                        Button("Wallpaper") {
+                            store.setAmbientPureBlack(false)
                         }
-                        .buttonStyle(HAPillButtonStyle(isSelected: store.ambientShowCameras, tint: .haPrimary))
+                        .buttonStyle(HAPillButtonStyle(isSelected: !store.ambientPureBlack, tint: .haPrimary))
+
+                        Button("OLED Pure Black") {
+                            store.setAmbientPureBlack(true)
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: store.ambientPureBlack, tint: .haPrimary))
 
                         Button {
                             store.activeOverlay = .ambientDisplay
                         } label: {
-                            Label("Launch Now", systemImage: "play.fill")
+                            Label("Full Screen", systemImage: "play.fill")
                         }
-                        .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haMediaPurple))
+                        .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haAccent))
                     }
                 }
 
@@ -1032,6 +1037,72 @@ struct SettingsTabView: View {
                         }
                     }
                 }
+            }
+
+            HATVSettingsGroup(
+                title: "What to Show on Ambient Display",
+                subtitle: "Choose which Home Assistant widgets appear on your OLED Ambient screen."
+            ) {
+                ambientToggleRow(
+                    title: "Date Below Clock",
+                    subtitle: "Show the full weekday, day, and month beneath the giant clock.",
+                    symbol: "calendar",
+                    isOn: store.ambientShowDate
+                ) { store.setAmbientShowDate(!store.ambientShowDate) }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                ambientToggleRow(
+                    title: "Outdoor Weather & 5-Day Forecast",
+                    subtitle: "Current temperature, high/low, humidity, and 5-day forecast cards.",
+                    symbol: "cloud.sun.fill",
+                    isOn: store.ambientShowWeather
+                ) { store.setAmbientShowWeather(!store.ambientShowWeather) }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                ambientToggleRow(
+                    title: "Home Status Pills",
+                    subtitle: "Indoor temperature, active lights count, climate status, and security alerts.",
+                    symbol: "lightbulb.fill",
+                    isOn: store.ambientShowStatusPills
+                ) { store.setAmbientShowStatusPills(!store.ambientShowStatusPills) }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                ambientToggleRow(
+                    title: "People Home Avatars",
+                    subtitle: "Show profile avatars for household members currently at home.",
+                    symbol: "person.2.fill",
+                    isOn: store.ambientShowPeople
+                ) { store.setAmbientShowPeople(!store.ambientShowPeople) }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                ambientToggleRow(
+                    title: "Live Countdown Timers",
+                    subtitle: "Display running Home Assistant timers ticking live beneath the clock.",
+                    symbol: "timer",
+                    isOn: store.ambientShowTimers
+                ) { store.setAmbientShowTimers(!store.ambientShowTimers) }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                ambientToggleRow(
+                    title: "Now Playing Media Card",
+                    subtitle: "Interactive artwork & play/pause pill whenever a media player is playing.",
+                    symbol: "music.note",
+                    isOn: store.ambientShowNowPlaying
+                ) { store.setAmbientShowNowPlaying(!store.ambientShowNowPlaying) }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                ambientToggleRow(
+                    title: "Favorite Camera Preview",
+                    subtitle: "Show a live corner preview of your favorite security camera.",
+                    symbol: "video.fill",
+                    isOn: store.ambientShowCameras
+                ) { store.setAmbientShowCameras(!store.ambientShowCameras) }
             }
 
             HATVSettingsGroup(title: "Apple TV Home Screen Top Shelf") {
@@ -1312,6 +1383,19 @@ struct SettingsTabView: View {
             store.setWallpaperDimming(value)
         }
         .buttonStyle(HAPillButtonStyle(isSelected: isSelected, tint: .haPrimary))
+    }
+
+    private func ambientToggleRow(
+        title: String,
+        subtitle: String,
+        symbol: String,
+        isOn: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        HATVSettingsRow(title: title, subtitle: subtitle, symbolName: symbol, tint: isOn ? .haPrimary : .secondary) {
+            Button(isOn ? "Shown" : "Hidden", action: action)
+                .buttonStyle(HAPillButtonStyle(isSelected: isOn, tint: .haPrimary))
+        }
     }
 
     private func showBanner(_ message: String) {
