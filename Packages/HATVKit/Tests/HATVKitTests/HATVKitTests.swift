@@ -970,5 +970,20 @@ struct HATVKitTests {
             #expect(!preset.title.isEmpty)
         }
     }
+
+    @Test("v2.6 dedicated HACS card kinds parse cleanly")
+    func v26NewHacsCardKinds() {
+        #expect(LovelaceCardKind(rawType: "custom:power-flow-card-plus") == .powerFlowPlus)
+        #expect(LovelaceCardKind(rawType: "custom:energy-flow-card-plus") == .powerFlowPlus)
+        #expect(LovelaceCardKind(rawType: "custom:mini-media-player") == .miniMediaPlayer)
+        #expect(LovelaceCardKind(rawType: "custom:sonos-card") == .miniMediaPlayer)
+        #expect(LovelaceCardKind(rawType: "custom:vacuum-card") == .vacuumCard)
+        #expect(LovelaceCardKind(rawType: "custom:timer-bar-card") == .timerBar)
+        #expect(LovelaceCardKind(rawType: "custom:auto-entities") == .autoEntities)
+        #expect(LovelaceCardKind(rawType: "custom:battery-state-card") == .batteryState)
+        #expect(LovelaceCardKind(rawType: "custom:trash-card") == .trashCard)
+        #expect(LovelaceCardKind(rawType: "custom:sun-card") == .sunMoonCard)
+        #expect(LovelaceCardKind(rawType: "custom:moon-card") == .sunMoonCard)
+    }
 }
 

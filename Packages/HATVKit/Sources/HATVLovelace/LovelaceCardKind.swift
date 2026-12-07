@@ -90,6 +90,14 @@ public enum LovelaceCardKind: Equatable, Hashable, Sendable {
     case washDataHero
     case hueLikeLight
     case lightningCard
+    case powerFlowPlus
+    case miniMediaPlayer
+    case vacuumCard
+    case timerBar
+    case autoEntities
+    case batteryState
+    case trashCard
+    case sunMoonCard
 
     case custom(String)
     case unknown(String)
@@ -100,7 +108,8 @@ public enum LovelaceCardKind: Equatable, Hashable, Sendable {
         case "tile": self = .tile
         case "button", "entity-button": self = .button
         case "entity": self = .entity
-        case "entities", "custom:auto-entities": self = .entities
+        case "entities": self = .entities
+        case "custom:auto-entities": self = .autoEntities
         case "entity-filter": self = .entityFilter
         case "glance": self = .glance
         case "heading": self = .heading
@@ -108,6 +117,8 @@ public enum LovelaceCardKind: Equatable, Hashable, Sendable {
         case "light": self = .light
         case "humidifier": self = .humidifier
         case "media-control": self = .mediaControl
+        case "custom:mini-media-player", "custom:maxi-media-player", "custom:sonos-card":
+            self = .miniMediaPlayer
         case "weather-forecast": self = .weatherForecast
         case "picture": self = .picture
         case "picture-entity": self = .pictureEntity
@@ -128,14 +139,17 @@ public enum LovelaceCardKind: Equatable, Hashable, Sendable {
         case "logbook": self = .logbook
         case "todo-list", "shopping-list": self = .todoList
         case "calendar", "custom:atomic-calendar-revive": self = .calendar
+        case "custom:trash-card", "custom:garbage-collection-card": self = .trashCard
         case "map": self = .map
         case "plant-status": self = .plantStatus
         case "clock": self = .clock
         case "empty-state", "starting": self = .emptyState
 
-        // Energy cards
-        case "energy-distribution", "custom:power-flow-card-plus", "custom:energy-flow-card-plus":
+        // Energy & Live Power Flow cards
+        case "energy-distribution":
             self = .energyDistribution
+        case "custom:power-flow-card-plus", "custom:energy-flow-card-plus", "custom:power-flow-card":
+            self = .powerFlowPlus
         case "energy-usage-graph":
             self = .energyUsageGraph
         case "energy-solar-graph":
@@ -187,8 +201,10 @@ public enum LovelaceCardKind: Equatable, Hashable, Sendable {
             self = .hourlyWeather
         case "custom:weather-chart-card":
             self = .weatherChart
-        case "custom:horizon-card", "custom:sun-card":
+        case "custom:horizon-card":
             self = .horizonCard
+        case "custom:sun-card", "custom:moon-card", "custom:lunar-phase-card":
+            self = .sunMoonCard
         case "custom:meteoalarm-card":
             self = .meteoAlarm
         case "custom:weather-radar-card", "custom:windy-card":
@@ -214,6 +230,12 @@ public enum LovelaceCardKind: Equatable, Hashable, Sendable {
             self = .washDataHero
         case "custom:hue-like-light-card":
             self = .hueLikeLight
+        case "custom:vacuum-card", "custom:xiaomi-vacuum-map-card":
+            self = .vacuumCard
+        case "custom:timer-bar-card":
+            self = .timerBar
+        case "custom:battery-state-card":
+            self = .batteryState
 
         default:
             if normalized.hasPrefix("custom:") {
@@ -232,7 +254,7 @@ public enum LovelaceCardKind: Equatable, Hashable, Sendable {
              .mushroomLock, .mushroomPerson, .mushroomHumidifier,
              .mushroomNumber, .mushroomSelect, .mushroomVacuum, .mushroomUpdate,
              .mushroomTemplate, .buttonCard, .bubbleCard, .barCard, .roomSummary, .windrose,
-             .lightningCard:
+             .lightningCard, .timerBar, .sunMoonCard:
             return 6
         default:
             return 12
@@ -244,19 +266,21 @@ public enum LovelaceCardKind: Equatable, Hashable, Sendable {
         switch self {
         case .heading, .mushroomTitle, .mushroomChips, .energyDateSelection:
             return 1
-        case .tile, .button, .mushroomEntity, .mushroomPerson, .mushroomUpdate, .mushroomTemplate, .buttonCard, .bubbleCard, .barCard:
+        case .tile, .button, .mushroomEntity, .mushroomPerson, .mushroomUpdate, .mushroomTemplate, .buttonCard, .bubbleCard, .barCard, .timerBar:
             return 1
         case .entity, .statistic, .clock, .mushroomLight, .mushroomClimate, .mushroomCover, .mushroomFan,
              .mushroomLock, .mushroomAlarmPanel, .mushroomHumidifier, .mushroomNumber, .mushroomSelect, .mushroomVacuum, .meteoAlarm,
              .lightningCard:
             return 2
-        case .gauge, .energyGauge, .light, .humidifier, .area, .roomSummary, .mediaControl, .mushroomMediaPlayer, .alarmPanel, .horizonCard, .plantStatus, .windrose, .webpage,
-             .washDataHero, .hueLikeLight:
+        case .gauge, .energyGauge, .light, .humidifier, .area, .roomSummary, .mediaControl, .mushroomMediaPlayer, .miniMediaPlayer,
+             .alarmPanel, .horizonCard, .sunMoonCard, .plantStatus, .windrose, .webpage,
+             .washDataHero, .hueLikeLight, .vacuumCard, .trashCard:
             return 3
-        case .sensor, .miniGraph, .apexCharts, .weatherForecast, .clockWeather, .hourlyWeather, .weatherChart, .glance, .markdown, .calendar:
+        case .sensor, .miniGraph, .apexCharts, .weatherForecast, .clockWeather, .hourlyWeather, .weatherChart, .glance, .markdown, .calendar,
+             .batteryState, .autoEntities:
             return 4
         case .thermostat, .betterThermostat, .picture, .pictureEntity, .pictureGlance, .advancedCamera, .weatherRadar,
-             .entities, .entityFilter, .historyGraph, .statisticsGraph, .energyDistribution,
+             .entities, .entityFilter, .historyGraph, .statisticsGraph, .energyDistribution, .powerFlowPlus,
              .energyUsageGraph, .energySolarGraph, .energyGasGraph, .energyWaterGraph,
              .energyDevicesGraph, .energySourcesTable, .logbook, .todoList, .map:
             return 5

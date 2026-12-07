@@ -65,6 +65,7 @@ final class AppStore {
         case cameraManage
         case advancedSetup
         case ambientDisplay
+        case notifications
 
         var id: String {
             switch self {
@@ -77,6 +78,7 @@ final class AppStore {
             case .cameraManage: "cameraManage"
             case .advancedSetup: "advancedSetup"
             case .ambientDisplay: "ambientDisplay"
+            case .notifications: "notifications"
             }
         }
     }

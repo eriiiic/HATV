@@ -164,6 +164,17 @@ struct DashboardsTabView: View {
                     .buttonStyle(HAPillButtonStyle(isSelected: true, tint: theme.primaryAccent))
                 }
 
+                let unreadNotifs = store.activeNotifications.count
+                if unreadNotifs > 0 {
+                    Button {
+                        store.activeOverlay = .notifications
+                    } label: {
+                        Label("\(unreadNotifs)", systemImage: "bell.badge.fill")
+                    }
+                    .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haActiveAmber))
+                    .accessibilityLabel("\(unreadNotifs) Active Notifications")
+                }
+
                 Button {
                     store.activeOverlay = .ambientDisplay
                 } label: {
@@ -177,6 +188,36 @@ struct DashboardsTabView: View {
                         store.activeOverlay = .quickSearch
                     } label: {
                         Label("Quick Entity Search", systemImage: "magnifyingglass")
+                    }
+
+                    Button {
+                        store.activeOverlay = .notifications
+                    } label: {
+                        Label(
+                            unreadNotifs > 0 ? "Notifications (\(unreadNotifs))" : "Notifications",
+                            systemImage: unreadNotifs > 0 ? "bell.badge.fill" : "bell"
+                        )
+                    }
+
+                    Menu {
+                        ForEach(HATVViewingProfile.allCases) { profile in
+                            Button {
+                                store.selectViewingProfile(profile)
+                            } label: {
+                                Label(
+                                    profile.title,
+                                    systemImage: store.activeViewingProfile == profile ? "checkmark.circle.fill" : profile.symbolName
+                                )
+                            }
+                        }
+                        Divider()
+                        Button {
+                            store.bindCurrentDashboardToActiveProfile()
+                        } label: {
+                            Label("Pin Current Dashboard to \(store.activeViewingProfile.title)", systemImage: "pin.fill")
+                        }
+                    } label: {
+                        Label("Profile: \(store.activeViewingProfile.title)", systemImage: store.activeViewingProfile.symbolName)
                     }
 
                     Button {
@@ -213,6 +254,9 @@ struct DashboardsTabView: View {
         }
         .padding(.top, 4)
         .focusSection()
+        .onPlayPauseCommand {
+            store.triggerPlayPauseShortcut()
+        }
     }
 
     // MARK: - 2. Optional Apple TV Curated Top Bar

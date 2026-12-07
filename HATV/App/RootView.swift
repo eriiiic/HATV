@@ -169,6 +169,9 @@ struct RootView: View {
 
                     case .ambientDisplay:
                         AmbientDisplayView(store: store)
+
+                    case .notifications:
+                        NotificationsInboxSheetView(store: store)
                     }
                 }
 

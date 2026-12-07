@@ -371,6 +371,44 @@ struct SettingsTabView: View {
                         }
                     }
                 }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                HATVSettingsRow(
+                    title: "Room / Viewing Profile",
+                    subtitle: "Quickly switch TV room presets (Guest Mode automatically enables View-Only protection).",
+                    symbolName: store.activeViewingProfile.symbolName,
+                    tint: .haPrimary
+                ) {
+                    HStack(spacing: 8) {
+                        ForEach(HATVViewingProfile.allCases) { profile in
+                            Button(profile.title) {
+                                store.selectViewingProfile(profile)
+                                showBanner("Switched to \(profile.title) profile.")
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: store.activeViewingProfile == profile, tint: .haPrimary))
+                        }
+                    }
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                HATVSettingsRow(
+                    title: "Siri Remote Play/Pause Shortcut",
+                    subtitle: "Choose what happens when you press Play/Pause on the dashboard.",
+                    symbolName: "playpause.fill",
+                    tint: .haAccent
+                ) {
+                    HStack(spacing: 8) {
+                        ForEach(HATVPlayPauseShortcut.allCases) { shortcut in
+                            Button(shortcut.title) {
+                                store.setPlayPauseShortcut(shortcut)
+                                showBanner("Play/Pause shortcut set to \(shortcut.title).")
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: store.playPauseShortcut == shortcut, tint: .haAccent))
+                        }
+                    }
+                }
             }
 
             HATVSettingsGroup(title: "Quick Actions") {

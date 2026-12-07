@@ -48,6 +48,30 @@ struct LovelaceCardRouterView: View {
         case .lightningCard:
             LightningCardView(card: card, store: store)
 
+        case .powerFlowPlus:
+            PowerFlowCardView(card: card, store: store)
+
+        case .miniMediaPlayer:
+            MiniMediaPlayerCardView(card: card, store: store)
+
+        case .vacuumCard:
+            VacuumCardView(card: card, store: store)
+
+        case .timerBar:
+            TimerBarCardView(card: card, store: store)
+
+        case .autoEntities:
+            AutoEntitiesCardView(card: card, store: store)
+
+        case .batteryState:
+            BatteryStateCardView(card: card, store: store)
+
+        case .trashCard:
+            TrashCardView(card: card, store: store)
+
+        case .sunMoonCard:
+            SunMoonCardView(card: card, store: store)
+
         case .tile, .button, .light, .humidifier,
              .mushroomEntity, .mushroomLight, .mushroomFan, .mushroomCover,
              .mushroomLock, .mushroomAlarmPanel, .mushroomPerson, .mushroomHumidifier,

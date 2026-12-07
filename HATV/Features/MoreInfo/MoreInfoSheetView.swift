@@ -207,8 +207,11 @@ struct MoreInfoSheetView: View {
             AlarmControlView(entity: entity, store: store)
         case .timer:
             timerMoreInfoControl(for: entity)
+        case .vacuum:
+            VacuumControlView(entity: entity, store: store)
         case .camera:
-            VStack(spacing: 12) {
+            let cameraEvents = store.recentEvents(forCameraEntityID: entity.entityID)
+            VStack(spacing: 14) {
                 LiveCameraSnapshotView(entityID: entity.entityID, store: store, refreshInterval: 3.0)
                     .frame(height: 320)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -219,6 +222,33 @@ struct MoreInfoSheetView: View {
                     Label("Open Fullscreen Live Stream", systemImage: "play.fill")
                 }
                 .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
+
+                if !cameraEvents.isEmpty {
+                    HACardSurface(cornerRadius: 14, padding: 14) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Label("Recent Camera Activity", systemImage: "clock.arrow.circlepath")
+                                .font(HATypography.cardTitle)
+                            ForEach(cameraEvents.prefix(5)) { event in
+                                HStack(spacing: 10) {
+                                    Image(systemName: event.symbol)
+                                        .foregroundStyle(event.isActive ? Color.haActiveAmber : Color.secondary)
+                                    Text(event.title)
+                                        .font(HATypography.tilePrimary)
+                                        .lineLimit(1)
+                                    Spacer()
+                                    Text(event.stateText)
+                                        .font(HATypography.captionBold)
+                                        .foregroundStyle(event.isActive ? Color.haActiveAmber : Color.secondary)
+                                    if let ts = event.timestamp {
+                                        Text(ts, style: .relative)
+                                            .font(HATypography.overline)
+                                            .foregroundStyle(Color.secondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
             .focusSection()
         default:
