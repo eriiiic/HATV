@@ -222,7 +222,7 @@ struct ButtonCardView: View {
                 if let doubleTap = card.doubleTapAction {
                     Task { await store.executeLovelaceAction(doubleTap, fallbackEntityID: entity?.entityID) }
                 } else if let eid = entity?.entityID {
-                    store.presentMoreInfo(entityID: eid)
+                    store.moreInfoPresentation = .init(entityID: eid)
                 }
             }
             .contextMenu {
@@ -235,7 +235,7 @@ struct ButtonCardView: View {
                 }
                 if let eid = entity?.entityID {
                     Button {
-                        store.presentMoreInfo(entityID: eid)
+                        store.moreInfoPresentation = .init(entityID: eid)
                     } label: {
                         Label("More Info", systemImage: "info.circle")
                     }
@@ -251,7 +251,7 @@ struct ButtonCardView: View {
                             HStack(spacing: 8) {
                                 Image(systemName: "hand.tap.fill")
                                     .font(.system(size: 13, weight: .semibold))
-                                Text(resolvedName ?? entity?.friendlyName ?? "Open")
+                                Text(resolvedTitle ?? entity?.friendlyName ?? "Open")
                                     .font(HATypography.captionBold)
                                     .lineLimit(1)
                                 Spacer()

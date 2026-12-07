@@ -99,7 +99,7 @@ struct BubbleCardView: View {
                         if let doubleTap = card.doubleTapAction {
                             Task { await store.executeLovelaceAction(doubleTap, fallbackEntityID: entity?.entityID) }
                         } else if let eid = entity?.entityID {
-                            store.presentMoreInfo(entityID: eid)
+                            store.moreInfoPresentation = .init(entityID: eid)
                         }
                     }
 
