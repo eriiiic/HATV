@@ -96,91 +96,64 @@ struct SettingsTabView: View {
 
     var body: some View {
         NavigationStack {
-            HStack(alignment: .top, spacing: 36) {
+            HStack(alignment: .top, spacing: 0) {
                 // MARK: - Left Master Sidebar
-                VStack(alignment: .leading, spacing: 18) {
-                    // Compact Frosted Server & Profile Status Card
-                    HACardSurface(
-                        tint: store.isDemoMode ? .haAccent : (store.connectionStatus.isConnected ? .haSuccess : .haWarning),
-                        cornerRadius: 18,
-                        padding: 16
-                    ) {
-                        HStack(spacing: 14) {
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill((store.isDemoMode ? Color.haAccent : Color.haPrimary).opacity(0.22))
-                                .frame(width: 46, height: 46)
-                                .overlay {
-                                    Image(systemName: store.isDemoMode ? "sparkles" : "house.fill")
-                                        .font(.system(size: 20, weight: .semibold))
-                                        .foregroundStyle(store.isDemoMode ? Color.haAccent : Color.haPrimary)
-                                }
+                VStack(alignment: .leading, spacing: 20) {
+                    // Compact Frosted Status Header Card
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("Settings")
+                            .font(HATypography.sectionTitle)
+                            .foregroundStyle(Color.primary)
 
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("Settings")
-                                    .font(HATypography.sectionTitle)
-                                HStack(spacing: 6) {
-                                    Circle()
-                                        .fill(store.connectionStatus.isConnected ? Color.haSuccess : Color.haWarning)
-                                        .frame(width: 8, height: 8)
-                                    Text(store.isDemoMode ? "Sample Home" : (store.activeServer?.name ?? "Home Assistant"))
-                                        .font(HATypography.captionBold)
-                                        .foregroundStyle(Color.primary)
-                                        .lineLimit(1)
-                                }
-                                Text("\(store.activeViewingProfile.title) · HA \(store.instanceConfig?.version ?? "—")")
-                                    .font(HATypography.overline)
-                                    .foregroundStyle(Color.secondary)
-                                    .lineLimit(1)
-                            }
-                            Spacer(minLength: 0)
+                        HStack(spacing: 7) {
+                            Circle()
+                                .fill(store.connectionStatus.isConnected ? Color.haSuccess : Color.haWarning)
+                                .frame(width: 8, height: 8)
+                            Text(
+                                store.isDemoMode
+                                    ? "Sample Home · Demo"
+                                    : "\(store.activeServer?.name ?? "Home Assistant") \(store.instanceConfig?.version ?? "")"
+                            )
+                            .font(HATypography.captionBold)
+                            .foregroundStyle(store.connectionStatus.isConnected ? Color.haSuccess : Color.haWarning)
+                            .lineLimit(1)
                         }
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
                     }
 
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 18) {
+                        VStack(alignment: .leading, spacing: 22) {
                             ForEach(sidebarSections, id: \.title) { section in
                                 VStack(alignment: .leading, spacing: 8) {
                                     Text(section.title)
                                         .font(HATypography.overline)
-                                        .foregroundStyle(Color.secondary.opacity(0.85))
-                                        .padding(.horizontal, 12)
+                                        .foregroundStyle(Color.secondary.opacity(0.75))
+                                        .padding(.horizontal, 8)
 
                                     ForEach(section.items) { category in
                                         let isSelected = selectedCategory == category
                                         Button {
                                             selectedCategory = category
                                         } label: {
-                                            HStack(spacing: 14) {
-                                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                    .fill(category.accent.opacity(isSelected ? 0.34 : 0.16))
-                                                    .frame(width: 42, height: 42)
-                                                    .overlay {
-                                                        Image(systemName: category.symbolName)
-                                                            .font(.system(size: 18, weight: .semibold))
-                                                            .foregroundStyle(isSelected ? Color.white : category.accent)
-                                                    }
-
-                                                VStack(alignment: .leading, spacing: 2) {
-                                                    Text(category.title)
-                                                        .font(HATypography.tilePrimary)
-                                                        .foregroundStyle(Color.primary)
-                                                    Text(sidebarSubtitle(for: category))
-                                                        .font(HATypography.overline)
-                                                        .foregroundStyle(isSelected ? Color.primary.opacity(0.82) : Color.secondary)
-                                                        .lineLimit(1)
-                                                }
-
+                                            HStack(spacing: 10) {
+                                                Text(sidebarRowTitle(for: category))
+                                                    .font(isSelected ? HATypography.tilePrimary.weight(.semibold) : HATypography.tilePrimary)
+                                                    .foregroundStyle(isSelected ? Color.white : Color.primary.opacity(0.84))
+                                                    .lineLimit(1)
                                                 Spacer(minLength: 4)
-
-                                                Image(systemName: "chevron.right")
-                                                    .font(.system(size: 12, weight: .bold))
-                                                    .foregroundStyle(isSelected ? category.accent : Color.secondary.opacity(0.4))
                                             }
                                         }
                                         .buttonStyle(
                                             HATVSettingsSidebarButtonStyle(
                                                 isSelected: isSelected,
-                                                accent: category.accent
+                                                accent: .haPrimary
                                             )
                                         )
                                         .focused($focusedCategory, equals: category)
@@ -188,13 +161,20 @@ struct SettingsTabView: View {
                                 }
                             }
                         }
-                        .padding(.vertical, 6)
-                        .padding(.horizontal, 4)
+                        .padding(.vertical, 4)
+                        .padding(.horizontal, 2)
                     }
                     .scrollIndicators(.hidden)
                 }
-                .frame(width: 420)
+                .frame(width: 380)
+                .padding(.trailing, 32)
                 .focusSection()
+
+                // Subtle Full-Height Vertical Divider
+                Rectangle()
+                    .fill(Color.white.opacity(0.08))
+                    .frame(width: 1)
+                    .padding(.vertical, 6)
 
                 // MARK: - Right Detail Pane
                 ScrollView {
@@ -220,6 +200,7 @@ struct SettingsTabView: View {
 
                         detailContent(for: selectedCategory)
                     }
+                    .padding(.leading, 36)
                     .padding(.bottom, 48)
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -329,50 +310,52 @@ struct SettingsTabView: View {
         }
     }
 
-    // MARK: - Sidebar Subtitles & Detail Header
+    // MARK: - Sidebar Row Titles & Minimal Detail Header
 
-    private func sidebarSubtitle(for category: SettingsCategory) -> String {
+    private func sidebarRowTitle(for category: SettingsCategory) -> String {
         switch category {
-        case .general:
-            return "\(store.dashboardRenderStyle == .tvCurated ? "TV View" : "HA Lovelace") · \(store.textScalePreset.shortTitle)"
-        case .appearance:
-            let themeName = store.effectiveServerTheme?.name ?? store.colorThemePreset.title
-            return "\(store.backgroundPreset.title) · \(themeName)"
         case .security:
-            let pinLabel = store.appPasscodePIN != nil ? "PIN On" : "No PIN"
-            let modeLabel = store.securityViewOnlyMode ? "View-Only" : (store.securityAllowUnlocking ? "Unlock On" : "Safe")
-            return "\(modeLabel) · \(pinLabel)"
-        case .cameras:
-            return "\(store.cameraPreferWebRTC ? "WebRTC" : "HLS") · PiP \(store.pipAlertsEnabled ? "On" : "Off")"
-        case .livingRoom:
-            return "\(store.topShelfDisplayStyle.displayName) · Idle \(store.ambientIdleTimeoutMinutes == 0 ? "Off" : "\(store.ambientIdleTimeoutMinutes)m")"
+            if store.appPasscodePIN != nil {
+                return "Security · PIN On"
+            }
+            if store.securityViewOnlyMode {
+                return "Security · View-Only"
+            }
+            return category.title
         case .servers:
-            return store.isDemoMode ? "Sample Home Mode" : "\(serverProfiles.count) saved server\(serverProfiles.count == 1 ? "" : "s")"
-        case .diagnostics:
-            return "HA \(store.instanceConfig?.version ?? "—") · \(store.entities.count) entities"
+            return store.isDemoMode ? "Servers · Demo" : category.title
+        default:
+            return category.title
         }
     }
 
     private func detailHeader(for category: SettingsCategory) -> some View {
-        HStack(spacing: 16) {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(category.accent.opacity(0.20))
-                .frame(width: 58, height: 58)
-                .overlay {
-                    Image(systemName: category.symbolName)
-                        .font(.system(size: 26, weight: .semibold))
-                        .foregroundStyle(category.accent)
-                }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(category.title)
+        HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(category == .appearance ? "Home Assistant Background Gallery" : category.title)
                     .font(HATypography.pageTitle)
-                Text(category.description)
+                    .foregroundStyle(Color.primary)
+                Text(category == .appearance
+                     ? "Auto-discovered from Themes, Dashboards, HA Uploads & Media folders"
+                     : category.description)
                     .font(HATypography.caption)
                     .foregroundStyle(Color.secondary)
             }
             Spacer()
+
+            if category == .appearance {
+                Button {
+                    Task {
+                        await store.refreshBackgroundGallery(force: true)
+                        showBanner("Scanned \(store.serverBackgroundGallery.count) background images from Home Assistant.")
+                    }
+                } label: {
+                    Text(store.isLoadingBackgroundGallery ? "Scanning…" : "Rescan")
+                }
+                .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
+            }
         }
+        .padding(.top, 4)
     }
 
     @ViewBuilder
