@@ -789,8 +789,8 @@ struct SettingsTabView: View {
                 ) {
                     HStack(spacing: 10) {
                         Button("Clear Image Cache") {
-                            store.clearImageCacheAndReloadWallpapers()
-                            showBanner("Cleared image cache.")
+                            store.clearMediaAndHistoryCaches()
+                            showBanner("Cleared image & media caches.")
                         }
                         .buttonStyle(HAPillButtonStyle())
 
