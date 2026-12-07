@@ -225,6 +225,19 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         return try decode([HAEntityRegistryEntry].self, from: data)
     }
 
+    public func fetchLabels() async throws -> [HALabel] {
+        let data = try await send(HARequest(type: .webSocket("config/label_registry/list")))
+        return try decode([HALabel].self, from: data)
+    }
+
+    public func fetchCurrentUserID() async -> String? {
+        guard let data = try? await send(HARequest(type: .webSocket("auth/current_user"))),
+              case .dictionary(let dict) = data else {
+            return nil
+        }
+        return dict["id"] as? String
+    }
+
     public func callService(
         domain: String,
         service: String,
@@ -779,6 +792,23 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         var batteryTo: [String] = []
         var gas: [String] = []
         var water: [String] = []
+        var gridCosts: [String] = []
+        var gridCompensations: [String] = []
+        var gasCosts: [String] = []
+        var waterCosts: [String] = []
+        var priceEntityIDs: [String: String] = [:]
+        var staticPrices: [String: Double] = [:]
+        var co2SignalEntity: String?
+
+        func recordPrice(_ item: [String: Any], statID: String?) {
+            guard let statID, !statID.isEmpty else { return }
+            if let priceEntity = item["entity_energy_price"] as? String, !priceEntity.isEmpty {
+                priceEntityIDs[statID] = priceEntity
+            }
+            if let numPrice = (item["number_energy_price"] as? NSNumber)?.doubleValue {
+                staticPrices[statID] = numPrice
+            }
+        }
 
         for source in sources {
             let type = (source["type"] as? String)?.lowercased() ?? ""
@@ -786,15 +816,41 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
             case "grid":
                 if let statIn = source["stat_energy_from"] as? String {
                     gridIn.append(statIn)
+                    recordPrice(source, statID: statIn)
+                }
+                if let statCost = source["stat_cost"] as? String, !statCost.isEmpty {
+                    gridCosts.append(statCost)
                 }
                 if let statOut = source["stat_energy_to"] as? String {
                     gridOut.append(statOut)
+                    recordPrice(source, statID: statOut)
+                }
+                if let statComp = source["stat_compensation"] as? String, !statComp.isEmpty {
+                    gridCompensations.append(statComp)
                 }
                 if let flowsFrom = source["flow_from"] as? [[String: Any]] {
-                    gridIn.append(contentsOf: flowsFrom.compactMap { $0["stat_energy_from"] as? String })
+                    for flow in flowsFrom {
+                        let statIn = flow["stat_energy_from"] as? String
+                        if let statIn {
+                            gridIn.append(statIn)
+                            recordPrice(flow, statID: statIn)
+                        }
+                        if let statCost = flow["stat_cost"] as? String, !statCost.isEmpty {
+                            gridCosts.append(statCost)
+                        }
+                    }
                 }
                 if let flowsTo = source["flow_to"] as? [[String: Any]] {
-                    gridOut.append(contentsOf: flowsTo.compactMap { $0["stat_energy_to"] as? String })
+                    for flow in flowsTo {
+                        let statOut = flow["stat_energy_to"] as? String
+                        if let statOut {
+                            gridOut.append(statOut)
+                            recordPrice(flow, statID: statOut)
+                        }
+                        if let statComp = flow["stat_compensation"] as? String, !statComp.isEmpty {
+                            gridCompensations.append(statComp)
+                        }
+                    }
                 }
             case "solar":
                 if let statSolar = source["stat_energy_from"] as? String {
@@ -810,14 +866,30 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
             case "gas":
                 if let statGas = source["stat_energy_from"] as? String {
                     gas.append(statGas)
+                    recordPrice(source, statID: statGas)
+                }
+                if let statCost = source["stat_cost"] as? String, !statCost.isEmpty {
+                    gasCosts.append(statCost)
                 }
             case "water":
                 if let statWater = source["stat_energy_from"] as? String {
                     water.append(statWater)
+                    recordPrice(source, statID: statWater)
+                }
+                if let statCost = source["stat_cost"] as? String, !statCost.isEmpty {
+                    waterCosts.append(statCost)
+                }
+            case "co2_signal", "fossil_fuel_percentage":
+                if let entity = (source["stat_energy_from"] as? String) ?? (source["entity_id"] as? String), !entity.isEmpty {
+                    co2SignalEntity = entity
                 }
             default:
                 break
             }
+        }
+
+        if co2SignalEntity == nil, let co2Entry = dict["co2_signal"] as? [String: Any] {
+            co2SignalEntity = (co2Entry["entity_id"] as? String) ?? (co2Entry["stat_id"] as? String)
         }
 
         let rawDevices = dict["device_consumption"] as? [[String: Any]] ?? []
@@ -834,6 +906,13 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
             batteryToIDs: batteryTo,
             gasIDs: gas,
             waterIDs: water,
+            gridCostIDs: gridCosts,
+            gridCompensationIDs: gridCompensations,
+            gasCostIDs: gasCosts,
+            waterCostIDs: waterCosts,
+            energyPriceEntityIDs: priceEntityIDs,
+            staticEnergyPrices: staticPrices,
+            co2SignalEntityID: co2SignalEntity,
             deviceConsumption: devices
         )
     }
@@ -1029,40 +1108,84 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         }
     }
 
+    private final class CancellationBag: @unchecked Sendable {
+        private let lock = OSAllocatedUnfairLock<(token: HACancellable?, timeout: Task<Void, Never>?, cancelled: Bool)>(
+            initialState: (nil, nil, false)
+        )
+
+        func set(token: HACancellable?, timeout: Task<Void, Never>?) {
+            let shouldCancelNow = lock.withLock { state -> Bool in
+                state.token = token
+                state.timeout = timeout
+                return state.cancelled
+            }
+            if shouldCancelNow {
+                token?.cancel()
+                timeout?.cancel()
+            }
+        }
+
+        func cancelAll() {
+            let (token, timeout) = lock.withLock { state -> (HACancellable?, Task<Void, Never>?) in
+                state.cancelled = true
+                let t = state.token
+                let to = state.timeout
+                state.token = nil
+                state.timeout = nil
+                return (t, to)
+            }
+            token?.cancel()
+            timeout?.cancel()
+        }
+    }
+
     /// Evaluates a Jinja2 template on Home Assistant via `HAKit`'s `HATypedSubscription.renderTemplate`
-    /// with timeout safety so a dropped WebSocket never leaks a continuation.
+    /// with timeout & Swift Task cancellation safety.
     public func renderTemplate(_ template: String) async throws -> String {
         guard let connection else { throw HAKitSessionError.notConnected }
-        return try await withCheckedThrowingContinuation { continuation in
-            var resumed = false
-            var activeToken: HACancellable?
-            var timeoutTask: Task<Void, Never>?
+        let bag = CancellationBag()
+        let resumeLock = OSAllocatedUnfairLock<CheckedContinuation<String, Error>?>(initialState: nil)
 
-            activeToken = connection.subscribe(
-                to: .renderTemplate(template),
-                initiated: { result in
-                    if case .failure(let error) = result, !resumed {
-                        resumed = true
-                        timeoutTask?.cancel()
-                        continuation.resume(throwing: error)
-                    }
-                },
-                handler: { token, event in
-                    token.cancel()
-                    guard !resumed else { return }
-                    resumed = true
-                    timeoutTask?.cancel()
-                    continuation.resume(returning: Self.stringifyTemplateResult(event.result))
-                }
-            )
-
-            timeoutTask = Task { @MainActor in
-                try? await Task.sleep(for: .seconds(12))
-                guard !Task.isCancelled, !resumed else { return }
-                resumed = true
-                activeToken?.cancel()
-                continuation.resume(throwing: HAKitSessionError.invalidResponse)
+        @Sendable func finish(_ result: Result<String, Error>) {
+            let cont = resumeLock.withLock { c -> CheckedContinuation<String, Error>? in
+                let existing = c
+                c = nil
+                return existing
             }
+            bag.cancelAll()
+            cont?.resume(with: result)
+        }
+
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                resumeLock.withLock { $0 = continuation }
+                if Task.isCancelled {
+                    finish(.failure(CancellationError()))
+                    return
+                }
+
+                let token = connection.subscribe(
+                    to: .renderTemplate(template),
+                    initiated: { result in
+                        if case .failure(let error) = result {
+                            finish(.failure(error))
+                        }
+                    },
+                    handler: { token, event in
+                        token.cancel()
+                        finish(.success(Self.stringifyTemplateResult(event.result)))
+                    }
+                )
+
+                let timeout = Task {
+                    try? await Task.sleep(for: .seconds(12))
+                    guard !Task.isCancelled else { return }
+                    finish(.failure(HAKitSessionError.invalidResponse))
+                }
+                bag.set(token: token, timeout: timeout)
+            }
+        } onCancel: {
+            finish(.failure(CancellationError()))
         }
     }
 
@@ -1133,41 +1256,54 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
             type: .webSocket("weather/subscribe_forecast"),
             data: ["entity_id": entityID, "forecast_type": forecastType]
         )
-        return try await withCheckedThrowingContinuation { continuation in
-            var resumed = false
-            var activeToken: HACancellable?
-            var timeoutTask: Task<Void, Never>?
+        let bag = CancellationBag()
+        let resumeLock = OSAllocatedUnfairLock<CheckedContinuation<[HAWeatherForecastEntry], Error>?>(initialState: nil)
 
-            activeToken = connection.subscribe(
-                to: req,
-                initiated: { result in
-                    if case .failure(let error) = result, !resumed {
-                        resumed = true
-                        timeoutTask?.cancel()
-                        continuation.resume(throwing: error)
-                    }
-                },
-                handler: { token, data in
-                    token.cancel()
-                    guard !resumed else { return }
-                    resumed = true
-                    timeoutTask?.cancel()
-                    if case .dictionary(let dict) = data,
-                       let rawArray = dict["forecast"] as? [[String: Any]] {
-                        continuation.resume(returning: Self.parseForecastItems(rawArray))
-                    } else {
-                        continuation.resume(returning: [])
-                    }
-                }
-            )
-
-            timeoutTask = Task { @MainActor in
-                try? await Task.sleep(for: .seconds(8))
-                guard !Task.isCancelled, !resumed else { return }
-                resumed = true
-                activeToken?.cancel()
-                continuation.resume(returning: [])
+        @Sendable func finish(_ result: Result<[HAWeatherForecastEntry], Error>) {
+            let cont = resumeLock.withLock { c -> CheckedContinuation<[HAWeatherForecastEntry], Error>? in
+                let existing = c
+                c = nil
+                return existing
             }
+            bag.cancelAll()
+            cont?.resume(with: result)
+        }
+
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                resumeLock.withLock { $0 = continuation }
+                if Task.isCancelled {
+                    finish(.failure(CancellationError()))
+                    return
+                }
+
+                let token = connection.subscribe(
+                    to: req,
+                    initiated: { result in
+                        if case .failure(let error) = result {
+                            finish(.failure(error))
+                        }
+                    },
+                    handler: { token, data in
+                        token.cancel()
+                        if case .dictionary(let dict) = data,
+                           let rawArray = dict["forecast"] as? [[String: Any]] {
+                            finish(.success(Self.parseForecastItems(rawArray)))
+                        } else {
+                            finish(.success([]))
+                        }
+                    }
+                )
+
+                let timeout = Task {
+                    try? await Task.sleep(for: .seconds(8))
+                    guard !Task.isCancelled else { return }
+                    finish(.success([]))
+                }
+                bag.set(token: token, timeout: timeout)
+            }
+        } onCancel: {
+            finish(.failure(CancellationError()))
         }
     }
 
@@ -1230,87 +1366,91 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         }
 
         let request = HARequest(type: .webSocket("assist_pipeline/run"), data: payload, shouldRetry: false)
+        let bag = CancellationBag()
+        let stateLock = OSAllocatedUnfairLock<(
+            continuation: CheckedContinuation<(speech: String, conversationID: String?, ttsAudioURL: URL?), Error>?,
+            speech: String,
+            convID: String?,
+            ttsURL: URL?
+        )>(initialState: (nil, "Done.", conversationID, nil))
 
-        return try await withCheckedThrowingContinuation { continuation in
-            var didResume = false
-            var speechResult = "Done."
-            var returnedConversationID = conversationID
-            var returnedTTSURL: URL?
-            var activeToken: HACancellable?
-            var timeoutTask: Task<Void, Never>?
+        @Sendable func finish(_ result: Result<(speech: String, conversationID: String?, ttsAudioURL: URL?), Error>) {
+            let cont = stateLock.withLock { s -> CheckedContinuation<(speech: String, conversationID: String?, ttsAudioURL: URL?), Error>? in
+                let existing = s.continuation
+                s.continuation = nil
+                return existing
+            }
+            bag.cancelAll()
+            cont?.resume(with: result)
+        }
 
-            activeToken = connection.subscribe(
-                to: request,
-                initiated: { result in
-                    if case .failure(let error) = result, !didResume {
-                        didResume = true
-                        timeoutTask?.cancel()
-                        continuation.resume(throwing: error)
-                    }
-                },
-                handler: { token, data in
-                    guard case .dictionary(let event) = data,
-                          let eventType = event["type"] as? String else {
-                        return
-                    }
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                stateLock.withLock { $0.continuation = continuation }
+                if Task.isCancelled {
+                    finish(.failure(CancellationError()))
+                    return
+                }
 
-                    if eventType == "intent-end",
-                       let eventData = event["data"] as? [String: Any],
-                       let intentOutput = eventData["intent_output"] as? [String: Any] {
-                        if let convID = intentOutput["conversation_id"] as? String {
-                            returnedConversationID = convID
+                let token = connection.subscribe(
+                    to: request,
+                    initiated: { result in
+                        if case .failure(let error) = result {
+                            finish(.failure(error))
                         }
-                        if let response = intentOutput["response"] as? [String: Any],
-                           let speech = response["speech"] as? [String: Any],
-                           let plain = speech["plain"] as? [String: Any],
-                           let plainSpeech = plain["speech"] as? String {
-                            speechResult = plainSpeech
-                        }
-                    } else if eventType == "tts-end",
-                              let eventData = event["data"] as? [String: Any],
-                              let ttsOutput = eventData["tts_output"] as? [String: Any],
-                              let serverBaseURL {
-                        if let urlPath = (ttsOutput["url_path"] as? String) ?? (ttsOutput["url"] as? String),
-                           !urlPath.isEmpty {
-                            returnedTTSURL = HAURLNormalizer.resolve(path: urlPath, relativeTo: serverBaseURL)
-                        }
-                    } else if eventType == "error",
-                              let eventData = event["data"] as? [String: Any] {
-                        let message = eventData["message"] as? String ?? "Assist pipeline error."
-                        // If TTS stage failed after intent succeeded, gracefully return the text response
-                        if enableTTS && speechResult != "Done." {
-                            token.cancel()
-                            if !didResume {
-                                didResume = true
-                                timeoutTask?.cancel()
-                                continuation.resume(returning: (speechResult, returnedConversationID, nil))
-                            }
+                    },
+                    handler: { token, data in
+                        guard case .dictionary(let event) = data,
+                              let eventType = event["type"] as? String else {
                             return
                         }
-                        token.cancel()
-                        if !didResume {
-                            didResume = true
-                            timeoutTask?.cancel()
-                            continuation.resume(throwing: HAKitSessionError.serverError(message))
-                        }
-                    } else if eventType == "run-end" {
-                        token.cancel()
-                        if !didResume {
-                            didResume = true
-                            timeoutTask?.cancel()
-                            continuation.resume(returning: (speechResult, returnedConversationID, returnedTTSURL))
+
+                        if eventType == "intent-end",
+                           let eventData = event["data"] as? [String: Any],
+                           let intentOutput = eventData["intent_output"] as? [String: Any] {
+                            let convID = intentOutput["conversation_id"] as? String
+                            let plainSpeech = ((intentOutput["response"] as? [String: Any])?["speech"] as? [String: Any])?["plain"] as? [String: Any]
+                            let speechText = plainSpeech?["speech"] as? String
+                            stateLock.withLock { s in
+                                if let convID { s.convID = convID }
+                                if let speechText { s.speech = speechText }
+                            }
+                        } else if eventType == "tts-end",
+                                  let eventData = event["data"] as? [String: Any],
+                                  let ttsOutput = eventData["tts_output"] as? [String: Any],
+                                  let serverBaseURL {
+                            if let urlPath = (ttsOutput["url_path"] as? String) ?? (ttsOutput["url"] as? String),
+                               !urlPath.isEmpty {
+                                let resolved = HAURLNormalizer.resolve(path: urlPath, relativeTo: serverBaseURL)
+                                stateLock.withLock { $0.ttsURL = resolved }
+                            }
+                        } else if eventType == "error",
+                                  let eventData = event["data"] as? [String: Any] {
+                            let message = eventData["message"] as? String ?? "Assist pipeline error."
+                            let snapshot = stateLock.withLock { ($0.speech, $0.convID) }
+                            token.cancel()
+                            if enableTTS && snapshot.0 != "Done." {
+                                finish(.success((snapshot.0, snapshot.1, nil)))
+                            } else {
+                                finish(.failure(HAKitSessionError.serverError(message)))
+                            }
+                        } else if eventType == "run-end" {
+                            let snapshot = stateLock.withLock { ($0.speech, $0.convID, $0.ttsURL) }
+                            token.cancel()
+                            finish(.success(snapshot))
                         }
                     }
-                }
-            )
+                )
 
-            timeoutTask = Task { @MainActor in
-                try? await Task.sleep(for: .seconds(25))
-                guard !Task.isCancelled, !didResume else { return }
-                didResume = true
-                activeToken?.cancel()
-                continuation.resume(throwing: HAKitSessionError.serverError("Assist timed out waiting for Home Assistant."))
+                let timeout = Task {
+                    try? await Task.sleep(for: .seconds(25))
+                    guard !Task.isCancelled else { return }
+                    finish(.failure(HAKitSessionError.serverError("Assist timed out waiting for Home Assistant.")))
+                }
+                bag.set(token: token, timeout: timeout)
             }
+        } onCancel: {
+            finish(.failure(CancellationError()))
         }
     }
 
@@ -1321,7 +1461,7 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
     }
 
     private final class SendContinuationBox: @unchecked Sendable {
-        private let lock = OSAllocatedUnfairLock(initialState: false)
+        private let lock = OSAllocatedUnfairLock<Bool>(initialState: false)
         private let continuation: CheckedContinuation<UncheckedSendableHAData, Error>
 
         init(continuation: CheckedContinuation<UncheckedSendableHAData, Error>) {
@@ -1343,6 +1483,7 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
     private func send(_ request: HARequest) async throws -> HAData {
         guard let connection else { throw HAKitSessionError.notConnected }
         let boxHolder = OSAllocatedUnfairLock<SendContinuationBox?>(initialState: nil)
+        let bag = CancellationBag()
 
         let wrapped = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -1350,6 +1491,7 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
                 boxHolder.withLock { $0 = box }
 
                 if Task.isCancelled {
+                    bag.cancelAll()
                     box.resume(with: .failure(CancellationError()))
                     return
                 }
@@ -1357,11 +1499,12 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
                 let timeoutTask = Task {
                     try? await Task.sleep(for: .seconds(20))
                     guard !Task.isCancelled else { return }
+                    bag.cancelAll()
                     box.resume(with: .failure(HAKitSessionError.serverError("Home Assistant request timed out.")))
                 }
 
-                connection.send(request) { result in
-                    timeoutTask.cancel()
+                let token = connection.send(request) { result in
+                    bag.cancelAll()
                     switch result {
                     case .success(let data):
                         box.resume(with: .success(UncheckedSendableHAData(value: data)))
@@ -1369,8 +1512,10 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
                         box.resume(with: .failure(error))
                     }
                 }
+                bag.set(token: token, timeout: timeoutTask)
             }
         } onCancel: {
+            bag.cancelAll()
             let box = boxHolder.withLock { $0 }
             box?.resume(with: .failure(CancellationError()))
         }

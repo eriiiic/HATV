@@ -14,7 +14,7 @@ struct LovelaceViewCanvas: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            if let headerCard = viewConfig.headerCard, headerCard.isVisible(using: store.entity(for:)) {
+            if let headerCard = viewConfig.headerCard, headerCard.isVisible(using: store.entity(for:), currentUserID: store.currentUserID) {
                 LovelaceCardRouterView(card: headerCard, store: store)
             }
 
@@ -42,7 +42,7 @@ struct LovelaceViewCanvas: View {
     private var sectionsCanvas: some View {
         let visibleSections = viewConfig.sections.filter { section in
             section.isVisible(using: store.entity(for:))
-                && (section.cards.contains(where: { $0.isVisible(using: store.entity(for:)) })
+                && (section.cards.contains(where: { $0.isVisible(using: store.entity(for:), currentUserID: store.currentUserID) })
                     || section.badges.contains(where: { $0.isVisible(using: store.entity(for:)) }))
         }
         let sectionRows = LovelaceLayoutEngine.packSectionRows(
@@ -68,7 +68,7 @@ struct LovelaceViewCanvas: View {
 
     @ViewBuilder
     private func sectionContainer(section: LovelaceSectionConfig) -> some View {
-        let visibleCards = section.cards.filter { $0.isVisible(using: store.entity(for:)) }
+        let visibleCards = section.cards.filter { $0.isVisible(using: store.entity(for:), currentUserID: store.currentUserID) }
         let cardRows = LovelaceLayoutEngine.packSectionCardRows(cards: visibleCards)
 
         let inner = VStack(alignment: .leading, spacing: HATVMetrics.gridSpacing) {

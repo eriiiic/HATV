@@ -1,3 +1,4 @@
+import AVFAudio
 import AVFoundation
 import Foundation
 import HATVDesignSystem
@@ -104,6 +105,8 @@ final class AppStore {
         }
     }
     var floors: [HAFloor] = []
+    var labels: [HALabel] = []
+    var currentUserID: String?
     var devices: [HADevice] = [] {
         didSet { rebuildRegistryIndexes() }
     }
@@ -131,10 +134,15 @@ final class AppStore {
     var pipAlertsEnabled: Bool = true
     var activeCameraPiP: CameraPiPAlert?
     var ambientShowCameras: Bool = true
+    var ambientIdleTimeoutMinutes: Int = 0
+    var topShelfDisplayStyle: HATVTopShelfDisplayStyle = .sectioned
     var lovelaceConfig: LovelaceDashboardConfig?
     var selectedViewIndex: Int = 0
     var subviewIndexStack: [Int] = []
     var isLoadingDashboard = false
+
+    // Global hardware video decoder budget coordinator (max 4 simultaneous live streams)
+    let cameraCoordinator = CameraStreamCoordinator(maxSimultaneousStreams: 4)
 
     // On-demand feature caches
     var cameraPreviewURLs: [String: URL] = [:]
@@ -226,6 +234,7 @@ final class AppStore {
     @ObservationIgnored let imageCache: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
         cache.countLimit = 96
+        cache.totalCostLimit = 80 * 1024 * 1024
         return cache
     }()
     @ObservationIgnored private var hasBootstrapped = false
@@ -237,10 +246,14 @@ final class AppStore {
     @ObservationIgnored private var inFlightImages: [String: Task<UIImage?, Never>] = [:]
     @ObservationIgnored private var cacheTimestamps: [String: Date] = [:]
     @ObservationIgnored var topShelfSyncTask: Task<Void, Never>?
+    @ObservationIgnored var topShelfThumbnailRevision: Int = 0
     @ObservationIgnored var lastSyncedTopShelfSnapshot: HATVTopShelfSnapshot?
     @ObservationIgnored var modelContext: ModelContext?
     @ObservationIgnored var pendingDeepLink: HATVDeepLink?
     @ObservationIgnored private var ttsPlayer: AVPlayer?
+    @ObservationIgnored private var ttsEndObserver: Any?
+    @ObservationIgnored private var pendingEntitySnapshot: [String: HAEntitySnapshot]?
+    @ObservationIgnored private var entityCoalesceTask: Task<Void, Never>?
 
     // Precomputed O(1) registry lookup indexes rebuilt when areas/devices/entityRegistry change
     @ObservationIgnored private var areaByID: [String: HAArea] = [:]
@@ -267,13 +280,61 @@ final class AppStore {
         }
         self.session.onEntitiesUpdated = { [weak self] updated in
             guard let self else { return }
-            let previous = self.entities
-            guard updated != previous else { return }
-            self.entities = updated
-            self.entitiesRevision &+= 1
-            self.checkDoorbellAndMotionPiPTriggers(previous: previous, updated: updated)
-            self.scheduleTopShelfSync()
+            self.enqueueEntitiesUpdate(updated)
         }
+    }
+
+    private func enqueueEntitiesUpdate(_ updated: [String: HAEntitySnapshot]) {
+        // First load applies immediately without coalescing delay
+        if entities.isEmpty {
+            applyEntitiesUpdate(updated)
+            return
+        }
+        pendingEntitySnapshot = updated
+        guard entityCoalesceTask == nil else { return }
+        entityCoalesceTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard let self else { return }
+            self.entityCoalesceTask = nil
+            if let latest = self.pendingEntitySnapshot {
+                self.pendingEntitySnapshot = nil
+                self.applyEntitiesUpdate(latest)
+            }
+        }
+    }
+
+    private func applyEntitiesUpdate(_ updated: [String: HAEntitySnapshot]) {
+        let previous = self.entities
+        guard updated != previous else { return }
+
+        // Compute delta for incremental JavaScriptCore `__states` patching
+        var changed: [HAEntitySnapshot] = []
+        var removed: [String] = []
+        if !previous.isEmpty {
+            for (eid, snap) in updated {
+                if previous[eid] != snap {
+                    changed.append(snap)
+                }
+            }
+            if updated.count < previous.count || changed.count < 50 {
+                for eid in previous.keys where updated[eid] == nil {
+                    removed.append(eid)
+                }
+            }
+        }
+
+        self.entities = updated
+        self.entitiesRevision &+= 1
+        if !previous.isEmpty && (!changed.isEmpty || !removed.isEmpty) {
+            ButtonCardJSEvaluator.patchCachedStates(
+                changed: changed,
+                removed: removed,
+                totalEntityCount: updated.count,
+                revision: self.entitiesRevision
+            )
+        }
+        self.checkDoorbellAndMotionPiPTriggers(previous: previous, updated: updated)
+        self.scheduleTopShelfSync()
     }
 
     // MARK: - Computed Helpers
@@ -431,7 +492,8 @@ final class AppStore {
                   let uiImage = UIImage(data: data) else {
                 return nil
             }
-            self.imageCache.setObject(uiImage, forKey: rawSource as NSString)
+            let pixelCost = max(1, Int(uiImage.size.width * uiImage.scale * uiImage.size.height * uiImage.scale * 4))
+            self.imageCache.setObject(uiImage, forKey: rawSource as NSString, cost: pixelCost)
             return uiImage
         }
         inFlightImages[rawSource] = task
@@ -709,6 +771,39 @@ final class AppStore {
 
     private func markCacheFresh(_ key: String) {
         cacheTimestamps[key] = Date()
+        pruneFeatureCachesIfNeeded()
+    }
+
+    private func pruneFeatureCachesIfNeeded() {
+        let maxEntries = 64
+        if historyCache.count > maxEntries {
+            let excess = historyCache.count - maxEntries
+            for k in Array(historyCache.keys.prefix(excess)) { historyCache.removeValue(forKey: k) }
+        }
+        if stateSegmentsCache.count > maxEntries {
+            let excess = stateSegmentsCache.count - maxEntries
+            for k in Array(stateSegmentsCache.keys.prefix(excess)) { stateSegmentsCache.removeValue(forKey: k) }
+        }
+        if weatherForecastCache.count > maxEntries {
+            let excess = weatherForecastCache.count - maxEntries
+            for k in Array(weatherForecastCache.keys.prefix(excess)) { weatherForecastCache.removeValue(forKey: k) }
+        }
+        if logbookCache.count > maxEntries {
+            let excess = logbookCache.count - maxEntries
+            for k in Array(logbookCache.keys.prefix(excess)) { logbookCache.removeValue(forKey: k) }
+        }
+        if todoCache.count > maxEntries {
+            let excess = todoCache.count - maxEntries
+            for k in Array(todoCache.keys.prefix(excess)) { todoCache.removeValue(forKey: k) }
+        }
+        if calendarCache.count > maxEntries {
+            let excess = calendarCache.count - maxEntries
+            for k in Array(calendarCache.keys.prefix(excess)) { calendarCache.removeValue(forKey: k) }
+        }
+        if cacheTimestamps.count > 256 {
+            let sortedOldest = cacheTimestamps.sorted { $0.value < $1.value }.prefix(cacheTimestamps.count - 200)
+            for (k, _) in sortedOldest { cacheTimestamps.removeValue(forKey: k) }
+        }
     }
 
     // MARK: - Lifecycle & Server Management
@@ -927,6 +1022,18 @@ final class AppStore {
             "hatv.theme.color.",
             "hatv.theme.server.",
             "hatv.theme.textscale.",
+            "hatv.theme.pinnedWallpaper.",
+            "hatv.theme.discoveredWallpapers.",
+            "hatv.theme.glassOpacity.",
+            "hatv.theme.dimming.",
+            "hatv.camera.defaultLive.",
+            "hatv.camera.snapInterval.",
+            "hatv.camera.highRes1080p.",
+            "hatv.camera.preferWebRTC.",
+            "hatv.pip.enabled.",
+            "hatv.ambient.showCameras.",
+            "hatv.ambient.idleMinutes.",
+            "hatv.topshelf.style.",
         ]
         for prefix in prefixes {
             defaults.removeObject(forKey: prefix + serverID)
@@ -1016,6 +1123,28 @@ final class AppStore {
         } else {
             ambientShowCameras = true
         }
+        ambientIdleTimeoutMinutes = defaults.integer(forKey: "hatv.ambient.idleMinutes.\(serverID)")
+        if let styleRaw = defaults.string(forKey: "hatv.topshelf.style.\(serverID)"),
+           let style = HATVTopShelfDisplayStyle(rawValue: styleRaw) {
+            topShelfDisplayStyle = style
+        } else {
+            topShelfDisplayStyle = .sectioned
+        }
+    }
+
+    func setTopShelfDisplayStyle(_ style: HATVTopShelfDisplayStyle) {
+        topShelfDisplayStyle = style
+        if let serverID = activeServer?.id {
+            defaults.set(style.rawValue, forKey: "hatv.topshelf.style.\(serverID)")
+        }
+        syncTopShelfSnapshot()
+    }
+
+    func setAmbientIdleTimeoutMinutes(_ minutes: Int) {
+        ambientIdleTimeoutMinutes = max(0, minutes)
+        if let serverID = activeServer?.id {
+            defaults.set(ambientIdleTimeoutMinutes, forKey: "hatv.ambient.idleMinutes.\(serverID)")
+        }
     }
 
     private func selectReachableURL(for profile: ServerProfile, token: String) async -> URL? {
@@ -1078,6 +1207,8 @@ final class AppStore {
         async let themesTask = try? session.fetchThemes()
         async let areasTask = try? session.fetchAreas()
         async let floorsTask = try? session.fetchFloors()
+        async let labelsTask = try? session.fetchLabels()
+        async let userTask = session.fetchCurrentUserID()
         async let devicesTask = try? session.fetchDevices()
         async let registryTask = try? session.fetchEntityRegistry()
         async let pipelinesTask = try? session.fetchAssistPipelines()
@@ -1098,6 +1229,12 @@ final class AppStore {
         if let fetchedFloors = await floorsTask {
             floors = fetchedFloors.sorted { ($0.level ?? 0) < ($1.level ?? 0) }
         }
+        if let fetchedLabels = await labelsTask {
+            labels = fetchedLabels.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        }
+        if let uid = await userTask {
+            currentUserID = uid
+        }
         if let fetchedDevices = await devicesTask {
             devices = fetchedDevices
         }
@@ -1110,6 +1247,11 @@ final class AppStore {
             if selectedPipelineID == nil {
                 selectedPipelineID = fetchedPipelines.first(where: \.isPreferred)?.id ?? fetchedPipelines.first?.id
             }
+        }
+
+        // Refresh Top Shelf camera thumbnails in the background even when WebRTC is the primary live player
+        Task { [weak self] in
+            await self?.refreshTopShelfCameraThumbnails()
         }
 
         // 1. Honor explicit user dashboard choice saved in HATV
@@ -1292,12 +1434,16 @@ final class AppStore {
     }
 
     func selectPrimaryView(index: Int) {
+        if selectedViewIndex != index || !subviewIndexStack.isEmpty {
+            cancelAllTemplateSubscriptions()
+        }
         subviewIndexStack = []
         selectedViewIndex = index
     }
 
     func navigateBackFromSubview() {
         if !subviewIndexStack.isEmpty {
+            cancelAllTemplateSubscriptions()
             subviewIndexStack.removeLast()
         }
     }
@@ -1387,6 +1533,7 @@ final class AppStore {
             ($0.path?.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased() == cleaned)
                 || $0.title.lowercased() == cleaned
         }) {
+            cancelAllTemplateSubscriptions()
             if views[index].isSubview {
                 if subviewIndexStack.last != index {
                     subviewIndexStack.append(index)
@@ -1586,6 +1733,18 @@ final class AppStore {
         guard !isCacheFresh(cacheKey, ttl: 120) else { return }
         markCacheFresh(cacheKey)
         HATVTopShelfStore.writeCameraThumbnail(data, for: entityID)
+        topShelfThumbnailRevision &+= 1
+        scheduleTopShelfSync()
+    }
+
+    /// Lightweight background refresh for Top Shelf camera thumbnails so Apple TV's Home Screen
+    /// stays fresh even when live views use WebRTC instead of JPEG snapshots.
+    func refreshTopShelfCameraThumbnails() async {
+        let targetCameras = favoriteCameras.isEmpty ? Array(visibleCameras.prefix(4)) : Array(favoriteCameras.prefix(4))
+        for cam in targetCameras {
+            guard !Task.isCancelled else { return }
+            _ = await fetchCameraSnapshotData(for: cam.entityID)
+        }
     }
 
     func fetchCameraHLSStreamURL(for entityID: String) async -> URL? {
@@ -1993,16 +2152,38 @@ final class AppStore {
     }
 
     private func playAssistTTS(from url: URL) {
-        ttsPlayer?.pause()
+        stopAssistTTSPlayback()
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+        try? AVAudioSession.sharedInstance().setActive(true)
         let item = AVPlayerItem(url: url)
         let player = AVPlayer(playerItem: item)
         ttsPlayer = player
+        ttsEndObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: item,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.stopAssistTTSPlayback()
+            }
+        }
         player.play()
     }
 
+    private func stopAssistTTSPlayback() {
+        if let observer = ttsEndObserver {
+            NotificationCenter.default.removeObserver(observer)
+            ttsEndObserver = nil
+        }
+        if ttsPlayer != nil {
+            ttsPlayer?.pause()
+            ttsPlayer = nil
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
+    }
+
     func clearAssistConversation() {
-        ttsPlayer?.pause()
-        ttsPlayer = nil
+        stopAssistTTSPlayback()
         assistMessages = []
         assistConversationID = nil
     }

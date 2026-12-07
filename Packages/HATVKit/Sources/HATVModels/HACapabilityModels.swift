@@ -207,6 +207,13 @@ public struct HAEnergyPrefs: Equatable, Hashable, Sendable {
     public let batteryToIDs: [String]
     public let gasIDs: [String]
     public let waterIDs: [String]
+    public let gridCostIDs: [String]
+    public let gridCompensationIDs: [String]
+    public let gasCostIDs: [String]
+    public let waterCostIDs: [String]
+    public let energyPriceEntityIDs: [String: String]
+    public let staticEnergyPrices: [String: Double]
+    public let co2SignalEntityID: String?
     public let deviceConsumption: [HAEnergyDeviceSource]
 
     public init(
@@ -217,6 +224,13 @@ public struct HAEnergyPrefs: Equatable, Hashable, Sendable {
         batteryToIDs: [String] = [],
         gasIDs: [String] = [],
         waterIDs: [String] = [],
+        gridCostIDs: [String] = [],
+        gridCompensationIDs: [String] = [],
+        gasCostIDs: [String] = [],
+        waterCostIDs: [String] = [],
+        energyPriceEntityIDs: [String: String] = [:],
+        staticEnergyPrices: [String: Double] = [:],
+        co2SignalEntityID: String? = nil,
         deviceConsumption: [HAEnergyDeviceSource] = []
     ) {
         self.gridConsumptionIDs = gridConsumptionIDs
@@ -226,6 +240,13 @@ public struct HAEnergyPrefs: Equatable, Hashable, Sendable {
         self.batteryToIDs = batteryToIDs
         self.gasIDs = gasIDs
         self.waterIDs = waterIDs
+        self.gridCostIDs = gridCostIDs
+        self.gridCompensationIDs = gridCompensationIDs
+        self.gasCostIDs = gasCostIDs
+        self.waterCostIDs = waterCostIDs
+        self.energyPriceEntityIDs = energyPriceEntityIDs
+        self.staticEnergyPrices = staticEnergyPrices
+        self.co2SignalEntityID = co2SignalEntityID
         self.deviceConsumption = deviceConsumption
     }
 
@@ -237,6 +258,11 @@ public struct HAEnergyPrefs: Equatable, Hashable, Sendable {
             + batteryToIDs
             + gasIDs
             + waterIDs
+            + gridCostIDs
+            + gridCompensationIDs
+            + gasCostIDs
+            + waterCostIDs
+            + (co2SignalEntityID.map { [$0] } ?? [])
             + deviceConsumption.map(\.statConsumption)
         return Array(Set(combined)).sorted()
     }

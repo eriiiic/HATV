@@ -52,6 +52,29 @@ struct EnergyTabView: View {
             : 0
 
         let liveWatts = netLiveGridOrHomeWatts
+        let netEnergyCost: Double? = {
+            guard let prefs else { return nil }
+            let directCost = sumRawResourceSeries(ids: prefs.gridCostIDs + prefs.gasCostIDs + prefs.waterCostIDs, hours: hours)
+            let directComp = sumRawResourceSeries(ids: prefs.gridCompensationIDs, hours: hours)
+            if !prefs.gridCostIDs.isEmpty || !prefs.gasCostIDs.isEmpty || !prefs.waterCostIDs.isEmpty {
+                return max(0, directCost - directComp)
+            }
+            // Fallback to configured unit tariff price * imported kWh
+            if let firstGrid = prefs.gridConsumptionIDs.first {
+                let unitPrice: Double? = prefs.energyPriceEntityIDs[firstGrid].flatMap { store.entity(for: $0)?.numericState }
+                    ?? prefs.staticEnergyPrices[firstGrid]
+                if let unitPrice, unitPrice > 0, gridImported > 0 {
+                    return gridImported * unitPrice
+                }
+            }
+            return nil
+        }()
+        let co2LowCarbonPct: Int? = {
+            if let id = prefs?.co2SignalEntityID, let val = store.entity(for: id)?.numericState {
+                return Int(min(100, max(0, 100.0 - val)).rounded())
+            }
+            return nil
+        }()
         let hasAnyEnergyConfig = !(prefs?.allStatisticIDs.isEmpty ?? true)
         let hasAnyEnergySensors = store.entities.values.contains {
             $0.domain == .sensor && ["energy", "power"].contains($0.deviceClass ?? "") && !$0.isUnavailable
@@ -75,6 +98,23 @@ struct EnergyTabView: View {
                                 title: formatWatts(liveWatts),
                                 symbolName: "bolt.fill",
                                 tint: .haActiveAmber
+                            )
+                        }
+
+                        if let netEnergyCost, netEnergyCost > 0.005 {
+                            let currency = prefs?.gridCostIDs.first.flatMap { store.entity(for: $0)?.unitOfMeasurement } ?? "$"
+                            HATVStatusPill(
+                                title: "\(netEnergyCost.formatted(.number.precision(.fractionLength(2)))) \(currency)",
+                                symbolName: "banknote.fill",
+                                tint: .haPrimary
+                            )
+                        }
+
+                        if let co2LowCarbonPct {
+                            HATVStatusPill(
+                                title: "\(co2LowCarbonPct)% Low-CO₂",
+                                symbolName: "leaf.fill",
+                                tint: .haSuccess
                             )
                         }
 

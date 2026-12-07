@@ -14,8 +14,15 @@ enum TopShelfRenderer {
         var cameraSnapshotURL: URL? = nil
     }
 
-    static func makeContent(from snapshot: HATVTopShelfSnapshot?) -> TVTopShelfSectionedContent {
+    static func makeContent(from snapshot: HATVTopShelfSnapshot?) -> any TVTopShelfContent {
         var generatedFiles: Set<String> = []
+
+        if let snapshot, snapshot.displayStyle == .carousel {
+            let items = carouselItems(from: snapshot, keepingFiles: &generatedFiles)
+            pruneStaleImages(keeping: generatedFiles)
+            return TVTopShelfCarouselContent(style: .details, items: items)
+        }
+
         let quickSection = TVTopShelfItemCollection(items: quickAccessItems(from: snapshot, keepingFiles: &generatedFiles))
         quickSection.title = "Home Assistant"
 
@@ -29,6 +36,62 @@ enum TopShelfRenderer {
 
         pruneStaleImages(keeping: generatedFiles)
         return TVTopShelfSectionedContent(sections: sections)
+    }
+
+    private static func carouselItems(
+        from snapshot: HATVTopShelfSnapshot,
+        keepingFiles: inout Set<String>
+    ) -> [TVTopShelfCarouselItem] {
+        var specs: [CardSpec] = [
+            CardSpec(
+                id: "hero-home",
+                eyebrow: "HOME ASSISTANT",
+                title: snapshot.locationName,
+                subtitle: "\(snapshot.lightsOnCount) lights · \(snapshot.activeClimateCount) climate · \(snapshot.activeMediaCount) media",
+                symbolName: "house.fill",
+                accent: UIColor(red: 0.01, green: 0.66, blue: 0.96, alpha: 1),
+                deepLink: .dashboards
+            ),
+            CardSpec(
+                id: "hero-ambient",
+                eyebrow: "LIVING ROOM",
+                title: "Ambient Display",
+                subtitle: "Clock, weather & live home status",
+                symbolName: "moon.stars.fill",
+                accent: UIColor(red: 0.22, green: 0.68, blue: 0.96, alpha: 1),
+                deepLink: .ambient
+            ),
+        ]
+
+        for camera in snapshot.favoriteCameras.prefix(4) {
+            specs.append(
+                CardSpec(
+                    id: "hero-camera-\(camera.entityID)",
+                    eyebrow: "LIVE CAMERA",
+                    title: camera.title,
+                    subtitle: camera.areaName ?? "Select to open fullscreen live stream",
+                    symbolName: "video.fill",
+                    accent: UIColor(red: 0.09, green: 0.74, blue: 0.95, alpha: 1),
+                    deepLink: .camera(entityID: camera.entityID),
+                    cameraSnapshotURL: HATVTopShelfStore.cameraSnapshotFileURL(for: camera.entityID)
+                )
+            )
+        }
+
+        return specs.map { spec in
+            let item = TVTopShelfCarouselItem(identifier: spec.id)
+            item.title = spec.title
+            item.summary = spec.subtitle
+            item.contextTitle = spec.eyebrow
+            let action = TVTopShelfAction(url: spec.deepLink.url)
+            item.playAction = action
+            item.displayAction = action
+            if let imageURL = renderCardImage(spec: spec, keepingFiles: &keepingFiles) {
+                item.setImageURL(imageURL, for: .screenScale1x)
+                item.setImageURL(imageURL, for: .screenScale2x)
+            }
+            return item
+        }
     }
 
     private static func quickAccessItems(

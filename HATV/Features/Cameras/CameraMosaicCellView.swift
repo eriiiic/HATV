@@ -24,15 +24,27 @@ struct CameraMosaicCellView: View {
     @State private var statusCancellable: AnyCancellable?
     @State private var hlsFailed = false
 
+    private var coordinatorToken: String {
+        "mosaic-\(cameraID)"
+    }
+
+    private var hasDecoderSlot: Bool {
+        store.cameraCoordinator.hasSlot(token: coordinatorToken)
+    }
+
+    private var effectiveLive: Bool {
+        preferLiveHLS && hasDecoderSlot
+    }
+
     private var shouldUseWebRTC: Bool {
-        preferLiveHLS && store.cameraPreferWebRTC && webrtcState != .failed
+        effectiveLive && store.cameraPreferWebRTC && webrtcState != .failed
     }
 
     var body: some View {
         let entity = store.entity(for: cameraID)
         let areaName = store.areaName(for: cameraID)
         let isWebRTCConnected = shouldUseWebRTC && webrtcState == .connected
-        let isHLSActive = !shouldUseWebRTC && preferLiveHLS && !hlsFailed && player != nil
+        let isHLSActive = !shouldUseWebRTC && effectiveLive && !hlsFailed && player != nil
         let isLiveActive = isWebRTCConnected || isHLSActive
 
         Button(action: onSelect) {
@@ -151,20 +163,37 @@ struct CameraMosaicCellView: View {
                 )
             }
         }
-        .task(id: "\(cameraID)#\(preferLiveHLS)#\(store.cameraPreferWebRTC)#\(webrtcState == .failed)") {
-            guard !shouldUseWebRTC else {
+        .onAppear {
+            if preferLiveHLS {
+                store.cameraCoordinator.acquire(token: coordinatorToken, priority: .mosaic)
+            }
+        }
+        .onChange(of: preferLiveHLS) { _, live in
+            if live {
+                store.cameraCoordinator.acquire(token: coordinatorToken, priority: .mosaic)
+            } else {
+                store.cameraCoordinator.release(token: coordinatorToken)
+            }
+        }
+        .task(id: "\(cameraID)#\(effectiveLive)#\(store.cameraPreferWebRTC)#\(webrtcState == .failed)") {
+            guard effectiveLive, !shouldUseWebRTC else {
                 tearDownPlayer()
                 return
             }
             await configureStream()
         }
-        .onChange(of: cameraID) { _, _ in
+        .onChange(of: cameraID) { oldID, _ in
+            store.cameraCoordinator.release(token: "mosaic-\(oldID)")
+            if preferLiveHLS {
+                store.cameraCoordinator.acquire(token: coordinatorToken, priority: .mosaic)
+            }
             webrtcState = .connecting
         }
         .onChange(of: isAudioEnabled) { _, enabled in
             player?.isMuted = !enabled
         }
         .onDisappear {
+            store.cameraCoordinator.release(token: coordinatorToken)
             tearDownPlayer()
         }
     }

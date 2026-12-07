@@ -20,6 +20,18 @@ public struct HATVTopShelfCameraItem: Codable, Identifiable, Equatable, Hashable
     }
 }
 
+public enum HATVTopShelfDisplayStyle: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
+    case sectioned
+    case carousel
+
+    public var displayName: String {
+        switch self {
+        case .sectioned: "Sectioned Grid"
+        case .carousel: "Full-Bleed Carousel"
+        }
+    }
+}
+
 public struct HATVTopShelfSnapshot: Codable, Equatable, Sendable {
     public let locationName: String
     public let dashboardTitle: String?
@@ -28,6 +40,8 @@ public struct HATVTopShelfSnapshot: Codable, Equatable, Sendable {
     public let activeMediaCount: Int
     public let totalCamerasCount: Int
     public let favoriteCameras: [HATVTopShelfCameraItem]
+    public let displayStyle: HATVTopShelfDisplayStyle
+    public let thumbnailRevision: Int
     public let updatedAt: Date
 
     public init(
@@ -38,6 +52,8 @@ public struct HATVTopShelfSnapshot: Codable, Equatable, Sendable {
         activeMediaCount: Int,
         totalCamerasCount: Int,
         favoriteCameras: [HATVTopShelfCameraItem],
+        displayStyle: HATVTopShelfDisplayStyle = .sectioned,
+        thumbnailRevision: Int = 0,
         updatedAt: Date = .now
     ) {
         self.locationName = locationName
@@ -47,8 +63,30 @@ public struct HATVTopShelfSnapshot: Codable, Equatable, Sendable {
         self.activeMediaCount = activeMediaCount
         self.totalCamerasCount = totalCamerasCount
         self.favoriteCameras = favoriteCameras
+        self.displayStyle = displayStyle
+        self.thumbnailRevision = thumbnailRevision
         self.updatedAt = updatedAt
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case locationName, dashboardTitle, lightsOnCount, activeClimateCount, activeMediaCount
+        case totalCamerasCount, favoriteCameras, displayStyle, thumbnailRevision, updatedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        locationName = try c.decode(String.self, forKey: .locationName)
+        dashboardTitle = try c.decodeIfPresent(String.self, forKey: .dashboardTitle)
+        lightsOnCount = try c.decode(Int.self, forKey: .lightsOnCount)
+        activeClimateCount = try c.decode(Int.self, forKey: .activeClimateCount)
+        activeMediaCount = try c.decode(Int.self, forKey: .activeMediaCount)
+        totalCamerasCount = try c.decode(Int.self, forKey: .totalCamerasCount)
+        favoriteCameras = try c.decode([HATVTopShelfCameraItem].self, forKey: .favoriteCameras)
+        displayStyle = try c.decodeIfPresent(HATVTopShelfDisplayStyle.self, forKey: .displayStyle) ?? .sectioned
+        thumbnailRevision = try c.decodeIfPresent(Int.self, forKey: .thumbnailRevision) ?? 0
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? .now
+    }
+
     public static func == (lhs: HATVTopShelfSnapshot, rhs: HATVTopShelfSnapshot) -> Bool {
         lhs.locationName == rhs.locationName
             && lhs.dashboardTitle == rhs.dashboardTitle
@@ -57,6 +95,8 @@ public struct HATVTopShelfSnapshot: Codable, Equatable, Sendable {
             && lhs.activeMediaCount == rhs.activeMediaCount
             && lhs.totalCamerasCount == rhs.totalCamerasCount
             && lhs.favoriteCameras == rhs.favoriteCameras
+            && lhs.displayStyle == rhs.displayStyle
+            && lhs.thumbnailRevision == rhs.thumbnailRevision
     }
 }
 

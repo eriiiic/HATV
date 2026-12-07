@@ -228,8 +228,20 @@ private struct AdvancedCameraFeedRowView: View {
     @State private var isLoadingStream = false
     @State private var statusCancellable: AnyCancellable?
 
+    private var coordinatorToken: String {
+        "card-\(card.id)-\(item.entityID)"
+    }
+
+    private var hasDecoderSlot: Bool {
+        store.cameraCoordinator.hasSlot(token: coordinatorToken)
+    }
+
+    private var effectiveLiveMode: Bool {
+        isLiveMode && hasDecoderSlot
+    }
+
     private var shouldUseWebRTC: Bool {
-        isLiveMode && store.cameraPreferWebRTC && webrtcState != .failed
+        effectiveLiveMode && store.cameraPreferWebRTC && webrtcState != .failed
     }
 
     var body: some View {
@@ -237,12 +249,13 @@ private struct AdvancedCameraFeedRowView: View {
         let activeTriggers = triggeredSensorNames(for: item)
         let isOffline = entity?.isUnavailable == true
         let isWebRTCConnected = shouldUseWebRTC && webrtcState == .connected
+        let isWebRTCConnecting = shouldUseWebRTC && webrtcState == .connecting
         let statusColor: Color = isOffline
             ? .haWarning
-            : (isWebRTCConnected ? .haSuccess : ((isLiveMode && !streamFailed) ? .haSuccess : .haPrimary))
+            : (isWebRTCConnected ? .haSuccess : (isWebRTCConnecting ? .haActiveAmber : ((effectiveLiveMode && !streamFailed) ? .haSuccess : .haPrimary)))
         let statusText: String = isOffline
             ? "OFFLINE"
-            : (isWebRTCConnected ? "WEBRTC" : ((isLiveMode && !streamFailed) ? "HLS" : "SNAP"))
+            : (isWebRTCConnected ? "WEBRTC" : (isWebRTCConnecting ? "WEBRTC..." : ((effectiveLiveMode && !streamFailed) ? "HLS" : "SNAP")))
         let resolvedTitle = item.customTitle.flatMap { store.displayTemplateText($0) }
             ?? entity?.friendlyName
             ?? (totalCameras == 1 ? store.displayTemplateText(card.title) : nil)
@@ -274,7 +287,7 @@ private struct AdvancedCameraFeedRowView: View {
                                     webrtcState = newState
                                 }
                             }
-                        } else if isLiveMode, !streamFailed, let player {
+                        } else if effectiveLiveMode, !streamFailed, let player {
                             ZStack {
                                 if !isStreamReady {
                                     LiveCameraSnapshotView(entityID: item.entityID, store: store, refreshInterval: 0)
@@ -400,8 +413,20 @@ private struct AdvancedCameraFeedRowView: View {
                 }
             }
         }
-        .task(id: "\(item.entityID)#\(isLiveMode)#\(store.cameraPreferWebRTC)#\(webrtcState == .failed)") {
-            if !isLiveMode {
+        .onAppear {
+            if isLiveMode {
+                store.cameraCoordinator.acquire(token: coordinatorToken, priority: .card)
+            }
+        }
+        .onChange(of: isLiveMode) { _, live in
+            if live {
+                store.cameraCoordinator.acquire(token: coordinatorToken, priority: .card)
+            } else {
+                store.cameraCoordinator.release(token: coordinatorToken)
+            }
+        }
+        .task(id: "\(item.entityID)#\(effectiveLiveMode)#\(store.cameraPreferWebRTC)#\(webrtcState == .failed)") {
+            if !effectiveLiveMode {
                 tearDownPlayer()
                 return
             }
@@ -418,6 +443,7 @@ private struct AdvancedCameraFeedRowView: View {
             webrtcState = .connecting
         }
         .onDisappear {
+            store.cameraCoordinator.release(token: coordinatorToken)
             tearDownPlayer()
         }
     }

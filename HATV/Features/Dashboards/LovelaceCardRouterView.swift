@@ -17,7 +17,9 @@ struct LovelaceCardRouterView: View {
                 backgroundPreset: parentTheme.backgroundPreset,
                 colorPreset: parentTheme.colorPreset,
                 serverTheme: $0,
-                textScale: parentTheme.textScale
+                textScale: parentTheme.textScale,
+                cardGlassOpacityOverride: parentTheme.cardGlassOpacityOverride,
+                wallpaperDimming: parentTheme.wallpaperDimming
             )
         } ?? parentTheme
 
@@ -34,6 +36,9 @@ struct LovelaceCardRouterView: View {
         case .buttonCard:
             ButtonCardView(card: card, store: store)
 
+        case .bubbleCard:
+            BubbleCardView(card: card, store: store)
+
         case .washDataHero:
             WashDataHeroCardView(card: card, store: store)
 
@@ -47,7 +52,7 @@ struct LovelaceCardRouterView: View {
              .mushroomEntity, .mushroomLight, .mushroomFan, .mushroomCover,
              .mushroomLock, .mushroomAlarmPanel, .mushroomPerson, .mushroomHumidifier,
              .mushroomNumber, .mushroomSelect, .mushroomVacuum, .mushroomUpdate,
-             .bubbleCard, .barCard:
+             .barCard:
             TileCardView(card: card, store: store)
 
         case .entity, .statistic, .clock:

@@ -8,6 +8,11 @@ import SwiftUI
 /// Floating Picture-in-Picture (PiP) alert card shown in the bottom-right corner whenever a doorbell
 /// or motion/person sensor triggers on Home Assistant, with sub-second WebRTC (and HLS/snapshot fallback).
 struct CameraPiPOverlayView: View {
+    enum PiPButton: Hashable {
+        case fullscreen
+        case dismiss
+    }
+
     let alert: AppStore.CameraPiPAlert
     @Bindable var store: AppStore
 
@@ -16,9 +21,18 @@ struct CameraPiPOverlayView: View {
     @State private var isStreamReady = false
     @State private var streamFailed = false
     @State private var statusCancellable: AnyCancellable?
+    @FocusState private var focusedButton: PiPButton?
+
+    private var coordinatorToken: String {
+        "pip-\(alert.id)"
+    }
+
+    private var hasDecoderSlot: Bool {
+        store.cameraCoordinator.hasSlot(token: coordinatorToken)
+    }
 
     private var shouldUseWebRTC: Bool {
-        store.cameraPreferWebRTC && webrtcState != .failed
+        hasDecoderSlot && store.cameraPreferWebRTC && webrtcState != .failed
     }
 
     var body: some View {
@@ -40,7 +54,7 @@ struct CameraPiPOverlayView: View {
                     ) { newState in
                         webrtcState = newState
                     }
-                } else if !streamFailed, let player {
+                } else if hasDecoderSlot, !streamFailed, let player {
                     ZStack {
                         if !isStreamReady {
                             LiveCameraSnapshotView(entityID: alert.cameraEntityID, store: store, refreshInterval: 0)
@@ -90,6 +104,7 @@ struct CameraPiPOverlayView: View {
                     Label("Fullscreen", systemImage: "arrow.up.left.and.arrow.down.right")
                 }
                 .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary, cornerRadius: 10))
+                .focused($focusedButton, equals: .fullscreen)
 
                 Button {
                     store.dismissCameraPiP()
@@ -97,10 +112,12 @@ struct CameraPiPOverlayView: View {
                     Image(systemName: "xmark")
                 }
                 .buttonStyle(HAPillButtonStyle(tint: .secondary, cornerRadius: 10))
+                .focused($focusedButton, equals: .dismiss)
                 .accessibilityLabel("Dismiss Camera Alert")
             }
             .padding(12)
             .background(Color(red: 0.09, green: 0.10, blue: 0.12).opacity(0.95))
+            .focusSection()
         }
         .frame(width: 480)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -111,14 +128,30 @@ struct CameraPiPOverlayView: View {
         .shadow(color: .black.opacity(0.55), radius: 24, y: 12)
         .padding(.trailing, 54)
         .padding(.bottom, 44)
-        .task(id: "\(alert.id)#\(webrtcState == .failed)") {
-            guard !shouldUseWebRTC else {
+        .focusSection()
+        .onAppear {
+            store.cameraCoordinator.acquire(token: coordinatorToken, priority: .pip)
+            focusedButton = .fullscreen
+        }
+        .onChange(of: alert.id) { oldID, _ in
+            store.cameraCoordinator.release(token: "pip-\(oldID)")
+            store.cameraCoordinator.acquire(token: coordinatorToken, priority: .pip)
+            webrtcState = .connecting
+            streamFailed = false
+            focusedButton = .fullscreen
+        }
+        .onExitCommand {
+            store.dismissCameraPiP()
+        }
+        .task(id: "\(alert.id)#\(webrtcState == .failed)#\(hasDecoderSlot)") {
+            guard hasDecoderSlot, !shouldUseWebRTC else {
                 tearDownPlayer()
                 return
             }
             await startLiveStream(for: alert.cameraEntityID)
         }
         .onDisappear {
+            store.cameraCoordinator.release(token: coordinatorToken)
             tearDownPlayer()
         }
     }
