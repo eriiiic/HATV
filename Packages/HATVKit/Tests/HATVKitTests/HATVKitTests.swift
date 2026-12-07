@@ -831,5 +831,104 @@ struct HATVKitTests {
         #expect(cached1 == cached2)
         #endif
     }
+
+    @Test("Button-card state blocks, user visibility, Bubble sub-buttons, Labels, and Top Shelf carousel")
+    func comprehensiveOverhaulCapabilities() throws {
+        // 1. custom:button-card `state:` conditional block matching
+        let fanSnap = HAEntitySnapshot(entityID: "fan.living", state: "on")
+        let stateCard = LovelaceCardConfig(
+            json: [
+                "type": .string("custom:button-card"),
+                "entity": .string("fan.living"),
+                "name": .string("Fan"),
+                "icon": .string("mdi:fan-off"),
+                "double_tap_action": .object(["action": .string("more-info")]),
+                "state": .array([
+                    .object([
+                        "value": .string("on"),
+                        "icon": .string("mdi:fan"),
+                        "color": .string("#4CAF50"),
+                        "spin": .bool(true),
+                    ]),
+                ]),
+            ],
+            idPrefix: "bc-state"
+        )
+        let stateEval = ButtonCardJSEvaluator.evaluateCard(
+            stateCard,
+            entities: ["fan.living": fanSnap],
+            areas: [],
+            entitiesRevision: 100
+        )
+        #expect(stateEval.icon == "mdi:fan")
+        #expect(stateEval.iconColor == "#4CAF50")
+        #expect(stateEval.spin == true)
+        #expect(stateCard.doubleTapAction != nil)
+
+        // 2. LovelaceVisibilityCondition `user` condition
+        let userCond = LovelaceVisibilityCondition.parse(from: .object([
+            "condition": .string("user"),
+            "users": .array([.string("user-admin-1")]),
+        ]))
+        #expect(userCond != nil)
+        #expect(userCond?.isSatisfied(using: { _ in nil }, currentUserID: "user-admin-1") == true)
+        #expect(userCond?.isSatisfied(using: { _ in nil }, currentUserID: "user-guest-2") == false)
+
+        // 3. Bubble Card `sub_button` & `slider`
+        let bubbleCard = LovelaceCardConfig(
+            json: [
+                "type": .string("custom:bubble-card"),
+                "card_type": .string("button"),
+                "button_type": .string("slider"),
+                "entity": .string("light.living"),
+                "sub_button": .array([
+                    .object([
+                        "entity": .string("switch.lamp"),
+                        "icon": .string("mdi:lamp"),
+                        "show_state": .bool(true),
+                    ]),
+                ]),
+            ],
+            idPrefix: "bubble-1"
+        )
+        #expect(bubbleCard.bubbleIsSlider == true)
+        #expect(bubbleCard.bubbleSubButtons.count == 1)
+        #expect(bubbleCard.bubbleSubButtons[0].entityID == "switch.lamp")
+        #expect(bubbleCard.bubbleSubButtons[0].showState == true)
+
+        // 4. Top Shelf carousel style & thumbnailRevision equality
+        let tsA = HATVTopShelfSnapshot(
+            locationName: "Home",
+            lightsOnCount: 2,
+            activeClimateCount: 1,
+            activeMediaCount: 0,
+            totalCamerasCount: 3,
+            favoriteCameras: [],
+            displayStyle: .carousel,
+            thumbnailRevision: 1
+        )
+        let tsB = HATVTopShelfSnapshot(
+            locationName: "Home",
+            lightsOnCount: 2,
+            activeClimateCount: 1,
+            activeMediaCount: 0,
+            totalCamerasCount: 3,
+            favoriteCameras: [],
+            displayStyle: .carousel,
+            thumbnailRevision: 2
+        )
+        #expect(tsA != tsB)
+        let encoded = try JSONEncoder().encode(tsA)
+        let decoded = try JSONDecoder().decode(HATVTopShelfSnapshot.self, from: encoded)
+        #expect(decoded == tsA)
+        #expect(decoded.displayStyle == .carousel)
+
+        // 5. HAArea primary sensors & labels + HALabel decoding
+        let areaJSON = #"{"area_id":"salon","name":"Salon","temperature_entity_id":"sensor.salon_temp","humidity_entity_id":"sensor.salon_hum","labels":["ground_floor"]}"#.data(using: .utf8)!
+        let decodedArea = try JSONDecoder().decode(HAArea.self, from: areaJSON)
+        #expect(decodedArea.temperatureEntityID == "sensor.salon_temp")
+        #expect(decodedArea.humidityEntityID == "sensor.salon_hum")
+        #expect(decodedArea.labels == ["ground_floor"])
+    }
 }
 

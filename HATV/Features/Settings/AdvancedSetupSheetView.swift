@@ -399,6 +399,49 @@ struct AdvancedSetupSheetView: View {
                             .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haAccent))
                         }
                     }
+
+                    Divider().overlay(Color.white.opacity(0.08))
+
+                    HStack(spacing: 16) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Ambient Idle Auto-Launch")
+                                .font(HATypography.cardTitle)
+                            Text("Automatically enter OLED-safe Ambient Display after inactivity.")
+                                .font(HATypography.caption)
+                                .foregroundStyle(Color.secondary)
+                        }
+                        Spacer()
+                        HStack(spacing: 8) {
+                            ForEach([(0, "Off"), (5, "5m"), (10, "10m"), (15, "15m"), (30, "30m")], id: \.0) { opt in
+                                Button(opt.1) {
+                                    store.setAmbientIdleTimeoutMinutes(opt.0)
+                                }
+                                .buttonStyle(HAPillButtonStyle(isSelected: store.ambientIdleTimeoutMinutes == opt.0, tint: .haPrimary))
+                            }
+                        }
+                    }
+
+                    Divider().overlay(Color.white.opacity(0.08))
+
+                    HStack(spacing: 16) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Apple TV Top Shelf Style")
+                                .font(HATypography.cardTitle)
+                            Text("Choose between the sectioned quick-access grid or full-bleed cinematic hero carousel on the Home Screen.")
+                                .font(HATypography.caption)
+                                .foregroundStyle(Color.secondary)
+                        }
+                        Spacer()
+                        HStack(spacing: 8) {
+                            ForEach(HATVTopShelfDisplayStyle.allCases, id: \.self) { style in
+                                Button(style.displayName) {
+                                    store.setTopShelfDisplayStyle(style)
+                                    statusBanner = "Top Shelf updated to \(style.displayName)."
+                                }
+                                .buttonStyle(HAPillButtonStyle(isSelected: store.topShelfDisplayStyle == style, tint: .haPrimary))
+                            }
+                        }
+                    }
                 }
             }
         }

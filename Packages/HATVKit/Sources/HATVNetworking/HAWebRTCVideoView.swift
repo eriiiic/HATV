@@ -22,6 +22,7 @@ public struct HAWebRTCVideoView: View {
     let onStateChange: @MainActor (HAWebRTCPlaybackState) -> Void
 
     @State private var controller = HAWebRTCStreamController()
+    @State private var reconnectToken: Int = 0
 
     public init(
         entityID: String,
@@ -39,7 +40,7 @@ public struct HAWebRTCVideoView: View {
 
     public var body: some View {
         HAWebRTCMetalRendererView(controller: controller, contentMode: contentMode)
-            .task(id: entityID) {
+            .task(id: "\(entityID)#\(reconnectToken)") {
                 await controller.start(
                     entityID: entityID,
                     session: session,
@@ -49,6 +50,9 @@ public struct HAWebRTCVideoView: View {
             }
             .onChange(of: isMuted) { _, muted in
                 controller.setMuted(muted)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+                reconnectToken &+= 1
             }
             .onDisappear {
                 controller.stop()
@@ -87,22 +91,35 @@ private final class HAWebRTCStreamController: NSObject {
         return LKRTCPeerConnectionFactory(encoderFactory: encoderFactory, decoderFactory: decoderFactory)
     }()
 
+    /// Tracks how many active WebRTC controllers currently hold audio playback active.
+    private static var activeAudioSessionCount: Int = 0
+
     private weak var videoView: LKRTCMTLVideoView?
     private var peerConnection: LKRTCPeerConnection?
     private var remoteVideoTrack: LKRTCVideoTrack?
     private var remoteAudioTrack: LKRTCAudioTrack?
     private var cancelOfferSubscription: (@Sendable () -> Void)?
     private var timeoutTask: Task<Void, Never>?
+    private var disconnectGraceTask: Task<Void, Never>?
 
     private var entityID: String = ""
     private weak var session: HAKitSessionClient?
     private var sessionID: String?
     private var isMuted: Bool = true
-    private var hasReportedTerminalState = false
+    private var holdsAudioSession: Bool = false
+    private var hasReportedConnected = false
+    private var hasReportedFailed = false
+    private var isICEConnected = false
     private var pendingLocalCandidates: [(candidate: String, sdpMid: String?, sdpMLineIndex: Int32)] = []
     private var pendingRemoteCandidates: [(candidate: String, sdpMid: String?, sdpMLineIndex: Int32)] = []
     private var hasRemoteDescription = false
     private var onStateChange: (@MainActor (HAWebRTCPlaybackState) -> Void)?
+
+    deinit {
+        MainActor.assumeIsolated {
+            stop()
+        }
+    }
 
     func attachVideoView(_ view: LKRTCMTLVideoView) {
         if videoView !== view {
@@ -119,10 +136,28 @@ private final class HAWebRTCStreamController: NSObject {
     func setMuted(_ muted: Bool) {
         isMuted = muted
         if !muted {
-            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-            try? AVAudioSession.sharedInstance().setActive(true)
+            acquireAudioSessionIfNeeded()
+        } else {
+            releaseAudioSessionIfNeeded()
         }
         remoteAudioTrack?.isEnabled = !muted
+    }
+
+    private func acquireAudioSessionIfNeeded() {
+        guard !holdsAudioSession else { return }
+        holdsAudioSession = true
+        Self.activeAudioSessionCount += 1
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+        try? AVAudioSession.sharedInstance().setActive(true)
+    }
+
+    private func releaseAudioSessionIfNeeded() {
+        guard holdsAudioSession else { return }
+        holdsAudioSession = false
+        Self.activeAudioSessionCount = max(0, Self.activeAudioSessionCount - 1)
+        if Self.activeAudioSessionCount == 0 {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
     }
 
     func start(
@@ -136,19 +171,27 @@ private final class HAWebRTCStreamController: NSObject {
         self.session = session
         self.isMuted = isMuted
         self.onStateChange = onStateChange
-        self.hasReportedTerminalState = false
+        self.hasReportedConnected = false
+        self.hasReportedFailed = false
+        self.isICEConnected = false
         self.hasRemoteDescription = false
+        if !isMuted {
+            acquireAudioSessionIfNeeded()
+        }
         onStateChange(.connecting)
 
-        // Start 5s connection watchdog so unsupported cameras fall back to HLS seamlessly
+        // Start 6s connection watchdog so unsupported/stalled cameras fall back to HLS seamlessly
         timeoutTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(5))
-            guard !Task.isCancelled, let self, !self.hasReportedTerminalState else { return }
+            try? await Task.sleep(for: .seconds(6))
+            guard !Task.isCancelled, let self, !self.hasReportedConnected, !self.hasReportedFailed else { return }
             self.failAndStop()
         }
 
         let iceServers = await session.fetchWebRTCICEServers(entityID: entityID)
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled else {
+            stop()
+            return
+        }
 
         let config = LKRTCConfiguration()
         config.sdpSemantics = .unifiedPlan
@@ -186,29 +229,41 @@ private final class HAWebRTCStreamController: NSObject {
 
         do {
             let offer = try await createOffer(on: pc, constraints: offerConstraints)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, self.peerConnection === pc else {
+                if Task.isCancelled { stop() }
+                return
+            }
             try await setLocalDescription(offer, on: pc)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, self.peerConnection === pc else {
+                if Task.isCancelled { stop() }
+                return
+            }
 
+            let pcBox = UncheckedRTCBox(value: pc)
             cancelOfferSubscription = session.subscribeWebRTCOffer(
                 entityID: entityID,
                 offerSDP: offer.sdp
             ) { [weak self] event in
                 Task { @MainActor [weak self] in
-                    self?.handleSignalingEvent(event)
+                    guard let self, self.peerConnection === pcBox.value else { return }
+                    self.handleSignalingEvent(event, for: pcBox.value)
                 }
             }
             if cancelOfferSubscription == nil {
                 failAndStop()
             }
         } catch {
-            failAndStop()
+            if self.peerConnection === pc {
+                failAndStop()
+            }
         }
     }
 
     func stop() {
         timeoutTask?.cancel()
         timeoutTask = nil
+        disconnectGraceTask?.cancel()
+        disconnectGraceTask = nil
         cancelOfferSubscription?()
         cancelOfferSubscription = nil
         if let view = videoView, let track = remoteVideoTrack {
@@ -223,25 +278,30 @@ private final class HAWebRTCStreamController: NSObject {
         pendingLocalCandidates.removeAll()
         pendingRemoteCandidates.removeAll()
         hasRemoteDescription = false
+        isICEConnected = false
+        releaseAudioSessionIfNeeded()
     }
 
     private func failAndStop() {
-        guard !hasReportedTerminalState else { return }
-        hasReportedTerminalState = true
+        guard !hasReportedFailed else { return }
+        hasReportedFailed = true
         let callback = onStateChange
         stop()
         callback?(.failed)
     }
 
-    private func markConnected() {
-        guard !hasReportedTerminalState else { return }
-        hasReportedTerminalState = true
+    private func markConnectedIfReady() {
+        guard isICEConnected, remoteVideoTrack != nil, !hasReportedConnected, !hasReportedFailed else { return }
+        hasReportedConnected = true
         timeoutTask?.cancel()
         timeoutTask = nil
+        disconnectGraceTask?.cancel()
+        disconnectGraceTask = nil
         onStateChange?(.connected)
     }
 
-    private func handleSignalingEvent(_ event: HAKitSessionClient.HAWebRTCOfferEvent) {
+    private func handleSignalingEvent(_ event: HAKitSessionClient.HAWebRTCOfferEvent, for pc: LKRTCPeerConnection) {
+        guard self.peerConnection === pc else { return }
         switch event {
         case .session(let id):
             sessionID = id
@@ -252,29 +312,34 @@ private final class HAWebRTCStreamController: NSObject {
             }
 
         case .answer(let sdp):
-            guard let pc = peerConnection else { return }
             let answerDesc = LKRTCSessionDescription(type: .answer, sdp: sdp)
+            let pcBox = UncheckedRTCBox(value: pc)
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self, self.peerConnection === pcBox.value else { return }
                 do {
-                    try await self.setRemoteDescription(answerDesc, on: pc)
+                    try await self.setRemoteDescription(answerDesc, on: pcBox.value)
+                    guard self.peerConnection === pcBox.value else { return }
                     self.hasRemoteDescription = true
                     let queuedRemote = self.pendingRemoteCandidates
                     self.pendingRemoteCandidates.removeAll()
                     for cand in queuedRemote {
                         let rtcCand = LKRTCIceCandidate(sdp: cand.candidate, sdpMLineIndex: cand.sdpMLineIndex, sdpMid: cand.sdpMid)
-                        try? await self.addRemoteCandidate(rtcCand, on: pc)
+                        try? await self.addRemoteCandidate(rtcCand, on: pcBox.value)
                     }
                 } catch {
-                    self.failAndStop()
+                    if self.peerConnection === pcBox.value {
+                        self.failAndStop()
+                    }
                 }
             }
 
         case .candidate(let candidate, let sdpMid, let mLine):
-            if hasRemoteDescription, let pc = peerConnection {
+            if hasRemoteDescription {
                 let rtcCand = LKRTCIceCandidate(sdp: candidate, sdpMLineIndex: mLine, sdpMid: sdpMid)
-                Task { @MainActor in
-                    try? await self.addRemoteCandidate(rtcCand, on: pc)
+                let pcBox = UncheckedRTCBox(value: pc)
+                Task { @MainActor [weak self] in
+                    guard let self, self.peerConnection === pcBox.value else { return }
+                    try? await self.addRemoteCandidate(rtcCand, on: pcBox.value)
                 }
             } else {
                 pendingRemoteCandidates.append((candidate, sdpMid, mLine))
@@ -364,10 +429,11 @@ extension HAWebRTCStreamController: LKRTCPeerConnectionDelegate {
     nonisolated func peerConnection(_ peerConnection: LKRTCPeerConnection, didChange stateChanged: LKRTCSignalingState) {}
 
     nonisolated func peerConnection(_ peerConnection: LKRTCPeerConnection, didAdd stream: LKRTCMediaStream) {
+        let pcBox = UncheckedRTCBox(value: peerConnection)
         let vBox = stream.videoTracks.first.map(UncheckedRTCBox.init)
         let aBox = stream.audioTracks.first.map(UncheckedRTCBox.init)
         Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self, self.peerConnection === pcBox.value else { return }
             if let vTrack = vBox?.value {
                 self.attachRemoteVideoTrack(vTrack)
             }
@@ -383,17 +449,27 @@ extension HAWebRTCStreamController: LKRTCPeerConnectionDelegate {
     nonisolated func peerConnectionShouldNegotiate(_ peerConnection: LKRTCPeerConnection) {}
 
     nonisolated func peerConnection(_ peerConnection: LKRTCPeerConnection, didChange newState: LKRTCIceConnectionState) {
+        let pcBox = UncheckedRTCBox(value: peerConnection)
         Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self, self.peerConnection === pcBox.value else { return }
             switch newState {
             case .connected, .completed:
-                if self.remoteVideoTrack != nil {
-                    self.markConnected()
-                }
-            case .failed, .disconnected, .closed:
-                if !self.hasReportedTerminalState {
+                self.isICEConnected = true
+                self.disconnectGraceTask?.cancel()
+                self.disconnectGraceTask = nil
+                self.markConnectedIfReady()
+            case .disconnected:
+                // Allow a 4-second ICE recovery window before falling back to HLS
+                self.isICEConnected = false
+                self.disconnectGraceTask?.cancel()
+                self.disconnectGraceTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(4))
+                    guard !Task.isCancelled, let self, self.peerConnection === pcBox.value, !self.isICEConnected else { return }
                     self.failAndStop()
                 }
+            case .failed, .closed:
+                self.isICEConnected = false
+                self.failAndStop()
             default:
                 break
             }
@@ -403,11 +479,13 @@ extension HAWebRTCStreamController: LKRTCPeerConnectionDelegate {
     nonisolated func peerConnection(_ peerConnection: LKRTCPeerConnection, didChange newState: LKRTCIceGatheringState) {}
 
     nonisolated func peerConnection(_ peerConnection: LKRTCPeerConnection, didGenerate candidate: LKRTCIceCandidate) {
+        let pcBox = UncheckedRTCBox(value: peerConnection)
         let sdp = candidate.sdp
         let mid = candidate.sdpMid
         let mLine = candidate.sdpMLineIndex
         Task { @MainActor [weak self] in
-            self?.sendLocalCandidate(sdp, sdpMid: mid, sdpMLineIndex: mLine)
+            guard let self, self.peerConnection === pcBox.value else { return }
+            self.sendLocalCandidate(sdp, sdpMid: mid, sdpMLineIndex: mLine)
         }
     }
 
@@ -416,9 +494,10 @@ extension HAWebRTCStreamController: LKRTCPeerConnectionDelegate {
     nonisolated func peerConnection(_ peerConnection: LKRTCPeerConnection, didOpen dataChannel: LKRTCDataChannel) {}
 
     nonisolated func peerConnection(_ peerConnection: LKRTCPeerConnection, didStartReceivingOn transceiver: LKRTCRtpTransceiver) {
+        let pcBox = UncheckedRTCBox(value: peerConnection)
         let trackBox = transceiver.receiver.track.map(UncheckedRTCBox.init)
         Task { @MainActor [weak self] in
-            guard let self, let track = trackBox?.value else { return }
+            guard let self, self.peerConnection === pcBox.value, let track = trackBox?.value else { return }
             if let vTrack = track as? LKRTCVideoTrack {
                 self.attachRemoteVideoTrack(vTrack)
             } else if let aTrack = track as? LKRTCAudioTrack {
@@ -437,7 +516,8 @@ extension HAWebRTCStreamController: LKRTCPeerConnectionDelegate {
         if let view = videoView {
             track.add(view)
         }
-        markConnected()
+        // Only mark connected once ICE has also reached .connected/.completed
+        markConnectedIfReady()
     }
 }
 #else

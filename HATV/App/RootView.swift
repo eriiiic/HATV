@@ -104,6 +104,14 @@ struct RootView: View {
                 UIApplication.shared.isIdleTimerDisabled = false
             }
         }
+        .task(id: "\(store.phase == .ready)#\(store.selectedTab)#\(store.selectedViewIndex)#\(store.activeOverlay?.id ?? "none")#\(store.ambientIdleTimeoutMinutes)") {
+            guard store.phase == .ready,
+                  store.activeOverlay == nil,
+                  store.ambientIdleTimeoutMinutes > 0 else { return }
+            try? await Task.sleep(for: .seconds(store.ambientIdleTimeoutMinutes * 60))
+            guard !Task.isCancelled, store.activeOverlay == nil else { return }
+            store.activeOverlay = .ambientDisplay
+        }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
         }
@@ -284,14 +292,13 @@ private struct BubblePopupOverlayView: View {
                             }
                         }
                     }
-                    .focused($focusArea, equals: .content)
                     .focusSection()
                 }
             }
             .frame(width: 1000, height: 780)
         }
         .onAppear {
-            focusArea = contentCards.isEmpty ? (headerEntity != nil ? .headerToggle : .close) : .content
+            focusArea = headerEntity != nil ? .headerToggle : .close
         }
         .onExitCommand {
             store.activeOverlay = nil

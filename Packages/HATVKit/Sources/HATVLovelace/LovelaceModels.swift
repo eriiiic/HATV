@@ -467,25 +467,39 @@ public struct LovelaceVisibilityCondition: Equatable, Hashable, Sendable {
     public let expectedStates: [String]
     public let excludedStates: [String]
     public let mediaQuery: String?
+    public let users: [String]
     public let numericAbove: Double?
     public let numericBelow: Double?
     public let subConditions: [LovelaceVisibilityCondition]
 
-    public func isSatisfied(using lookup: (String) -> HAEntitySnapshot?) -> Bool {
-        isSatisfied(candidateEntity: nil, using: lookup)
+    public func isSatisfied(
+        using lookup: (String) -> HAEntitySnapshot?,
+        currentUserID: String? = nil
+    ) -> Bool {
+        isSatisfied(candidateEntity: nil, using: lookup, currentUserID: currentUserID)
     }
 
     public func isSatisfied(
         candidateEntity: HAEntitySnapshot?,
-        using lookup: (String) -> HAEntitySnapshot?
+        using lookup: (String) -> HAEntitySnapshot?,
+        currentUserID: String? = nil
     ) -> Bool {
         switch conditionType {
         case "and":
-            return subConditions.allSatisfy { $0.isSatisfied(candidateEntity: candidateEntity, using: lookup) }
+            return subConditions.allSatisfy {
+                $0.isSatisfied(candidateEntity: candidateEntity, using: lookup, currentUserID: currentUserID)
+            }
         case "or":
-            return subConditions.isEmpty || subConditions.contains { $0.isSatisfied(candidateEntity: candidateEntity, using: lookup) }
+            return subConditions.isEmpty || subConditions.contains {
+                $0.isSatisfied(candidateEntity: candidateEntity, using: lookup, currentUserID: currentUserID)
+            }
         case "not":
-            return !subConditions.contains { $0.isSatisfied(candidateEntity: candidateEntity, using: lookup) }
+            return !subConditions.contains {
+                $0.isSatisfied(candidateEntity: candidateEntity, using: lookup, currentUserID: currentUserID)
+            }
+        case "user":
+            guard !users.isEmpty, let currentUserID, !currentUserID.isEmpty else { return true }
+            return users.contains(currentUserID)
         case "numeric_state":
             let target = entityID.flatMap(lookup) ?? candidateEntity
             guard let numeric = target?.numericState else { return false }
@@ -546,6 +560,21 @@ public struct LovelaceVisibilityCondition: Equatable, Hashable, Sendable {
                 expectedStates: [],
                 excludedStates: [],
                 mediaQuery: obj["media_query"]?.stringValue,
+                users: [],
+                numericAbove: nil,
+                numericBelow: nil,
+                subConditions: []
+            )
+        }
+
+        if condType == "user" {
+            return LovelaceVisibilityCondition(
+                conditionType: "user",
+                entityID: nil,
+                expectedStates: [],
+                excludedStates: [],
+                mediaQuery: nil,
+                users: parseStrings(obj["users"]),
                 numericAbove: nil,
                 numericBelow: nil,
                 subConditions: []
@@ -558,6 +587,7 @@ public struct LovelaceVisibilityCondition: Equatable, Hashable, Sendable {
             expectedStates: parseStrings(obj["state"]),
             excludedStates: parseStrings(obj["state_not"]),
             mediaQuery: nil,
+            users: [],
             numericAbove: obj["above"]?.doubleValue,
             numericBelow: obj["below"]?.doubleValue,
             subConditions: subs
@@ -1100,10 +1130,82 @@ public struct LovelaceCardConfig: Identifiable, Equatable, Sendable {
         return nil
     }
 
-    public func isVisible(using lookup: (String) -> HAEntitySnapshot?) -> Bool {
+    /// `double_tap_action` parsed from raw config (used by `custom:button-card`, `custom:bubble-card`, and core cards).
+    public var doubleTapAction: LovelaceAction? {
+        guard let rawAction = raw["double_tap_action"]?.objectValue else { return nil }
+        return LovelaceAction(raw: rawAction, defaultEntityID: entityID)
+    }
+
+    /// Bubble Card `button_type: slider` or `show_slider: true`
+    public var bubbleIsSlider: Bool {
+        let buttonType = raw["button_type"]?.stringValue?.lowercased()
+        let cardType = raw["card_type"]?.stringValue?.lowercased()
+        return buttonType == "slider" || cardType == "slider" || raw["show_slider"]?.boolValue == true
+    }
+
+    /// Bubble Card `sub_button` items parsed from `raw["sub_button"]`.
+    public var bubbleSubButtons: [LovelaceBubbleSubButton] {
+        guard let arr = raw["sub_button"]?.arrayValue else { return [] }
+        return arr.enumerated().compactMap { idx, val -> LovelaceBubbleSubButton? in
+            guard let obj = val.objectValue else { return nil }
+            let entity = obj["entity"]?.stringValue ?? self.entityID
+            let name = obj["name"]?.stringValue
+            let icon = obj["icon"]?.stringValue
+            let showState = obj["show_state"]?.boolValue ?? false
+            let showName = obj["show_name"]?.boolValue ?? (name != nil && icon == nil)
+            let showIcon = obj["show_icon"]?.boolValue ?? true
+            let tap = obj["tap_action"]?.objectValue.flatMap { LovelaceAction(raw: $0, defaultEntityID: entity) }
+            return LovelaceBubbleSubButton(
+                id: "\(id)-sub-\(idx)",
+                entityID: entity,
+                name: name,
+                icon: icon,
+                showState: showState,
+                showName: showName,
+                showIcon: showIcon,
+                tapAction: tap
+            )
+        }
+    }
+
+    public func isVisible(
+        using lookup: (String) -> HAEntitySnapshot?,
+        currentUserID: String? = nil
+    ) -> Bool {
         if raw["disabled"]?.boolValue == true { return false }
         if isHiddenBubblePopup { return false }
         guard !visibilityConditions.isEmpty else { return true }
-        return visibilityConditions.allSatisfy { $0.isSatisfied(using: lookup) }
+        return visibilityConditions.allSatisfy { $0.isSatisfied(using: lookup, currentUserID: currentUserID) }
+    }
+}
+
+public struct LovelaceBubbleSubButton: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let entityID: String?
+    public let name: String?
+    public let icon: String?
+    public let showState: Bool
+    public let showName: Bool
+    public let showIcon: Bool
+    public let tapAction: LovelaceAction?
+
+    public init(
+        id: String,
+        entityID: String? = nil,
+        name: String? = nil,
+        icon: String? = nil,
+        showState: Bool = false,
+        showName: Bool = false,
+        showIcon: Bool = true,
+        tapAction: LovelaceAction? = nil
+    ) {
+        self.id = id
+        self.entityID = entityID
+        self.name = name
+        self.icon = icon
+        self.showState = showState
+        self.showName = showName
+        self.showIcon = showIcon
+        self.tapAction = tapAction
     }
 }

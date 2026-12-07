@@ -91,12 +91,47 @@ public struct HAFloor: Codable, Identifiable, Equatable, Hashable, Sendable {
     }
 }
 
+public struct HALabel: Codable, Identifiable, Equatable, Hashable, Sendable {
+    public let labelID: String
+    public let name: String
+    public let color: String?
+    public let icon: String?
+    public let description: String?
+
+    public var id: String { labelID }
+
+    enum CodingKeys: String, CodingKey {
+        case labelID = "label_id"
+        case name
+        case color
+        case icon
+        case description
+    }
+
+    public init(
+        labelID: String,
+        name: String,
+        color: String? = nil,
+        icon: String? = nil,
+        description: String? = nil
+    ) {
+        self.labelID = labelID
+        self.name = name
+        self.color = color
+        self.icon = icon
+        self.description = description
+    }
+}
+
 public struct HAArea: Codable, Identifiable, Equatable, Hashable, Sendable {
     public let areaID: String
     public let name: String
     public let floorID: String?
     public let icon: String?
     public let picture: String?
+    public let temperatureEntityID: String?
+    public let humidityEntityID: String?
+    public let labels: [String]
 
     public var id: String { areaID }
 
@@ -106,6 +141,9 @@ public struct HAArea: Codable, Identifiable, Equatable, Hashable, Sendable {
         case floorID = "floor_id"
         case icon
         case picture
+        case temperatureEntityID = "temperature_entity_id"
+        case humidityEntityID = "humidity_entity_id"
+        case labels
     }
 
     public init(
@@ -113,13 +151,31 @@ public struct HAArea: Codable, Identifiable, Equatable, Hashable, Sendable {
         name: String,
         floorID: String? = nil,
         icon: String? = nil,
-        picture: String? = nil
+        picture: String? = nil,
+        temperatureEntityID: String? = nil,
+        humidityEntityID: String? = nil,
+        labels: [String] = []
     ) {
         self.areaID = areaID
         self.name = name
         self.floorID = floorID
         self.icon = icon
         self.picture = picture
+        self.temperatureEntityID = temperatureEntityID
+        self.humidityEntityID = humidityEntityID
+        self.labels = labels
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        areaID = try c.decode(String.self, forKey: .areaID)
+        name = try c.decode(String.self, forKey: .name)
+        floorID = try c.decodeIfPresent(String.self, forKey: .floorID)
+        icon = try c.decodeIfPresent(String.self, forKey: .icon)
+        picture = try c.decodeIfPresent(String.self, forKey: .picture)
+        temperatureEntityID = try c.decodeIfPresent(String.self, forKey: .temperatureEntityID)
+        humidityEntityID = try c.decodeIfPresent(String.self, forKey: .humidityEntityID)
+        labels = try c.decodeIfPresent([String].self, forKey: .labels) ?? []
     }
 }
 
@@ -128,19 +184,31 @@ public struct HADevice: Codable, Identifiable, Equatable, Hashable, Sendable {
     public let name: String?
     public let nameByUser: String?
     public let areaID: String?
+    public let labels: [String]
 
     enum CodingKeys: String, CodingKey {
         case id
         case name
         case nameByUser = "name_by_user"
         case areaID = "area_id"
+        case labels
     }
 
-    public init(id: String, name: String? = nil, nameByUser: String? = nil, areaID: String? = nil) {
+    public init(id: String, name: String? = nil, nameByUser: String? = nil, areaID: String? = nil, labels: [String] = []) {
         self.id = id
         self.name = name
         self.nameByUser = nameByUser
         self.areaID = areaID
+        self.labels = labels
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decodeIfPresent(String.self, forKey: .name)
+        nameByUser = try c.decodeIfPresent(String.self, forKey: .nameByUser)
+        areaID = try c.decodeIfPresent(String.self, forKey: .areaID)
+        labels = try c.decodeIfPresent([String].self, forKey: .labels) ?? []
     }
 }
 
@@ -154,6 +222,7 @@ public struct HAEntityRegistryEntry: Codable, Identifiable, Equatable, Hashable,
     public let disabledBy: String?
     public let hiddenBy: String?
     public let entityCategory: String?
+    public let labels: [String]
 
     public var id: String { entityID }
 
@@ -177,6 +246,7 @@ public struct HAEntityRegistryEntry: Codable, Identifiable, Equatable, Hashable,
         case disabledBy = "disabled_by"
         case hiddenBy = "hidden_by"
         case entityCategory = "entity_category"
+        case labels
     }
 
     public init(
@@ -188,7 +258,8 @@ public struct HAEntityRegistryEntry: Codable, Identifiable, Equatable, Hashable,
         icon: String? = nil,
         disabledBy: String? = nil,
         hiddenBy: String? = nil,
-        entityCategory: String? = nil
+        entityCategory: String? = nil,
+        labels: [String] = []
     ) {
         self.entityID = entityID
         self.areaID = areaID
@@ -199,6 +270,21 @@ public struct HAEntityRegistryEntry: Codable, Identifiable, Equatable, Hashable,
         self.disabledBy = disabledBy
         self.hiddenBy = hiddenBy
         self.entityCategory = entityCategory
+        self.labels = labels
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        entityID = try c.decode(String.self, forKey: .entityID)
+        areaID = try c.decodeIfPresent(String.self, forKey: .areaID)
+        deviceID = try c.decodeIfPresent(String.self, forKey: .deviceID)
+        name = try c.decodeIfPresent(String.self, forKey: .name)
+        originalName = try c.decodeIfPresent(String.self, forKey: .originalName)
+        icon = try c.decodeIfPresent(String.self, forKey: .icon)
+        disabledBy = try c.decodeIfPresent(String.self, forKey: .disabledBy)
+        hiddenBy = try c.decodeIfPresent(String.self, forKey: .hiddenBy)
+        entityCategory = try c.decodeIfPresent(String.self, forKey: .entityCategory)
+        labels = try c.decodeIfPresent([String].self, forKey: .labels) ?? []
     }
 }
 

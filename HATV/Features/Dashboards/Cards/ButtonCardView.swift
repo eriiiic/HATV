@@ -218,9 +218,54 @@ struct ButtonCardView: View {
             }
             .buttonStyle(HAFocusableSurfaceButtonStyle(accent: borderAccent ?? iconAccent))
             .opacity(eval.cardOpacity ?? 1.0)
+            .onPlayPauseCommand {
+                if let doubleTap = card.doubleTapAction {
+                    Task { await store.executeLovelaceAction(doubleTap, fallbackEntityID: entity?.entityID) }
+                } else if let eid = entity?.entityID {
+                    store.moreInfoPresentation = .init(entityID: eid)
+                }
+            }
+            .contextMenu {
+                if let doubleTap = card.doubleTapAction {
+                    Button {
+                        Task { await store.executeLovelaceAction(doubleTap, fallbackEntityID: entity?.entityID) }
+                    } label: {
+                        Label("Secondary Action", systemImage: "bolt.fill")
+                    }
+                }
+                if let eid = entity?.entityID {
+                    Button {
+                        store.moreInfoPresentation = .init(entityID: eid)
+                    } label: {
+                        Label("More Info", systemImage: "info.circle")
+                    }
+                }
+            }
         } else {
             HACardSurface {
-                surfaceContent
+                VStack(alignment: .leading, spacing: 10) {
+                    if hasActiveTapAction {
+                        Button {
+                            triggerTapAction(eval: eval, fallbackEntityID: entity?.entityID)
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "hand.tap.fill")
+                                    .font(.system(size: 13, weight: .semibold))
+                                Text(resolvedTitle ?? entity?.friendlyName ?? "Open")
+                                    .font(HATypography.captionBold)
+                                    .lineLimit(1)
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundStyle(Color.secondary)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                        }
+                        .buttonStyle(HAFocusableSurfaceButtonStyle(accent: borderAccent ?? iconAccent, cornerRadius: 10))
+                    }
+                    surfaceContent
+                }
             }
             .overlay {
                 if let borderAccent {
@@ -579,7 +624,15 @@ struct ButtonCardView: View {
         guard let rawBorder, !rawBorder.isEmpty else { return nil }
         let lower = rawBorder.lowercased()
         if lower.contains("none") || lower.hasPrefix("0") { return nil }
-        // Match `#hex` or `rgba(...)` or named color at end of `1.5px solid #e53935`
+        // First match functional CSS colors that contain internal spaces: rgba(...), rgb(...), hsla(...), hsl(...), var(...)
+        if let regex = try? NSRegularExpression(pattern: #"(?:rgba?|hsla?|var)\([^)]+\)"#, options: .caseInsensitive),
+           let match = regex.firstMatch(in: rawBorder, range: NSRange(location: 0, length: (rawBorder as NSString).length)) {
+            let expr = (rawBorder as NSString).substring(with: match.range)
+            if let color = resolveCSSColor(expr, fallbackEntity: nil) {
+                return color
+            }
+        }
+        // Fallback: match `#hex` or named color tokens at end of `1.5px solid #e53935`
         let tokens = rawBorder.split(whereSeparator: \.isWhitespace).map(String.init)
         for token in tokens.reversed() {
             if let color = resolveCSSColor(token, fallbackEntity: nil) {

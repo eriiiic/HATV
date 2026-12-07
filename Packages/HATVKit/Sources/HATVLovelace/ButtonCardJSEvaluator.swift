@@ -17,6 +17,8 @@ public struct ButtonCardEvaluation: Equatable, Sendable {
     public let nameColor: String?
     public let labelColor: String?
     public let confirmationText: String?
+    public let entityPicture: String?
+    public let spin: Bool
     public let customFieldHTML: [(key: String, html: String)]
 
     public init(
@@ -31,6 +33,8 @@ public struct ButtonCardEvaluation: Equatable, Sendable {
         nameColor: String? = nil,
         labelColor: String? = nil,
         confirmationText: String? = nil,
+        entityPicture: String? = nil,
+        spin: Bool = false,
         customFieldHTML: [(key: String, html: String)] = []
     ) {
         self.name = name
@@ -44,6 +48,8 @@ public struct ButtonCardEvaluation: Equatable, Sendable {
         self.nameColor = nameColor
         self.labelColor = labelColor
         self.confirmationText = confirmationText
+        self.entityPicture = entityPicture
+        self.spin = spin
         self.customFieldHTML = customFieldHTML
     }
 
@@ -59,6 +65,8 @@ public struct ButtonCardEvaluation: Equatable, Sendable {
             && lhs.nameColor == rhs.nameColor
             && lhs.labelColor == rhs.labelColor
             && lhs.confirmationText == rhs.confirmationText
+            && lhs.entityPicture == rhs.entityPicture
+            && lhs.spin == rhs.spin
             && lhs.customFieldHTML.count == rhs.customFieldHTML.count
             && zip(lhs.customFieldHTML, rhs.customFieldHTML).allSatisfy { $0.key == $1.key && $0.html == $1.html }
     }
@@ -150,6 +158,24 @@ public enum ButtonCardJSEvaluator {
         return stripped.isEmpty ? nil : stripped
     }
 
+    /// Incrementally patches changed/removed entities in the shared `JSContext` so full JSON
+    /// re-serialization is avoided on routine Home Assistant state deltas.
+    public static func patchCachedStates(
+        changed: [HAEntitySnapshot],
+        removed: [String],
+        totalEntityCount: Int,
+        revision: Int
+    ) {
+        #if canImport(JavaScriptCore)
+        SharedContextCache.shared.patchStates(
+            changed: changed,
+            removed: removed,
+            totalEntityCount: totalEntityCount,
+            revision: revision
+        )
+        #endif
+    }
+
     /// Evaluates a single `[[[ ... ]]]` template string or returns the literal string unchanged.
     public static func evaluateTemplate(
         _ raw: String?,
@@ -162,23 +188,22 @@ public enum ButtonCardJSEvaluator {
         guard let raw, !raw.isEmpty else { return nil }
         guard containsJSTemplate(raw) else { return raw }
         #if canImport(JavaScriptCore)
-        guard let session = JSEvalSession(
+        return SharedContextCache.shared.withLockedSession(
             entity: entity,
             entities: entities,
             areas: areas,
             variables: variables,
-            entitiesRevision: entitiesRevision
-        ) else {
-            return stripJSTemplates(raw)
-        }
-        return session.evaluate(raw)
+            revision: entitiesRevision
+        ) { session in
+            session.evaluate(raw)
+        } ?? stripJSTemplates(raw)
         #else
         return stripJSTemplates(raw)
         #endif
     }
 
-    /// Evaluates all dynamic properties (`name`, `icon`, `label`, `styles`, `custom_fields`, `confirmation`)
-    /// of a `custom:button-card` in a single shared `JSContext` pass.
+    /// Evaluates all dynamic properties (`name`, `icon`, `label`, `styles`, `state`, `custom_fields`, `confirmation`)
+    /// of a `custom:button-card` in a single lock-scoped `JSContext` pass.
     public static func evaluateCard(
         _ card: LovelaceCardConfig,
         entities: [String: HAEntitySnapshot],
@@ -189,42 +214,88 @@ public enum ButtonCardJSEvaluator {
         let vars = card.raw["variables"]?.objectValue
 
         #if canImport(JavaScriptCore)
-        let session = JSEvalSession(
+        if let result = SharedContextCache.shared.withLockedSession(
             entity: entity,
             entities: entities,
             areas: areas,
             variables: vars,
-            entitiesRevision: entitiesRevision
-        )
-        let eval: (String?) -> String? = { raw in
-            guard let raw, !raw.isEmpty else { return nil }
-            guard containsJSTemplate(raw) else { return raw }
-            return session?.evaluate(raw)
+            revision: entitiesRevision,
+            body: { session in
+                evaluateCardFields(card, entity: entity) { raw in
+                    guard let raw, !raw.isEmpty else { return nil }
+                    guard containsJSTemplate(raw) else { return raw }
+                    return session.evaluate(raw)
+                }
+            }
+        ) {
+            return result
         }
-        #else
-        let eval: (String?) -> String? = { raw in
+        #endif
+
+        return evaluateCardFields(card, entity: entity) { raw in
             guard let raw, !raw.isEmpty else { return nil }
             guard containsJSTemplate(raw) else { return raw }
             return stripJSTemplates(raw)
         }
-        #endif
+    }
 
+    private static func evaluateCardFields(
+        _ card: LovelaceCardConfig,
+        entity: HAEntitySnapshot?,
+        eval: (String?) -> String?
+    ) -> ButtonCardEvaluation {
         let rawName = card.raw["name"]?.stringValue ?? card.title
         let rawIcon = card.raw["icon"]?.stringValue ?? card.icon
         let rawLabel = card.raw["label"]?.stringValue ?? card.subtitle
         let rawStateDisplay = card.raw["state_display"]?.stringValue
+        let rawEntityPicture = card.raw["entity_picture"]?.stringValue
 
-        let evaluatedName = eval(rawName)
-        let evaluatedIcon = eval(rawIcon)
-        let evaluatedLabel = eval(rawLabel)
-        let evaluatedStateDisplay = eval(rawStateDisplay)
+        var evaluatedName = eval(rawName)
+        var evaluatedIcon = eval(rawIcon)
+        var evaluatedLabel = eval(rawLabel)
+        var evaluatedStateDisplay = eval(rawStateDisplay)
+        var evaluatedEntityPicture = eval(rawEntityPicture)
+        var spin = card.raw["spin"]?.boolValue ?? false
 
-        // Evaluate `styles` blocks (card, icon, name, label)
+        // Evaluate base `styles` blocks (card, icon, name, label)
         let stylesObj = card.raw["styles"]?.objectValue
-        let cardStyles = extractStyleProperties(from: stylesObj?["card"], eval: eval)
-        let iconStyles = extractStyleProperties(from: stylesObj?["icon"], eval: eval)
-        let nameStyles = extractStyleProperties(from: stylesObj?["name"], eval: eval)
-        let labelStyles = extractStyleProperties(from: stylesObj?["label"], eval: eval)
+        var cardStyles = extractStyleProperties(from: stylesObj?["card"], eval: eval)
+        var iconStyles = extractStyleProperties(from: stylesObj?["icon"], eval: eval)
+        var nameStyles = extractStyleProperties(from: stylesObj?["name"], eval: eval)
+        var labelStyles = extractStyleProperties(from: stylesObj?["label"], eval: eval)
+
+        // Apply matching `state:` conditional block overrides (standard `custom:button-card` spec)
+        if let stateRules = card.raw["state"]?.arrayValue, !stateRules.isEmpty {
+            if let matchedRule = matchingStateRule(from: stateRules, entity: entity, eval: eval) {
+                if let overrideName = eval(matchedRule["name"]?.stringValue) {
+                    evaluatedName = overrideName
+                }
+                if let overrideIcon = eval(matchedRule["icon"]?.stringValue) {
+                    evaluatedIcon = overrideIcon
+                }
+                if let overrideLabel = eval(matchedRule["label"]?.stringValue) {
+                    evaluatedLabel = overrideLabel
+                }
+                if let overrideStateDisplay = eval(matchedRule["state_display"]?.stringValue) {
+                    evaluatedStateDisplay = overrideStateDisplay
+                }
+                if let overridePicture = eval(matchedRule["entity_picture"]?.stringValue) {
+                    evaluatedEntityPicture = overridePicture
+                }
+                if let overrideSpin = matchedRule["spin"]?.boolValue {
+                    spin = overrideSpin
+                }
+                if let overrideColor = eval(matchedRule["color"]?.stringValue), !overrideColor.isEmpty {
+                    iconStyles["color"] = overrideColor
+                }
+                if let ruleStyles = matchedRule["styles"]?.objectValue {
+                    for (k, v) in extractStyleProperties(from: ruleStyles["card"], eval: eval) { cardStyles[k] = v }
+                    for (k, v) in extractStyleProperties(from: ruleStyles["icon"], eval: eval) { iconStyles[k] = v }
+                    for (k, v) in extractStyleProperties(from: ruleStyles["name"], eval: eval) { nameStyles[k] = v }
+                    for (k, v) in extractStyleProperties(from: ruleStyles["label"], eval: eval) { labelStyles[k] = v }
+                }
+            }
+        }
 
         let cardOpacity = cardStyles["opacity"].flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }
 
@@ -258,8 +329,84 @@ public enum ButtonCardJSEvaluator {
             nameColor: nameStyles["color"],
             labelColor: labelStyles["color"],
             confirmationText: evaluatedConfirm,
+            entityPicture: evaluatedEntityPicture,
+            spin: spin,
             customFieldHTML: htmlFields
         )
+    }
+
+    private static func matchingStateRule(
+        from rules: [HAJSONValue],
+        entity: HAEntitySnapshot?,
+        eval: (String?) -> String?
+    ) -> HAJSONObject? {
+        let currentState = entity?.state ?? ""
+        let currentNumeric = Double(currentState)
+        var defaultRule: HAJSONObject?
+
+        for ruleVal in rules {
+            guard let rule = ruleVal.objectValue else { continue }
+            let op = (rule["operator"]?.stringValue ?? "==").lowercased()
+
+            if op == "default" {
+                defaultRule = rule
+                continue
+            }
+
+            if op == "template" {
+                let rawVal = rule["value"]?.stringValue
+                let evaluated = eval(rawVal)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if evaluated == "true" || evaluated == "1" || evaluated == "yes" {
+                    return rule
+                }
+                continue
+            }
+
+            guard let targetVal = rule["value"] else { continue }
+            let targetStr: String = {
+                if let s = targetVal.stringValue { return s }
+                if let d = targetVal.doubleValue {
+                    return d.rounded() == d ? String(Int(d)) : String(d)
+                }
+                if let b = targetVal.boolValue { return b ? "true" : "false" }
+                return ""
+            }()
+            let targetNum = targetVal.doubleValue ?? Double(targetStr)
+
+            let matched: Bool = {
+                switch op {
+                case "==":
+                    if let c = currentNumeric, let t = targetNum { return c == t }
+                    return currentState.caseInsensitiveCompare(targetStr) == .orderedSame
+                case "!=":
+                    if let c = currentNumeric, let t = targetNum { return c != t }
+                    return currentState.caseInsensitiveCompare(targetStr) != .orderedSame
+                case "<":
+                    guard let c = currentNumeric, let t = targetNum else { return false }
+                    return c < t
+                case "<=":
+                    guard let c = currentNumeric, let t = targetNum else { return false }
+                    return c <= t
+                case ">":
+                    guard let c = currentNumeric, let t = targetNum else { return false }
+                    return c > t
+                case ">=":
+                    guard let c = currentNumeric, let t = targetNum else { return false }
+                    return c >= t
+                case "regex":
+                    guard !targetStr.isEmpty else { return false }
+                    return currentState.range(of: targetStr, options: .regularExpression) != nil
+                default:
+                    return currentState.caseInsensitiveCompare(targetStr) == .orderedSame
+                }
+            }()
+
+            if matched {
+                return rule
+            }
+        }
+
+        return defaultRule
     }
 
     private static func extractStyleProperties(
@@ -281,7 +428,7 @@ public enum ButtonCardJSEvaluator {
         return props
     }
 
-    // MARK: - JavaScriptCore Engine (tvOS / macOS) with Revision-Keyed Shared Context Cache
+    // MARK: - JavaScriptCore Engine (tvOS / macOS) with Lock-Scoped Revision-Keyed Cache
 
     #if canImport(JavaScriptCore)
     private final class SharedContextCache: @unchecked Sendable {
@@ -292,14 +439,73 @@ public enum ButtonCardJSEvaluator {
         private var cachedAreaCount: Int = -1
         private var cachedContext: JSContext?
 
-        func context(
+        func patchStates(
+            changed: [HAEntitySnapshot],
+            removed: [String],
+            totalEntityCount: Int,
+            revision: Int
+        ) {
+            lock.lock()
+            defer { lock.unlock() }
+            guard let ctx = cachedContext, revision > 0 else { return }
+
+            if !changed.isEmpty {
+                var patchDict: [String: Any] = [:]
+                patchDict.reserveCapacity(changed.count)
+                for snap in changed {
+                    patchDict[snap.entityID] = JSEvalSession.entityToFoundation(snap)
+                }
+                if let data = try? JSONSerialization.data(withJSONObject: patchDict, options: []),
+                   let json = String(data: data, encoding: .utf8) {
+                    ctx.setObject(json, forKeyedSubscript: "__hatvPatchJSON" as NSString)
+                    ctx.evaluateScript("""
+                        (function() {
+                            var p = JSON.parse(__hatvPatchJSON);
+                            for (var k in p) { __states[k] = p[k]; }
+                        })();
+                    """)
+                }
+            }
+
+            if !removed.isEmpty,
+               let data = try? JSONSerialization.data(withJSONObject: removed, options: []),
+               let json = String(data: data, encoding: .utf8) {
+                ctx.setObject(json, forKeyedSubscript: "__hatvRemovedJSON" as NSString)
+                ctx.evaluateScript("""
+                    (function() {
+                        var r = JSON.parse(__hatvRemovedJSON);
+                        for (var i = 0; i < r.length; i++) { delete __states[r[i]]; }
+                    })();
+                """)
+            }
+
+            cachedRevision = revision
+            cachedEntityCount = totalEntityCount
+        }
+
+        func withLockedSession<T>(
+            entity: HAEntitySnapshot?,
+            entities: [String: HAEntitySnapshot],
+            areas: [HAArea],
+            variables: HAJSONObject?,
+            revision: Int,
+            body: (JSEvalSession) -> T
+        ) -> T? {
+            lock.lock()
+            defer { lock.unlock() }
+
+            guard let ctx = unlockedContext(entities: entities, areas: areas, revision: revision) else {
+                return nil
+            }
+            let session = JSEvalSession(context: ctx, entity: entity, variables: variables)
+            return body(session)
+        }
+
+        private func unlockedContext(
             entities: [String: HAEntitySnapshot],
             areas: [HAArea],
             revision: Int
         ) -> JSContext? {
-            lock.lock()
-            defer { lock.unlock() }
-
             if revision > 0,
                revision == cachedRevision,
                entities.count == cachedEntityCount,
@@ -359,44 +565,34 @@ public enum ButtonCardJSEvaluator {
     private final class JSEvalSession {
         private let context: JSContext
 
-        init?(
+        init(
+            context: JSContext,
             entity: HAEntitySnapshot?,
-            entities: [String: HAEntitySnapshot],
-            areas: [HAArea],
-            variables: HAJSONObject?,
-            entitiesRevision: Int
+            variables: HAJSONObject?
         ) {
-            guard let ctx = SharedContextCache.shared.context(
-                entities: entities,
-                areas: areas,
-                revision: entitiesRevision
-            ) else {
-                return nil
-            }
-            self.context = ctx
+            self.context = context
 
             // Bind per-card `__entity` (O(1) lookup from cached `__states`) and compact `__variables`
             if let eid = entity?.entityID {
-                ctx.setObject(eid, forKeyedSubscript: "__hatvCardEntityID" as NSString)
-                ctx.evaluateScript("__entity = __states[__hatvCardEntityID];")
+                context.setObject(eid, forKeyedSubscript: "__hatvCardEntityID" as NSString)
+                context.evaluateScript("__entity = __states[__hatvCardEntityID];")
             } else {
-                ctx.evaluateScript("__entity = undefined;")
+                context.evaluateScript("__entity = undefined;")
             }
 
             if let variables, !variables.isEmpty,
                let varsData = try? JSONSerialization.data(withJSONObject: Self.jsonObjectToFoundation(variables), options: []),
                let varsJSON = String(data: varsData, encoding: .utf8) {
-                ctx.setObject(varsJSON, forKeyedSubscript: "__hatvVarsJSON" as NSString)
-                ctx.evaluateScript("__variables = JSON.parse(__hatvVarsJSON);")
+                context.setObject(varsJSON, forKeyedSubscript: "__hatvVarsJSON" as NSString)
+                context.evaluateScript("__variables = JSON.parse(__hatvVarsJSON);")
             } else {
-                ctx.evaluateScript("__variables = {};")
+                context.evaluateScript("__variables = {};")
             }
         }
 
         func evaluate(_ raw: String) -> String? {
             let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             guard trimmed.hasPrefix("[[["), trimmed.hasSuffix("]]]") else {
-                // Handle inline `[[[ ... ]]]` embedded inside larger strings if any
                 return evaluateEmbeddedTemplates(raw)
             }
             let body = String(trimmed.dropFirst(3).dropLast(3))

@@ -88,7 +88,9 @@ extension AppStore {
                     title: cam.friendlyName,
                     areaName: areaName(for: cam.entityID)
                 )
-            }
+            },
+            displayStyle: topShelfDisplayStyle,
+            thumbnailRevision: topShelfThumbnailRevision
         )
         guard snapshot != lastSyncedTopShelfSnapshot else { return }
         lastSyncedTopShelfSnapshot = snapshot

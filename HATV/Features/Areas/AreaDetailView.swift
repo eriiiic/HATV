@@ -30,8 +30,8 @@ struct AreaDetailView: View {
             $0.domain != .climate && $0.domain != .waterHeater && $0.domain != .camera
         }
         let grouped = groupByDomain(remainingEntities)
-        let roomTemp = RoomTileView.resolveTemperature(in: roomEntities)
-        let roomHumidity = RoomTileView.resolveHumidity(in: roomEntities)
+        let roomTemp = RoomTileView.resolveTemperature(for: area, in: roomEntities, lookup: store.entity(for:))
+        let roomHumidity = RoomTileView.resolveHumidity(for: area, in: roomEntities, lookup: store.entity(for:))
 
         ScrollView {
             VStack(alignment: .leading, spacing: HATVMetrics.sectionSpacing) {

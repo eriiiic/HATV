@@ -14,10 +14,21 @@ struct AreasTabView: View {
 
     @Bindable var store: AppStore
     @State private var navigationPath: [HAArea] = []
+    @State private var selectedLabelID: String?
 
     private let columns = [
         GridItem(.adaptive(minimum: 340, maximum: 440), spacing: HATVMetrics.gridSpacing),
     ]
+
+    private var areaLabelsInUse: [HALabel] {
+        let usedIDs = Set(store.areas.flatMap(\.labels))
+        return store.labels.filter { usedIDs.contains($0.labelID) }
+    }
+
+    private var filteredAreas: [HAArea] {
+        guard let selectedLabelID else { return store.areas }
+        return store.areas.filter { $0.labels.contains(selectedLabelID) }
+    }
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
@@ -26,13 +37,38 @@ struct AreasTabView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Areas")
                             .font(HATypography.pageTitle)
-                        Text("\(store.areas.count) configured rooms")
+                        Text("\(filteredAreas.count) configured rooms")
                             .font(HATypography.caption)
                             .foregroundStyle(Color.secondary)
                     }
                     .padding(.top, 8)
 
-                    if store.areas.isEmpty {
+                    if !areaLabelsInUse.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 10) {
+                                Button("All Rooms") {
+                                    selectedLabelID = nil
+                                }
+                                .buttonStyle(HAPillButtonStyle(isSelected: selectedLabelID == nil, tint: .haPrimary))
+
+                                ForEach(areaLabelsInUse) { label in
+                                    Button {
+                                        selectedLabelID = (selectedLabelID == label.labelID) ? nil : label.labelID
+                                    } label: {
+                                        Label(
+                                            label.name,
+                                            systemImage: HAIconResolver.symbolName(forRawIcon: label.icon, fallback: "tag.fill")
+                                        )
+                                    }
+                                    .buttonStyle(HAPillButtonStyle(isSelected: selectedLabelID == label.labelID, tint: .haAccent))
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        }
+                        .focusSection()
+                    }
+
+                    if filteredAreas.isEmpty {
                         HATVEmptyStateView(
                             symbolName: "house",
                             title: "No Areas Configured",
@@ -93,9 +129,10 @@ struct AreasTabView: View {
 
     private var groupedSections: [AreaFloorSection] {
         var result: [AreaFloorSection] = []
+        let activeAreas = filteredAreas
 
         for floor in store.floors {
-            let floorAreas = store.areas.filter { $0.floorID == floor.floorID }
+            let floorAreas = activeAreas.filter { $0.floorID == floor.floorID }
             if !floorAreas.isEmpty {
                 let symbol = HAIconResolver.symbolName(forRawIcon: floor.icon, fallback: "building.2.fill")
                 result.append(
@@ -109,7 +146,7 @@ struct AreasTabView: View {
             }
         }
 
-        let unassigned = store.areas.filter { area in
+        let unassigned = activeAreas.filter { area in
             guard let floorID = area.floorID else { return true }
             return !store.floors.contains(where: { $0.floorID == floorID })
         }

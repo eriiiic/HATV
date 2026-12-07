@@ -27,7 +27,12 @@ struct RoomTileView: View {
         return .haPrimary
     }
 
-    static func resolveTemperature(in entities: [HAEntitySnapshot]) -> String? {
+    static func resolveTemperature(for area: HAArea, in entities: [HAEntitySnapshot], lookup: ((String) -> HAEntitySnapshot?)? = nil) -> String? {
+        if let primaryID = area.temperatureEntityID,
+           let primary = lookup?(primaryID) ?? entities.first(where: { $0.entityID == primaryID }),
+           !primary.isUnavailable {
+            return primary.formattedState
+        }
         if let climate = entities.first(where: { $0.domain == .climate && $0.currentTemperature != nil }),
            let temp = climate.currentTemperature {
             return "\(temp.formatted(.number.precision(.fractionLength(0...1)))) \(climate.temperatureUnit)"
@@ -38,7 +43,12 @@ struct RoomTileView: View {
         return nil
     }
 
-    static func resolveHumidity(in entities: [HAEntitySnapshot]) -> String? {
+    static func resolveHumidity(for area: HAArea, in entities: [HAEntitySnapshot], lookup: ((String) -> HAEntitySnapshot?)? = nil) -> String? {
+        if let primaryID = area.humidityEntityID,
+           let primary = lookup?(primaryID) ?? entities.first(where: { $0.entityID == primaryID }),
+           !primary.isUnavailable {
+            return primary.formattedState
+        }
         if let sensor = entities.first(where: { $0.domain == .sensor && $0.deviceClass == "humidity" && $0.numericState != nil }) {
             return sensor.formattedState
         }
@@ -51,8 +61,8 @@ struct RoomTileView: View {
         let activeMedia = entities.filter { $0.domain == .mediaPlayer && $0.isActive }.count
         let activeOther = entities.filter { [.fan, .humidifier, .cover, .vacuum, .climate].contains($0.domain) && $0.isActive }.count
         let hasActiveDevices = lightsOn > 0 || unlockedLocks > 0 || activeMedia > 0 || activeOther > 0
-        let temperature = Self.resolveTemperature(in: entities)
-        let humidity = Self.resolveHumidity(in: entities)
+        let temperature = Self.resolveTemperature(for: area, in: entities)
+        let humidity = Self.resolveHumidity(for: area, in: entities)
         let symbol = HAIconResolver.symbolName(forRawIcon: area.icon, fallback: "house.fill")
         let tint = Self.activeAccent(for: entities)
 

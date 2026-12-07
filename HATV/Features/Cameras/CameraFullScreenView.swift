@@ -165,7 +165,12 @@ struct CameraFullScreenView: View {
                                 .accessibilityLabel("Next Camera")
 
                                 Button {
-                                    store.presentMosaic(cameraList: presentation.cameraIDs)
+                                    let ids = presentation.cameraIDs
+                                    store.activeOverlay = nil
+                                    Task { @MainActor in
+                                        try? await Task.sleep(for: .milliseconds(80))
+                                        store.presentMosaic(cameraList: ids)
+                                    }
                                 } label: {
                                     Label("Mosaic", systemImage: "square.grid.2x2.fill")
                                 }
@@ -242,15 +247,16 @@ struct CameraFullScreenView: View {
                     showHUD = false
                 }
             } else {
-                // Invisible Siri Remote responder when HUD is hidden:
+                // Zero-halo invisible Siri Remote responder when HUD is hidden:
                 // Click wakes HUD, Left/Right switches cameras, Back/Menu exits fullscreen.
                 Button {
                     wakeHUD()
                 } label: {
-                    Color.white.opacity(0.001)
+                    Color.clear
                         .frame(width: 120, height: 60)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(HATVInvisibleResponderButtonStyle())
                 .focused($isHiddenHUDAnchorFocused)
                 .accessibilityLabel("\(currentCamera?.friendlyName ?? "Camera") Fullscreen. Select to show controls.")
                 .onMoveCommand { direction in
@@ -284,6 +290,9 @@ struct CameraFullScreenView: View {
                 wakeHUD()
             }
         }
+        .onAppear {
+            store.cameraCoordinator.acquire(token: "fullscreen-camera", priority: .fullscreen)
+        }
         .task(id: "\(showHUD)#\(hudActivityToken)") {
             guard showHUD else { return }
             try? await Task.sleep(for: .seconds(8))
@@ -309,6 +318,7 @@ struct CameraFullScreenView: View {
             }
         }
         .onDisappear {
+            store.cameraCoordinator.release(token: "fullscreen-camera")
             tearDownPlayer()
         }
     }
@@ -393,6 +403,13 @@ struct CameraFullScreenView: View {
         player?.pause()
         player?.replaceCurrentItem(with: nil)
         player = nil
+    }
+}
+
+private struct HATVInvisibleResponderButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .focusEffectDisabled()
     }
 }
 

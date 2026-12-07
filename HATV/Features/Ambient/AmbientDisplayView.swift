@@ -124,17 +124,31 @@ struct AmbientDisplayView: View {
                 // Center Hero: Giant Clock + Outdoor Weather + Optional Live Camera Preview
                 HStack(alignment: .bottom, spacing: 36) {
                     VStack(alignment: .leading, spacing: 10) {
-                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                        TimelineView(.everyMinute) { context in
+                            let minuteBucket = Int(context.date.timeIntervalSince1970 / 120) % 8
+                            let offsets: [CGSize] = [
+                                .zero,
+                                CGSize(width: 6, height: -4),
+                                CGSize(width: 8, height: 3),
+                                CGSize(width: 3, height: 7),
+                                CGSize(width: -5, height: 6),
+                                CGSize(width: -8, height: 2),
+                                CGSize(width: -6, height: -5),
+                                CGSize(width: 0, height: -7),
+                            ]
+                            let shift = offsets[minuteBucket]
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(context.date, format: .dateTime.hour().minute())
                                     .font(.system(size: 132, weight: .bold, design: .rounded).monospacedDigit())
-                                    .foregroundStyle(Color.white)
+                                    .foregroundStyle(Color.white.opacity(0.92))
                                     .shadow(color: .black.opacity(0.35), radius: 16, y: 4)
 
                                 Text(context.date, format: .dateTime.weekday(.wide).day().month(.wide))
                                     .font(.system(size: 34, weight: .medium))
-                                    .foregroundStyle(Color.white.opacity(0.84))
+                                    .foregroundStyle(Color.white.opacity(0.82))
                             }
+                            .offset(shift)
+                            .animation(.easeInOut(duration: 2.0), value: minuteBucket)
                         }
 
                         if let weather = primaryWeather {
