@@ -439,7 +439,7 @@ public enum ButtonCardJSEvaluator {
             return str
         }
 
-        private static func entityToFoundation(_ snap: HAEntitySnapshot) -> [String: Any] {
+        static func entityToFoundation(_ snap: HAEntitySnapshot) -> [String: Any] {
             var attrs: [String: Any] = [:]
             for (k, v) in snap.attributes {
                 attrs[k] = jsonValueToFoundation(v)
