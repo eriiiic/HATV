@@ -72,7 +72,7 @@ struct RootView: View {
                             Tab(AppTab.settings.title, systemImage: AppTab.settings.symbolName, value: .settings) {
                                 SettingsTabView(store: store, serverProfiles: serverProfiles)
                             }
-                            .badge(store.connectionStatus.isConnected ? nil : "!")
+                            .badge(store.connectionStatus.isConnected ? nil : Text("!"))
                         }
 
                         Tab(value: .search, role: .search) {
