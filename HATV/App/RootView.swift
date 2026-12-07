@@ -52,10 +52,6 @@ struct RootView: View {
                             DashboardsTabView(store: store)
                         }
 
-                        Tab(AppTab.energy.title, systemImage: AppTab.energy.symbolName, value: .energy) {
-                            EnergyTabView(store: store)
-                        }
-
                         Tab(AppTab.areas.title, systemImage: AppTab.areas.symbolName, value: .areas) {
                             AreasTabView(store: store)
                         }
@@ -64,12 +60,25 @@ struct RootView: View {
                             CamerasTabView(store: store)
                         }
 
+                        Tab(AppTab.energy.title, systemImage: AppTab.energy.symbolName, value: .energy) {
+                            EnergyTabView(store: store)
+                        }
+
                         Tab(AppTab.assist.title, systemImage: AppTab.assist.symbolName, value: .assist) {
                             AssistTabView(store: store)
                         }
 
-                        Tab(AppTab.settings.title, systemImage: AppTab.settings.symbolName, value: .settings) {
-                            SettingsTabView(store: store, serverProfiles: serverProfiles)
+                        TabSection("System") {
+                            Tab(AppTab.settings.title, systemImage: AppTab.settings.symbolName, value: .settings) {
+                                SettingsTabView(store: store, serverProfiles: serverProfiles)
+                            }
+                            .badge(store.connectionStatus.isConnected ? nil : "!")
+                        }
+
+                        Tab(value: .search, role: .search) {
+                            NavigationStack {
+                                QuickEntitySearchSheetView(store: store, isEmbeddedInTab: true)
+                            }
                         }
                     }
                     .tabViewStyle(.sidebarAdaptable)

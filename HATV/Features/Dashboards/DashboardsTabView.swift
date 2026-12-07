@@ -110,7 +110,7 @@ struct DashboardsTabView: View {
 
             Spacer(minLength: 10)
 
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 if !store.connectionStatus.isConnected {
                     HATVStatusPill(
                         title: store.connectionStatus.label,
@@ -118,14 +118,6 @@ struct DashboardsTabView: View {
                         tint: .haWarning
                     )
                 }
-
-                Button {
-                    store.activeOverlay = .quickSearch
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                }
-                .buttonStyle(HAPillButtonStyle())
-                .accessibilityLabel("Quick Entity Search")
 
                 if store.dashboards.count > 1 {
                     Menu {
@@ -150,15 +142,6 @@ struct DashboardsTabView: View {
                 }
 
                 Button {
-                    store.activeOverlay = .themePicker
-                } label: {
-                    Label(themeButtonLabel, systemImage: "paintbrush.fill")
-                        .lineLimit(1)
-                }
-                .buttonStyle(HAPillButtonStyle())
-                .accessibilityLabel("Theme, Wallpaper, and Text Size: \(themeButtonLabel)")
-
-                Button {
                     store.activeOverlay = .ambientDisplay
                 } label: {
                     Image(systemName: "moon.stars.fill")
@@ -166,12 +149,43 @@ struct DashboardsTabView: View {
                 .buttonStyle(HAPillButtonStyle())
                 .accessibilityLabel("Ambient Wall-Display Mode")
 
-                Button {
-                    store.setDashboardRenderStyle(.tvCurated)
+                Menu {
+                    Button {
+                        store.activeOverlay = .quickSearch
+                    } label: {
+                        Label("Quick Entity Search", systemImage: "magnifyingglass")
+                    }
+
+                    Button {
+                        store.activeOverlay = .themePicker
+                    } label: {
+                        Label("Theme & Wallpaper (\(themeButtonLabel))", systemImage: "paintbrush.fill")
+                    }
+
+                    Button {
+                        store.setDashboardRenderStyle(.tvCurated)
+                    } label: {
+                        Label("Switch to TV Smart Home View", systemImage: "appletv.fill")
+                    }
+
+                    Divider()
+
+                    Button {
+                        Task { await store.reloadMetadataAndClearCaches() }
+                    } label: {
+                        Label("Reload Dashboards", systemImage: "arrow.triangle.2.circlepath")
+                    }
+
+                    Button {
+                        store.selectedTab = .settings
+                    } label: {
+                        Label("Open Settings", systemImage: "gearshape.fill")
+                    }
                 } label: {
-                    Label("TV View", systemImage: "appletv.fill")
+                    Image(systemName: "ellipsis")
                 }
                 .buttonStyle(HAPillButtonStyle())
+                .accessibilityLabel("Dashboard Options")
             }
         }
         .padding(.top, 4)
