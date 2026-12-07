@@ -2105,7 +2105,7 @@ final class AppStore {
         if allCached { return }
 
         let startOverride: Date? = hours == 24 ? Calendar.current.startOfDay(for: Date()) : nil
-        let bucketPeriod = hours <= 48 ? "hour" : "day"
+        let bucketPeriod: String = hours <= 48 ? "hour" : (hours > 720 ? "month" : "day")
         if let stats = try? await session.fetchStatistics(
             statisticIDs: ids,
             hours: hours,

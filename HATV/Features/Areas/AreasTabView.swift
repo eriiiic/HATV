@@ -107,7 +107,11 @@ struct AreasTabView: View {
                 HATVAppBackgroundView(store: store)
             }
             .navigationDestination(for: HAArea.self) { area in
-                AreaDetailView(area: area, store: store)
+                AreaDetailView(area: area, store: store) {
+                    if !navigationPath.isEmpty {
+                        navigationPath.removeLast()
+                    }
+                }
             }
             .onChange(of: store.selectedAreaID, initial: true) { _, _ in
                 resolvePendingAreaDeepLink()

@@ -6,8 +6,18 @@ import SwiftUI
 /// Detailed room view listing all visible entities in an Area grouped by Home Assistant domain,
 /// rendering full interactive Thermostat dial cards directly for climate entities + room-level lighting controls.
 struct AreaDetailView: View {
+    @Environment(\.dismiss) private var dismiss
     let area: HAArea
     @Bindable var store: AppStore
+    var onBack: (() -> Void)? = nil
+
+    private func navigateBack() {
+        if let onBack {
+            onBack()
+        } else {
+            dismiss()
+        }
+    }
 
     private let columns = [
         GridItem(.adaptive(minimum: 320, maximum: 420), spacing: HATVMetrics.gridSpacing),
@@ -36,6 +46,14 @@ struct AreaDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: HATVMetrics.sectionSpacing) {
                 HStack(alignment: .center, spacing: 16) {
+                    Button {
+                        navigateBack()
+                    } label: {
+                        Label("Areas", systemImage: "chevron.left")
+                    }
+                    .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
+                    .accessibilityLabel("Back to Areas")
+
                     VStack(alignment: .leading, spacing: 4) {
                         Text(area.name)
                             .font(HATypography.pageTitle)
@@ -173,6 +191,10 @@ struct AreaDetailView: View {
         }
         .background {
             HATVAppBackgroundView(store: store)
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .onExitCommand {
+            navigateBack()
         }
     }
 
