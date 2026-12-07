@@ -175,7 +175,9 @@ extension AppStore {
 
         // 1. Installed Home Assistant Themes with `lovelace-background` / `background-image`
         for theme in themesCatalog.themes {
-            if let path = theme.backgroundImagePath, !path.isEmpty {
+            if let rawBG = theme.lovelaceBackground,
+               let path = LovelaceViewConfig.cleanCSSURL(rawBG),
+               !path.isEmpty {
                 addUnique(HABackgroundImageItem(
                     title: theme.name,
                     source: path,
