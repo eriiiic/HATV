@@ -18,7 +18,7 @@ struct TimerBarCardView: View {
     }
 
     var body: some View {
-        let entityID = card.entityID ?? card.entityItems.first?.entityID
+        let entityID = card.entityID ?? card.entities.first?.entityID
         if let entityID, let entity = store.entity(for: entityID) {
             let state = entity.state.lowercased()
             let isActive = state == "active"

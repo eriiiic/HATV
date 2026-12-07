@@ -57,7 +57,7 @@ struct AutoEntitiesCardView: View {
 
         var result: [HAEntitySnapshot] = []
         if includes.isEmpty {
-            result = card.entityItems.compactMap { store.entity(for: $0.entityID) }
+            result = card.entities.compactMap { store.entity(for: $0.entityID) }
         } else {
             for entity in store.entities.values {
                 guard store.isPrimaryVisibleEntity(entity.entityID) else { continue }

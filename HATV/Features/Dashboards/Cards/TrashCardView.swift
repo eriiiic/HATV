@@ -25,7 +25,7 @@ struct TrashCardView: View {
 
         // 1. Entities configured on the card
         let configuredIDs: [String] = {
-            var ids = card.entityItems.map(\.entityID)
+            var ids = card.entities.map(\.entityID)
             if let eid = card.entityID, !ids.contains(eid) { ids.insert(eid, at: 0) }
             if let patternArr = card.raw["entities"]?.arrayValue {
                 for entry in patternArr {

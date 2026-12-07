@@ -10,7 +10,7 @@ struct BatteryStateCardView: View {
     @Bindable var store: AppStore
 
     private var batteryEntities: [HAEntitySnapshot] {
-        let configured = card.entityItems.compactMap { store.entity(for: $0.entityID) }
+        let configured = card.entities.compactMap { store.entity(for: $0.entityID) }
         let source: [HAEntitySnapshot]
         if !configured.isEmpty {
             source = configured
