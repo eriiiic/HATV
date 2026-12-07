@@ -49,43 +49,57 @@ struct AlarmControlView: View {
     }
 
     var body: some View {
-        HACardSurface(cornerRadius: 14, padding: 18) {
-            VStack(alignment: .leading, spacing: 16) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(availableActions) { item in
-                            let isSelected = entity.state.lowercased() == item.stateMatch
-                            let isDisarm = item.service == "alarm_disarm"
-                            let needsCodeNow = codeFormat != nil && (isDisarm || requiresCodeForArm)
-                            Button {
-                                triggerAlarmAction(item)
-                            } label: {
-                                Label(item.title, systemImage: item.symbol)
+        HACardSurface(cornerRadius: 20, padding: 24) {
+            HStack(alignment: .top, spacing: 28) {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Alarm Modes")
+                        .font(HATypography.sectionTitle)
+                        .foregroundStyle(Color.primary)
+
+                    GlassEffectContainer(spacing: 12) {
+                        LazyVGrid(
+                            columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
+                            spacing: 12
+                        ) {
+                            ForEach(availableActions) { item in
+                                let isSelected = entity.state.lowercased() == item.stateMatch
+                                let isDisarm = item.service == "alarm_disarm"
+                                let needsCodeNow = codeFormat != nil && (isDisarm || requiresCodeForArm)
+                                Button {
+                                    triggerAlarmAction(item)
+                                } label: {
+                                    Label(item.title, systemImage: item.symbol)
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(HATVGlassControlButtonStyle(isSelected: isSelected, tint: item.tint, minHeight: 64))
+                                .disabled(needsCodeNow && enteredPIN.isEmpty)
                             }
-                            .buttonStyle(HAPillButtonStyle(isSelected: isSelected, tint: item.tint))
-                            .disabled(needsCodeNow && enteredPIN.isEmpty)
                         }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .focusSection()
 
                 if let format = codeFormat {
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 14) {
                         HStack {
                             Label(format == "text" ? "Alarm Passcode" : "Security PIN", systemImage: "keypad.fill")
-                                .font(HATypography.captionBold)
-                                .foregroundStyle(Color.secondary)
-                            Text(enteredPIN.isEmpty ? "Enter code before Disarm / Arm" : String(repeating: "●", count: enteredPIN.count))
-                                .font(HATypography.callout.monospacedDigit())
-                                .foregroundStyle(enteredPIN.isEmpty ? Color.secondary : Color.haPrimary)
+                                .font(HATypography.cardTitle)
+                                .foregroundStyle(Color.primary)
                             Spacer()
                             if !enteredPIN.isEmpty {
                                 Button("Clear") {
                                     enteredPIN = ""
                                 }
-                                .buttonStyle(HAPillButtonStyle())
+                                .buttonStyle(HATVGlassControlButtonStyle(minHeight: 52))
                             }
                         }
+
+                        Text(enteredPIN.isEmpty ? "Enter code before Disarm / Arm" : String(repeating: "● ", count: enteredPIN.count).trimmingCharacters(in: .whitespaces))
+                            .font(.system(size: 26, weight: .semibold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(enteredPIN.isEmpty ? Color.secondary : Color.haPrimary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(height: 36)
 
                         if format == "text" {
                             SecureField("Enter Alarm Password / Code", text: $enteredPIN)
@@ -93,29 +107,56 @@ struct AlarmControlView: View {
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                         } else {
-                            HStack(spacing: 8) {
-                                ForEach(["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"], id: \.self) { digit in
-                                    Button(digit) {
-                                        if enteredPIN.count < 16 {
-                                            enteredPIN.append(digit)
+                            let keypadRows: [[String]] = [
+                                ["1", "2", "3"],
+                                ["4", "5", "6"],
+                                ["7", "8", "9"],
+                                ["C", "0", "⌫"],
+                            ]
+                            GlassEffectContainer(spacing: 10) {
+                                VStack(spacing: 10) {
+                                    ForEach(keypadRows, id: \.self) { row in
+                                        HStack(spacing: 10) {
+                                            ForEach(row, id: \.self) { key in
+                                                Button {
+                                                    handleKeypadTap(key)
+                                                } label: {
+                                                    if key == "⌫" {
+                                                        Image(systemName: "delete.left.fill")
+                                                            .frame(width: 96, height: 58)
+                                                    } else {
+                                                        Text(key)
+                                                            .font(.system(size: 26, weight: .semibold, design: .rounded).monospacedDigit())
+                                                            .frame(width: 96, height: 58)
+                                                    }
+                                                }
+                                                .buttonStyle(HATVGlassControlButtonStyle(minHeight: 58))
+                                                .accessibilityLabel(key == "⌫" ? "Delete Digit" : (key == "C" ? "Clear" : key))
+                                            }
                                         }
                                     }
-                                    .buttonStyle(HAPillButtonStyle())
                                 }
-                                Button {
-                                    if !enteredPIN.isEmpty {
-                                        enteredPIN.removeLast()
-                                    }
-                                } label: {
-                                    Image(systemName: "delete.left.fill")
-                                }
-                                .buttonStyle(HAPillButtonStyle())
-                                .accessibilityLabel("Delete Digit")
                             }
                         }
                     }
+                    .frame(width: 340)
                     .focusSection()
                 }
+            }
+        }
+    }
+
+    private func handleKeypadTap(_ key: String) {
+        switch key {
+        case "C":
+            enteredPIN = ""
+        case "⌫":
+            if !enteredPIN.isEmpty {
+                enteredPIN.removeLast()
+            }
+        default:
+            if enteredPIN.count < 16 {
+                enteredPIN.append(key)
             }
         }
     }

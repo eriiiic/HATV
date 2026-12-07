@@ -37,48 +37,52 @@ struct LockControlView: View {
 
                 Spacer()
 
-                if supportsOpenLatch && !entity.isUnavailable {
-                    Button {
-                        store.requestConfirmation(
-                            title: "Open Latch on \(entity.friendlyName)?",
-                            message: "This unlatches the door immediately.",
-                            confirmTitle: "Open Latch",
-                            isDestructive: true
-                        ) {
-                            await store.callService(domain: "lock", service: "open", entityIDs: [entity.entityID])
+                GlassEffectContainer(spacing: 12) {
+                    HStack(spacing: 12) {
+                        if supportsOpenLatch && !entity.isUnavailable {
+                            Button {
+                                store.requestConfirmation(
+                                    title: "Open Latch on \(entity.friendlyName)?",
+                                    message: "This unlatches the door immediately.",
+                                    confirmTitle: "Open Latch",
+                                    isDestructive: true
+                                ) {
+                                    await store.callService(domain: "lock", service: "open", entityIDs: [entity.entityID])
+                                }
+                            } label: {
+                                Label("Open Latch", systemImage: "door.left.hand.open")
+                            }
+                            .buttonStyle(HATVGlassControlButtonStyle(tint: .haWarning, minHeight: 64))
+                            .disabled(isTransitioning)
                         }
-                    } label: {
-                        Label("Open Latch", systemImage: "door.left.hand.open")
-                    }
-                    .buttonStyle(HAPillButtonStyle(tint: .haWarning))
-                    .disabled(isTransitioning)
-                }
 
-                if isLocked {
-                    Button {
-                        store.requestConfirmation(
-                            title: "Unlock \(entity.friendlyName)?",
-                            message: "Confirm unlocking \(entity.friendlyName) from Apple TV.",
-                            confirmTitle: "Unlock",
-                            isDestructive: true
-                        ) {
-                            await store.callService(domain: "lock", service: "unlock", entityIDs: [entity.entityID])
+                        if isLocked {
+                            Button {
+                                store.requestConfirmation(
+                                    title: "Unlock \(entity.friendlyName)?",
+                                    message: "Confirm unlocking \(entity.friendlyName) from Apple TV.",
+                                    confirmTitle: "Unlock",
+                                    isDestructive: true
+                                ) {
+                                    await store.callService(domain: "lock", service: "unlock", entityIDs: [entity.entityID])
+                                }
+                            } label: {
+                                Label("Unlock", systemImage: "lock.open.fill")
+                            }
+                            .buttonStyle(HATVPrimaryGlassButtonStyle(tint: .haWarning, minHeight: 68))
+                            .disabled(isTransitioning || entity.isUnavailable)
+                        } else {
+                            Button {
+                                Task {
+                                    await store.callService(domain: "lock", service: "lock", entityIDs: [entity.entityID])
+                                }
+                            } label: {
+                                Label("Lock", systemImage: "lock.fill")
+                            }
+                            .buttonStyle(HATVPrimaryGlassButtonStyle(tint: .haSuccess, minHeight: 68))
+                            .disabled(isTransitioning || entity.isUnavailable)
                         }
-                    } label: {
-                        Label("Unlock", systemImage: "lock.open.fill")
                     }
-                    .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haWarning))
-                    .disabled(isTransitioning || entity.isUnavailable)
-                } else {
-                    Button {
-                        Task {
-                            await store.callService(domain: "lock", service: "lock", entityIDs: [entity.entityID])
-                        }
-                    } label: {
-                        Label("Lock", systemImage: "lock.fill")
-                    }
-                    .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haSuccess))
-                    .disabled(isTransitioning || entity.isUnavailable)
                 }
             }
         }

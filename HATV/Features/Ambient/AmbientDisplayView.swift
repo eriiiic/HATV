@@ -14,6 +14,9 @@ struct AmbientDisplayView: View {
     var isEmbeddedInTab: Bool = false
 
     @FocusState private var isPrimaryActionFocused: Bool
+    @FocusState private var isHiddenWakeFocused: Bool
+    @State private var showControls: Bool = true
+    @State private var hudActivityRevision: Int = 0
 
     private var primaryWeather: HAEntitySnapshot? {
         store.entities.values
@@ -98,14 +101,6 @@ struct AmbientDisplayView: View {
                         Text(store.instanceConfig?.locationName ?? "Home Assistant")
                             .font(HATypography.sectionTitle)
                             .foregroundStyle(Color.white.opacity(0.94))
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(Color.haSuccess)
-                                .frame(width: 7, height: 7)
-                            Text(oledPureBlack ? "OLED Pure Black · Pixel-Shift Active" : "OLED Ambient · Pixel-Shift Active")
-                                .font(HATypography.caption)
-                                .foregroundStyle(Color.white.opacity(0.62))
-                        }
                     }
 
                     Spacer()
@@ -366,62 +361,91 @@ struct AmbientDisplayView: View {
                     }
                 }
 
-                // Bottom Controls Bar
-                HStack(spacing: 12) {
-                    if isEmbeddedInTab {
-                        Button {
-                            store.activeOverlay = .ambientDisplay
-                        } label: {
-                            Label("Full Screen (Hide Menu)", systemImage: "arrow.up.left.and.arrow.down.right")
-                        }
-                        .buttonStyle(HAPillButtonStyle(isSelected: true, tint: theme.primaryAccent))
-                        .focused($isPrimaryActionFocused)
-                    } else {
-                        Button {
-                            store.activeOverlay = nil
-                        } label: {
-                            Label("Exit Ambient", systemImage: "rectangle.3.group.fill")
-                        }
-                        .buttonStyle(HAPillButtonStyle(isSelected: true, tint: theme.primaryAccent))
-                        .focused($isPrimaryActionFocused)
-                    }
+                // Bottom Controls Bar — Native Liquid Glass Dock (auto-hides in Full-Screen OLED mode)
+                if isEmbeddedInTab || showControls {
+                    HStack(spacing: 14) {
+                        GlassEffectContainer(spacing: 12) {
+                            HStack(spacing: 12) {
+                                if isEmbeddedInTab {
+                                    Button {
+                                        store.activeOverlay = .ambientDisplay
+                                    } label: {
+                                        Label("Full Screen", systemImage: "arrow.up.left.and.arrow.down.right")
+                                    }
+                                    .buttonStyle(HATVPrimaryGlassButtonStyle(tint: theme.primaryAccent, minHeight: 60))
+                                    .focused($isPrimaryActionFocused)
+                                } else {
+                                    Button {
+                                        store.activeOverlay = nil
+                                    } label: {
+                                        Label("Exit Ambient", systemImage: "rectangle.3.group.fill")
+                                    }
+                                    .buttonStyle(HATVPrimaryGlassButtonStyle(tint: theme.primaryAccent, minHeight: 60))
+                                    .focused($isPrimaryActionFocused)
+                                }
 
+                                Button {
+                                    hudActivityRevision += 1
+                                    withAnimation(.easeInOut(duration: 0.3)) {
+                                        store.setAmbientPureBlack(!oledPureBlack)
+                                    }
+                                } label: {
+                                    Label(oledPureBlack ? "OLED Black" : "Wallpaper", systemImage: oledPureBlack ? "moon.fill" : "photo.fill")
+                                }
+                                .buttonStyle(HATVGlassControlButtonStyle(isSelected: oledPureBlack, tint: .haPrimary, minHeight: 60))
+
+                                if !store.visibleCameras.isEmpty {
+                                    Button {
+                                        store.presentMosaic(cameraList: store.visibleCameras.map(\.entityID))
+                                    } label: {
+                                        Label("Mosaic", systemImage: "square.grid.2x2.fill")
+                                    }
+                                    .buttonStyle(HATVGlassControlButtonStyle(minHeight: 60))
+                                }
+
+                                if isEmbeddedInTab {
+                                    Button {
+                                        store.selectedTab = .settings
+                                    } label: {
+                                        Label("Customize", systemImage: "slider.horizontal.3")
+                                    }
+                                    .buttonStyle(HATVGlassControlButtonStyle(minHeight: 60))
+                                }
+                            }
+                        }
+
+                        Spacer()
+
+                        if !isEmbeddedInTab {
+                            Text("Press Menu to exit")
+                                .font(HATypography.caption)
+                                .foregroundStyle(Color.white.opacity(0.55))
+                        }
+                    }
+                    .focusSection()
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                } else {
                     Button {
-                        withAnimation(.easeInOut(duration: 0.3)) {
-                            store.setAmbientPureBlack(!oledPureBlack)
+                        withAnimation(.easeInOut(duration: 0.25)) {
+                            showControls = true
+                            hudActivityRevision += 1
                         }
+                        isPrimaryActionFocused = true
                     } label: {
-                        Label(oledPureBlack ? "OLED Black: On" : "OLED Pure Black", systemImage: oledPureBlack ? "moon.fill" : "moon")
+                        Color.clear
+                            .frame(width: 120, height: 48)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(HAPillButtonStyle(isSelected: oledPureBlack, tint: .haPrimary))
-
-                    if !store.visibleCameras.isEmpty {
-                        Button {
-                            store.presentMosaic(cameraList: store.visibleCameras.map(\.entityID))
-                        } label: {
-                            Label("Mosaic", systemImage: "square.grid.2x2.fill")
+                    .buttonStyle(HATVInvisibleResponderButtonStyle())
+                    .focused($isHiddenWakeFocused)
+                    .onMoveCommand { _ in
+                        withAnimation(.easeInOut(duration: 0.25)) {
+                            showControls = true
+                            hudActivityRevision += 1
                         }
-                        .buttonStyle(HAPillButtonStyle())
-                    }
-
-                    if isEmbeddedInTab {
-                        Button {
-                            store.selectedTab = .settings
-                        } label: {
-                            Label("Customize", systemImage: "slider.horizontal.3")
-                        }
-                        .buttonStyle(HAPillButtonStyle())
-                    }
-
-                    Spacer()
-
-                    if !isEmbeddedInTab {
-                        Text("Press Menu to exit")
-                            .font(HATypography.caption)
-                            .foregroundStyle(Color.white.opacity(0.55))
+                        isPrimaryActionFocused = true
                     }
                 }
-                .focusSection()
             }
             .padding(.horizontal, 72)
             .padding(.vertical, 48)
@@ -430,6 +454,15 @@ struct AmbientDisplayView: View {
             if !isEmbeddedInTab {
                 isPrimaryActionFocused = true
             }
+        }
+        .task(id: "\(isEmbeddedInTab)-\(showControls)-\(hudActivityRevision)") {
+            guard !isEmbeddedInTab, showControls else { return }
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.4)) {
+                showControls = false
+            }
+            isHiddenWakeFocused = true
         }
         .modifier(AmbientExitModifier(isEnabled: !isEmbeddedInTab) {
             store.activeOverlay = nil

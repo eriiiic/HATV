@@ -61,96 +61,103 @@ struct LightControlView: View {
                 .frame(width: 96, height: 210)
 
                 // Interactive Controls Column
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 10) {
-                        Button {
-                            Task {
-                                await store.callService(
-                                    domain: "light",
-                                    service: entity.isActive ? "turn_off" : "turn_on",
-                                    entityIDs: [entity.entityID]
-                                )
-                            }
-                        } label: {
-                            Label(entity.isActive ? "Turn Off" : "Turn On", systemImage: "power")
-                        }
-                        .buttonStyle(HAPillButtonStyle(isSelected: entity.isActive, tint: accent))
-
-                        if entity.supportsBrightness {
+                VStack(alignment: .leading, spacing: 16) {
+                    GlassEffectContainer(spacing: 12) {
+                        HStack(spacing: 12) {
                             Button {
-                                setBrightness(max(1, Int(brightness) - 10))
+                                Task {
+                                    await store.callService(
+                                        domain: "light",
+                                        service: entity.isActive ? "turn_off" : "turn_on",
+                                        entityIDs: [entity.entityID]
+                                    )
+                                }
                             } label: {
-                                Label("-10%", systemImage: "sun.min")
+                                Label(entity.isActive ? "Turn Off" : "Turn On", systemImage: "power")
                             }
-                            .buttonStyle(HAPillButtonStyle())
+                            .buttonStyle(HATVPrimaryGlassButtonStyle(tint: entity.isActive ? accent : .secondary, minHeight: 64))
 
-                            Button {
-                                setBrightness(min(100, Int(brightness) + 10))
-                            } label: {
-                                Label("+10%", systemImage: "sun.max.fill")
+                            if entity.supportsBrightness {
+                                Button {
+                                    setBrightness(max(1, Int(brightness) - 10))
+                                } label: {
+                                    Image(systemName: "sun.min")
+                                }
+                                .buttonStyle(HATVGlassIconButtonStyle(size: 64))
+                                .accessibilityLabel("Decrease Brightness 10%")
+
+                                Button {
+                                    setBrightness(min(100, Int(brightness) + 10))
+                                } label: {
+                                    Image(systemName: "sun.max.fill")
+                                }
+                                .buttonStyle(HATVGlassIconButtonStyle(size: 64))
+                                .accessibilityLabel("Increase Brightness 10%")
                             }
-                            .buttonStyle(HAPillButtonStyle())
                         }
                     }
 
                     if entity.supportsBrightness {
-                        HStack(spacing: 8) {
-                            ForEach(brightnessPresets, id: \.self) { level in
-                                Button("\(level)%") {
-                                    setBrightness(level)
+                        GlassEffectContainer(spacing: 10) {
+                            HStack(spacing: 10) {
+                                ForEach(brightnessPresets, id: \.self) { level in
+                                    Button("\(level)%") {
+                                        setBrightness(level)
+                                    }
+                                    .buttonStyle(HATVGlassControlButtonStyle(isSelected: entity.brightnessPercent == level, tint: accent, minHeight: 54))
                                 }
-                                .buttonStyle(HAPillButtonStyle(isSelected: entity.brightnessPercent == level, tint: accent))
                             }
                         }
                     }
 
                     if entity.supportsColorTemp, !clampedKelvins.isEmpty {
-                        HStack(spacing: 8) {
-                            Text("Kelvin")
-                                .font(HATypography.caption)
+                        HStack(spacing: 10) {
+                            Text("Warmth")
+                                .font(HATypography.callout)
                                 .foregroundStyle(Color.secondary)
-                            ForEach(clampedKelvins, id: \.kelvin) { preset in
-                                let isCurrent = entity.colorTempKelvin.map { abs($0 - preset.kelvin) <= 120 } ?? false
-                                Button(preset.label) {
-                                    Task {
-                                        await store.callService(
-                                            domain: "light",
-                                            service: "turn_on",
-                                            entityIDs: [entity.entityID],
-                                            data: ["color_temp_kelvin": .number(Double(preset.kelvin))]
-                                        )
+                            GlassEffectContainer(spacing: 10) {
+                                HStack(spacing: 10) {
+                                    ForEach(clampedKelvins, id: \.kelvin) { preset in
+                                        let isCurrent = entity.colorTempKelvin.map { abs($0 - preset.kelvin) <= 120 } ?? false
+                                        Button(preset.label) {
+                                            Task {
+                                                await store.callService(
+                                                    domain: "light",
+                                                    service: "turn_on",
+                                                    entityIDs: [entity.entityID],
+                                                    data: ["color_temp_kelvin": .number(Double(preset.kelvin))]
+                                                )
+                                            }
+                                        }
+                                        .buttonStyle(HATVGlassControlButtonStyle(isSelected: isCurrent, tint: .haActiveAmber, minHeight: 52))
                                     }
                                 }
-                                .buttonStyle(HAPillButtonStyle(isSelected: isCurrent, tint: .haActiveAmber))
                             }
                         }
                     }
 
                     if entity.supportsRGBColor {
                         ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                Text("Color")
-                                    .font(HATypography.caption)
-                                    .foregroundStyle(Color.secondary)
-                                ForEach(colorPresets, id: \.name) { swatch in
-                                    Button {
-                                        Task {
-                                            await store.callService(
-                                                domain: "light",
-                                                service: "turn_on",
-                                                entityIDs: [entity.entityID],
-                                                data: ["rgb_color": .array(swatch.rgb.map { .number(Double($0)) })]
-                                            )
-                                        }
-                                    } label: {
-                                        HStack(spacing: 6) {
+                            GlassEffectContainer(spacing: 10) {
+                                HStack(spacing: 10) {
+                                    ForEach(colorPresets, id: \.name) { swatch in
+                                        Button {
+                                            Task {
+                                                await store.callService(
+                                                    domain: "light",
+                                                    service: "turn_on",
+                                                    entityIDs: [entity.entityID],
+                                                    data: ["rgb_color": .array(swatch.rgb.map { .number(Double($0)) })]
+                                                )
+                                            }
+                                        } label: {
                                             Circle()
                                                 .fill(swatch.color)
-                                                .frame(width: 14, height: 14)
-                                            Text(swatch.name)
+                                                .frame(width: 28, height: 28)
                                         }
+                                        .buttonStyle(HATVGlassIconButtonStyle(tint: swatch.color, size: 54))
+                                        .accessibilityLabel(swatch.name)
                                     }
-                                    .buttonStyle(HAPillButtonStyle(tint: swatch.color))
                                 }
                             }
                         }
@@ -158,22 +165,21 @@ struct LightControlView: View {
 
                     if !effects.isEmpty {
                         ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                Text("Effect")
-                                    .font(HATypography.caption)
-                                    .foregroundStyle(Color.secondary)
-                                ForEach(effects, id: \.self) { effect in
-                                    Button(effect.replacingOccurrences(of: "_", with: " ").capitalized) {
-                                        Task {
-                                            await store.callService(
-                                                domain: "light",
-                                                service: "turn_on",
-                                                entityIDs: [entity.entityID],
-                                                data: ["effect": .string(effect)]
-                                            )
+                            GlassEffectContainer(spacing: 10) {
+                                HStack(spacing: 10) {
+                                    ForEach(effects, id: \.self) { effect in
+                                        Button(effect.replacingOccurrences(of: "_", with: " ").capitalized) {
+                                            Task {
+                                                await store.callService(
+                                                    domain: "light",
+                                                    service: "turn_on",
+                                                    entityIDs: [entity.entityID],
+                                                    data: ["effect": .string(effect)]
+                                                )
+                                            }
                                         }
+                                        .buttonStyle(HATVGlassControlButtonStyle(isSelected: activeEffect == effect, tint: .haPrimary, minHeight: 52))
                                     }
-                                    .buttonStyle(HAPillButtonStyle(isSelected: activeEffect == effect, tint: .haPrimary))
                                 }
                             }
                         }

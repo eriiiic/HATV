@@ -29,13 +29,13 @@ struct MoreInfoSheetView: View {
         ].compactMap { $0 }
 
         ZStack {
-            Color.black.opacity(0.78)
+            Color.black.opacity(0.62)
                 .ignoresSafeArea()
 
-            HACardSurface(cornerRadius: 20, padding: 0) {
+            HACardSurface(cornerRadius: 26, padding: 0) {
                 VStack(spacing: 0) {
                     // Dialog Header (`ha-dialog-header`)
-                    HStack(alignment: .center, spacing: 14) {
+                    HStack(alignment: .center, spacing: 16) {
                         VStack(alignment: .leading, spacing: 3) {
                             if !breadcrumb.isEmpty {
                                 Text(breadcrumb.joined(separator: " ▸ "))
@@ -44,7 +44,7 @@ struct MoreInfoSheetView: View {
                                     .lineLimit(1)
                             }
                             Text(entity?.friendlyName ?? entityID)
-                                .font(HATypography.dialogTitle)
+                                .font(HATypography.pageTitle)
                                 .foregroundStyle(Color.primary)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
@@ -52,36 +52,28 @@ struct MoreInfoSheetView: View {
 
                         Spacer()
 
-                        HStack(spacing: 8) {
-                            if entity?.domain != .weather {
-                                Button("24h") {
-                                    historyHours = 24
+                        GlassEffectContainer(spacing: 12) {
+                            HStack(spacing: 12) {
+                                Button {
+                                    showAttributes.toggle()
+                                } label: {
+                                    Image(systemName: "info.circle")
                                 }
-                                .buttonStyle(HAPillButtonStyle(isSelected: historyHours == 24, tint: .haPrimary))
+                                .buttonStyle(HATVGlassIconButtonStyle(isSelected: showAttributes, tint: .haAccent, size: 60))
+                                .accessibilityLabel("Toggle Attributes")
 
-                                Button("7d") {
-                                    historyHours = 168
+                                Button {
+                                    dismiss()
+                                } label: {
+                                    Image(systemName: "xmark")
                                 }
-                                .buttonStyle(HAPillButtonStyle(isSelected: historyHours == 168, tint: .haPrimary))
+                                .buttonStyle(HATVGlassIconButtonStyle(size: 60))
+                                .accessibilityLabel("Close")
                             }
-
-                            Button {
-                                showAttributes.toggle()
-                            } label: {
-                                Label("Attributes", systemImage: "list.bullet.rectangle")
-                            }
-                            .buttonStyle(HAPillButtonStyle(isSelected: showAttributes, tint: .haAccent))
-
-                            Button {
-                                dismiss()
-                            } label: {
-                                Label("Close", systemImage: "xmark")
-                            }
-                            .buttonStyle(HAPillButtonStyle())
                         }
                     }
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 16)
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 18)
                     .background(Color.white.opacity(0.03))
                     .overlay(alignment: .bottom) {
                         Rectangle()
@@ -94,34 +86,34 @@ struct MoreInfoSheetView: View {
                     // Scrollable Dialog Body
                     ScrollView {
                         if let entity {
-                            VStack(spacing: 22) {
+                            VStack(spacing: 24) {
                                 // State Hero (`ha-more-info-state-header`)
-                                HStack(spacing: 16) {
+                                HStack(spacing: 18) {
                                     Circle()
                                         .fill(entity.isActive ? accent.opacity(0.22) : Color.white.opacity(0.08))
-                                        .frame(width: 52, height: 52)
+                                        .frame(width: 60, height: 60)
                                         .overlay {
                                             if entity.domain == .weather {
                                                 Image(systemName: HAIconResolver.weatherSymbolName(for: entity.state))
-                                                    .font(.system(size: 26, weight: .semibold))
+                                                    .font(.system(size: 30, weight: .semibold))
                                                     .symbolRenderingMode(.multicolor)
                                             } else {
                                                 Image(systemName: HAIconResolver.symbolName(for: entity))
-                                                    .font(.system(size: 24, weight: .semibold))
+                                                    .font(.system(size: 28, weight: .semibold))
                                                     .foregroundStyle(entity.isActive ? accent : Color.secondary)
                                             }
                                         }
 
-                                    VStack(alignment: .leading, spacing: 3) {
+                                    VStack(alignment: .leading, spacing: 4) {
                                         Text(entity.formattedState)
                                             .font(HATypography.bigState)
                                             .foregroundStyle(Color.primary)
                                             .lineLimit(1)
 
-                                        HStack(spacing: 10) {
+                                        HStack(spacing: 12) {
                                             if let secondary = entity.secondaryStatus, !secondary.isEmpty {
                                                 Text(secondary)
-                                                    .font(HATypography.captionBold)
+                                                    .font(HATypography.callout)
                                                     .foregroundStyle(accent)
                                             }
                                             if let updated = entity.lastUpdated {
@@ -133,11 +125,6 @@ struct MoreInfoSheetView: View {
                                     }
 
                                     Spacer()
-
-                                    Text(entity.entityID)
-                                        .font(.system(size: 12, weight: .medium, design: .monospaced))
-                                        .foregroundStyle(Color.secondary.opacity(0.7))
-                                        .lineLimit(1)
                                 }
                                 .padding(.horizontal, 4)
 
@@ -145,23 +132,45 @@ struct MoreInfoSheetView: View {
                                 domainControls(for: entity)
                                     .focused($focusedRegion, equals: .controls)
 
-                                // 24h / 7d History Graph & State Timeline (for non-weather or when expanded)
+                                // 24h / 7d History Graph & State Timeline
                                 if entity.domain != .weather {
-                                    EntityHistoryChartView(
-                                        entity: entity,
-                                        hours: historyHours,
-                                        store: store
-                                    )
-                                    .haFocusableReadingSurface(cornerRadius: 14)
+                                    VStack(alignment: .leading, spacing: 12) {
+                                        HStack {
+                                            Text("History")
+                                                .font(HATypography.sectionTitle)
+                                                .foregroundStyle(Color.primary)
+                                            Spacer()
+                                            GlassEffectContainer(spacing: 10) {
+                                                HStack(spacing: 10) {
+                                                    Button("24 Hours") {
+                                                        historyHours = 24
+                                                    }
+                                                    .buttonStyle(HATVGlassControlButtonStyle(isSelected: historyHours == 24, tint: .haPrimary, minHeight: 52))
+
+                                                    Button("7 Days") {
+                                                        historyHours = 168
+                                                    }
+                                                    .buttonStyle(HATVGlassControlButtonStyle(isSelected: historyHours == 168, tint: .haPrimary, minHeight: 52))
+                                                }
+                                            }
+                                        }
+
+                                        EntityHistoryChartView(
+                                            entity: entity,
+                                            hours: historyHours,
+                                            store: store
+                                        )
+                                        .haFocusableReadingSurface(cornerRadius: 16)
+                                    }
                                 }
 
                                 // Entity Attributes Inspector
                                 if showAttributes {
                                     attributesInspector(for: entity)
-                                        .haFocusableReadingSurface(cornerRadius: 14)
+                                        .haFocusableReadingSurface(cornerRadius: 16)
                                 }
                             }
-                            .padding(24)
+                            .padding(28)
                         } else {
                             HATVEmptyStateView(
                                 symbolName: "questionmark.circle",
@@ -172,8 +181,8 @@ struct MoreInfoSheetView: View {
                     }
                 }
             }
-            .frame(width: 1020)
-            .frame(maxHeight: 900)
+            .frame(width: 1060)
+            .frame(maxHeight: 920)
         }
         .onAppear {
             if let dom = store.entity(for: entityID)?.domain,
@@ -181,6 +190,13 @@ struct MoreInfoSheetView: View {
                 focusedRegion = .controls
             } else {
                 focusedRegion = .header
+            }
+        }
+        .onPlayPauseCommand {
+            if let entity = store.entity(for: entityID), entity.domain == .mediaPlayer {
+                Task {
+                    await store.callService(domain: "media_player", service: "media_play_pause", entityIDs: [entity.entityID])
+                }
             }
         }
         .onExitCommand {

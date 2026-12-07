@@ -51,7 +51,7 @@ struct AreaDetailView: View {
                     } label: {
                         Label("Areas", systemImage: "chevron.left")
                     }
-                    .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
+                    .buttonStyle(HATVGlassControlButtonStyle(isSelected: true, tint: .haPrimary, minHeight: 58))
                     .accessibilityLabel("Back to Areas")
 
                     VStack(alignment: .leading, spacing: 4) {
@@ -73,33 +73,22 @@ struct AreaDetailView: View {
                     Spacer()
 
                     if !lights.isEmpty {
-                        HStack(spacing: 10) {
-                            Button {
-                                Task {
-                                    await store.callService(
-                                        domain: "light",
-                                        service: "turn_on",
-                                        entityIDs: lights.map(\.entityID)
-                                    )
-                                }
-                            } label: {
-                                Label("All Lights On", systemImage: "lightbulb.fill")
+                        let anyLightOn = lights.contains(where: \.isActive)
+                        Button {
+                            Task {
+                                await store.callService(
+                                    domain: "light",
+                                    service: anyLightOn ? "turn_off" : "turn_on",
+                                    entityIDs: lights.map(\.entityID)
+                                )
                             }
-                            .buttonStyle(HAPillButtonStyle(isSelected: lights.contains(where: \.isActive), tint: .haActiveAmber))
-
-                            Button {
-                                Task {
-                                    await store.callService(
-                                        domain: "light",
-                                        service: "turn_off",
-                                        entityIDs: lights.map(\.entityID)
-                                    )
-                                }
-                            } label: {
-                                Label("All Lights Off", systemImage: "lightbulb.slash")
-                            }
-                            .buttonStyle(HAPillButtonStyle())
+                        } label: {
+                            Label(
+                                anyLightOn ? "Turn All Lights Off" : "Turn All Lights On",
+                                systemImage: anyLightOn ? "lightbulb.slash.fill" : "lightbulb.fill"
+                            )
                         }
+                        .buttonStyle(HATVGlassControlButtonStyle(isSelected: anyLightOn, tint: .haActiveAmber, minHeight: 58))
                     }
                 }
                 .padding(.top, 8)

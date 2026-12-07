@@ -29,35 +29,37 @@ struct AssistTabView: View {
 
                     Spacer()
 
-                    HStack(spacing: 10) {
-                        Button {
-                            store.setAssistTTSEnabled(!store.assistTTSEnabled)
-                        } label: {
-                            Label(
-                                store.assistTTSEnabled ? "Speak: On" : "Speak: Off",
-                                systemImage: store.assistTTSEnabled ? "speaker.wave.2.fill" : "speaker.slash"
-                            )
-                        }
-                        .buttonStyle(HAPillButtonStyle(isSelected: store.assistTTSEnabled, tint: .haAccent))
-
-                        if store.assistPipelines.count > 1 {
-                            Menu {
-                                ForEach(store.assistPipelines) { pipeline in
-                                    Button(pipeline.name) {
-                                        store.setSelectedAssistPipeline(pipeline.id)
-                                    }
-                                }
+                    GlassEffectContainer(spacing: 12) {
+                        HStack(spacing: 12) {
+                            Button {
+                                store.setAssistTTSEnabled(!store.assistTTSEnabled)
                             } label: {
-                                Label(selectedPipelineName, systemImage: "waveform")
+                                Label(
+                                    store.assistTTSEnabled ? "Speak: On" : "Speak: Off",
+                                    systemImage: store.assistTTSEnabled ? "speaker.wave.2.fill" : "speaker.slash"
+                                )
                             }
-                            .buttonStyle(HAPillButtonStyle())
-                        }
+                            .buttonStyle(HATVGlassControlButtonStyle(isSelected: store.assistTTSEnabled, tint: .haAccent, minHeight: 58))
 
-                        if !store.assistMessages.isEmpty {
-                            Button("Clear") {
-                                store.clearAssistConversation()
+                            if store.assistPipelines.count > 1 {
+                                Menu {
+                                    ForEach(store.assistPipelines) { pipeline in
+                                        Button(pipeline.name) {
+                                            store.setSelectedAssistPipeline(pipeline.id)
+                                        }
+                                    }
+                                } label: {
+                                    Label(selectedPipelineName, systemImage: "waveform")
+                                }
+                                .buttonStyle(HATVGlassControlButtonStyle(minHeight: 58))
                             }
-                            .buttonStyle(HAPillButtonStyle())
+
+                            if !store.assistMessages.isEmpty {
+                                Button("Clear") {
+                                    store.clearAssistConversation()
+                                }
+                                .buttonStyle(HATVGlassControlButtonStyle(minHeight: 58))
+                            }
                         }
                     }
                 }
@@ -68,23 +70,29 @@ struct AssistTabView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         if store.assistMessages.isEmpty {
-                            VStack(spacing: 22) {
+                            VStack(spacing: 28) {
                                 HATVEmptyStateView(
                                     symbolName: "waveform.circle.fill",
                                     title: "Ask Home Assistant",
                                     message: "Control lights, check sensors, or trigger automations using your Home Assistant Assist pipeline."
                                 )
 
-                                ScrollView(.horizontal, showsIndicators: false) {
-                                    HStack(spacing: 12) {
+                                GlassEffectContainer(spacing: 16) {
+                                    LazyVGrid(
+                                        columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)],
+                                        spacing: 16
+                                    ) {
                                         ForEach(suggestedPrompts, id: \.self) { suggestion in
-                                            Button(suggestion) {
+                                            Button {
                                                 Task { await store.sendAssistPrompt(suggestion) }
+                                            } label: {
+                                                Label(suggestion, systemImage: "sparkles")
+                                                    .frame(maxWidth: .infinity)
                                             }
-                                            .buttonStyle(HAPillButtonStyle())
+                                            .buttonStyle(HATVGlassControlButtonStyle(minHeight: 68))
                                         }
                                     }
-                                    .padding(.vertical, 4)
+                                    .frame(maxWidth: 1080)
                                 }
                                 .focusSection()
                             }
@@ -120,7 +128,7 @@ struct AssistTabView: View {
                 }
 
                 // Input bar
-                HStack(spacing: 14) {
+                HStack(spacing: 16) {
                     TextField("Ask Home Assistant (or use Siri Remote dictation)…", text: $promptText)
                         .font(HATypography.body)
                         .onSubmit {
@@ -132,7 +140,7 @@ struct AssistTabView: View {
                     } label: {
                         Label("Send", systemImage: "arrow.up.circle.fill")
                     }
-                    .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
+                    .buttonStyle(HATVPrimaryGlassButtonStyle(tint: .haPrimary, minHeight: 64))
                     .disabled(store.isRunningAssist || promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 .focusSection()

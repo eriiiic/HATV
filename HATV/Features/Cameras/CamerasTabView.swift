@@ -56,62 +56,50 @@ struct CamerasTabView: View {
 
                         Spacer()
 
-                        if !cameras.isEmpty {
-                            Button {
-                                store.presentMosaic(
-                                    cameraList: cameras.map(\.entityID),
-                                    layout: store.preferredMosaicLayout
-                                )
-                            } label: {
-                                Label(
-                                    "Mosaic (\(store.preferredMosaicLayout.title))",
-                                    systemImage: store.preferredMosaicLayout.symbolName
-                                )
-                            }
-                            .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
-
-                            Menu {
-                                ForEach(CameraMosaicLayout.allCases, id: \.self) { layout in
+                        GlassEffectContainer(spacing: 12) {
+                            HStack(spacing: 12) {
+                                if !cameras.isEmpty {
                                     Button {
                                         store.presentMosaic(
                                             cameraList: cameras.map(\.entityID),
-                                            layout: layout
+                                            layout: store.preferredMosaicLayout
                                         )
                                     } label: {
-                                        Label(layout.title, systemImage: layout.symbolName)
-                                    }
-                                }
-                            } label: {
-                                Label("Mosaic Layout", systemImage: "square.grid.3x3")
-                            }
-                            .buttonStyle(HAPillButtonStyle())
-
-                            if cameras.count > 1 {
-                                Button {
-                                    if let first = cameras.first {
-                                        store.presentCamera(
-                                            entityID: first.entityID,
-                                            within: cameras.map(\.entityID),
-                                            autoCycle: true
+                                        Label(
+                                            "Mosaic (\(store.preferredMosaicLayout.title))",
+                                            systemImage: store.preferredMosaicLayout.symbolName
                                         )
                                     }
-                                } label: {
-                                    Label("Patrol", systemImage: "repeat")
-                                }
-                                .buttonStyle(HAPillButtonStyle())
-                            }
-                        }
+                                    .buttonStyle(HATVPrimaryGlassButtonStyle(tint: .haPrimary, minHeight: 60))
 
-                        if !store.allCameras.isEmpty {
-                            Button {
-                                store.activeOverlay = .cameraManage
-                            } label: {
-                                Label(
-                                    store.hiddenCameras.isEmpty ? "Manage" : "Manage (\(store.hiddenCameras.count) hidden)",
-                                    systemImage: "slider.horizontal.3"
-                                )
+                                    if cameras.count > 1 {
+                                        Button {
+                                            if let first = cameras.first {
+                                                store.presentCamera(
+                                                    entityID: first.entityID,
+                                                    within: cameras.map(\.entityID),
+                                                    autoCycle: true
+                                                )
+                                            }
+                                        } label: {
+                                            Label("Patrol", systemImage: "repeat")
+                                        }
+                                        .buttonStyle(HATVGlassControlButtonStyle(minHeight: 60))
+                                    }
+                                }
+
+                                if !store.allCameras.isEmpty {
+                                    Button {
+                                        store.activeOverlay = .cameraManage
+                                    } label: {
+                                        Label(
+                                            store.hiddenCameras.isEmpty ? "Manage" : "Manage (\(store.hiddenCameras.count))",
+                                            systemImage: "slider.horizontal.3"
+                                        )
+                                    }
+                                    .buttonStyle(HATVGlassControlButtonStyle(minHeight: 60))
+                                }
                             }
-                            .buttonStyle(HAPillButtonStyle())
                         }
                     }
                     .padding(.top, 8)
@@ -119,25 +107,27 @@ struct CamerasTabView: View {
 
                     // Filter strip
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
-                            Button("All (\(store.visibleCameras.count))") {
-                                filter = .all
-                            }
-                            .buttonStyle(HAPillButtonStyle(isSelected: filter == .all, tint: .haPrimary))
-
-                            Button("Favorites (\(store.favoriteCameras.count))") {
-                                filter = .favorites
-                            }
-                            .buttonStyle(HAPillButtonStyle(isSelected: filter == .favorites, tint: .haActiveAmber))
-
-                            ForEach(areaFilters) { option in
-                                Button(option.name) {
-                                    filter = .area(option.id)
+                        GlassEffectContainer(spacing: 10) {
+                            HStack(spacing: 10) {
+                                Button("All (\(store.visibleCameras.count))") {
+                                    filter = .all
                                 }
-                                .buttonStyle(HAPillButtonStyle(isSelected: filter == .area(option.id), tint: .haPrimary))
+                                .buttonStyle(HATVGlassControlButtonStyle(isSelected: filter == .all, tint: .haPrimary, minHeight: 54))
+
+                                Button("Favorites (\(store.favoriteCameras.count))") {
+                                    filter = .favorites
+                                }
+                                .buttonStyle(HATVGlassControlButtonStyle(isSelected: filter == .favorites, tint: .haActiveAmber, minHeight: 54))
+
+                                ForEach(areaFilters) { option in
+                                    Button(option.name) {
+                                        filter = .area(option.id)
+                                    }
+                                    .buttonStyle(HATVGlassControlButtonStyle(isSelected: filter == .area(option.id), tint: .haPrimary, minHeight: 54))
+                                }
                             }
+                            .padding(.vertical, 4)
                         }
-                        .padding(.vertical, 4)
                     }
                     .focusSection()
 

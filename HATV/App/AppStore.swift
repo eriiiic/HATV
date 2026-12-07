@@ -66,6 +66,7 @@ final class AppStore {
         case advancedSetup
         case ambientDisplay
         case notifications
+        case securityManage
 
         var id: String {
             switch self {
@@ -79,6 +80,7 @@ final class AppStore {
             case .advancedSetup: "advancedSetup"
             case .ambientDisplay: "ambientDisplay"
             case .notifications: "notifications"
+            case .securityManage: "securityManage"
             }
         }
     }
@@ -89,6 +91,21 @@ final class AppStore {
         let triggerName: String
         let triggeredAt: Date
     }
+
+    struct PendingPINServiceAction: Identifiable {
+        let id = UUID()
+        let title: String
+        let domain: String
+        let service: String
+        let entityIDs: [String]
+        let areaIDs: [String]
+        let deviceIDs: [String]
+        let data: HAJSONObject
+    }
+
+    var securityDashboardConfig = HATVSecurityDashboardConfig()
+    var activeSecurityAlert: SecurityAlertBanner?
+    var pendingPINServiceAction: PendingPINServiceAction?
 
     var phase: Phase = .launching
     var selectedTab: AppTab = .dashboards
@@ -357,6 +374,7 @@ final class AppStore {
             )
         }
         self.checkDoorbellAndMotionPiPTriggers(previous: previous, updated: updated)
+        self.checkSecurityAlertsAndPiPTriggers(previous: previous, updated: updated)
         self.scheduleTopShelfSync()
     }
 
@@ -1071,6 +1089,7 @@ final class AppStore {
             "hatv.topshelf.style.",
             "hatv.security.allowUnlocking.",
             "hatv.security.viewOnly.",
+            "hatv.security.dashboardConfig.",
         ]
         for prefix in prefixes {
             defaults.removeObject(forKey: prefix + serverID)
@@ -1188,6 +1207,7 @@ final class AppStore {
         }
         securityAllowUnlocking = defaults.bool(forKey: "hatv.security.allowUnlocking.\(serverID)")
         securityViewOnlyMode = defaults.bool(forKey: "hatv.security.viewOnly.\(serverID)")
+        loadSecurityDashboardConfig(for: serverID)
     }
 
     func setTopShelfDisplayStyle(_ style: HATVTopShelfDisplayStyle) {
@@ -1715,11 +1735,26 @@ final class AppStore {
         entityIDs: [String] = [],
         areaIDs: [String] = [],
         deviceIDs: [String] = [],
-        data: HAJSONObject = [:]
+        data: HAJSONObject = [:],
+        bypassPINCheck: Bool = false
     ) async {
         lastInteractionRevision &+= 1
         if let blockedReason = securityBlockReason(domain: domain, service: service, entityIDs: entityIDs) {
             alertMessage = blockedReason
+            return
+        }
+        if !bypassPINCheck,
+           requiresAppPINForAction(domain: domain, service: service, entityIDs: entityIDs) {
+            let label = entityIDs.first.flatMap { entities[$0]?.friendlyName } ?? service.replacingOccurrences(of: "_", with: " ").capitalized
+            pendingPINServiceAction = PendingPINServiceAction(
+                title: "Confirm \(label)",
+                domain: domain,
+                service: service,
+                entityIDs: entityIDs,
+                areaIDs: areaIDs,
+                deviceIDs: deviceIDs,
+                data: data
+            )
             return
         }
         if isDemoMode {

@@ -60,6 +60,12 @@ struct RootView: View {
                             CamerasTabView(store: store)
                         }
 
+                        if store.securityDashboardConfig.isEnabled {
+                            Tab(AppTab.security.title, systemImage: AppTab.security.symbolName, value: .security) {
+                                SecurityTabView(store: store)
+                            }
+                        }
+
                         Tab(AppTab.energy.title, systemImage: AppTab.energy.symbolName, value: .energy) {
                             EnergyTabView(store: store)
                         }
@@ -85,8 +91,18 @@ struct RootView: View {
                         }
                     }
                     .tabViewStyle(.sidebarAdaptable)
-                    .disabled(store.isAppLocked)
+                    .disabled(store.isAppLocked || store.pendingPINServiceAction != nil)
                 }
+            }
+
+            if let securityAlert = store.activeSecurityAlert, store.activeOverlay == nil, !store.isAppLocked {
+                VStack {
+                    GlobalSecurityAlertBannerView(alert: securityAlert, store: store)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    Spacer()
+                }
+                .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.activeSecurityAlert?.id)
+                .zIndex(90)
             }
 
             if let pipAlert = store.activeCameraPiP, store.activeOverlay == nil, !store.isAppLocked {
@@ -109,6 +125,20 @@ struct RootView: View {
                         store.unlockApp(with: pin) ? nil : "Incorrect passcode. Please try again."
                     },
                     onCancel: nil
+                )
+                .transition(.opacity)
+                .zIndex(100)
+            } else if let pendingAction = store.pendingPINServiceAction, store.phase == .ready {
+                PasscodeLockOverlayView(
+                    title: pendingAction.title,
+                    subtitle: "Enter your 4-digit Security Passcode to authorize this action.",
+                    allowCancel: true,
+                    onSubmit: { pin in
+                        store.executePendingPINAction(with: pin)
+                    },
+                    onCancel: {
+                        store.pendingPINServiceAction = nil
+                    }
                 )
                 .transition(.opacity)
                 .zIndex(100)
@@ -185,7 +215,19 @@ struct RootView: View {
 
                     case .notifications:
                         NotificationsInboxSheetView(store: store)
+
+                    case .securityManage:
+                        SecurityManageSheetView(store: store)
                     }
+                }
+
+                if let securityAlert = store.activeSecurityAlert, case .ambientDisplay = overlay {
+                    VStack {
+                        GlobalSecurityAlertBannerView(alert: securityAlert, store: store)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                        Spacer()
+                    }
+                    .zIndex(90)
                 }
 
                 if let pipAlert = store.activeCameraPiP, case .ambientDisplay = overlay {
@@ -204,6 +246,74 @@ struct RootView: View {
             .modifier(StoreAlertsModifier(store: store, isOverlayHost: true))
         }
         .modifier(StoreAlertsModifier(store: store, isOverlayHost: false))
+    }
+}
+
+private struct GlobalSecurityAlertBannerView: View {
+    let alert: SecurityAlertBanner
+    @Bindable var store: AppStore
+
+    var body: some View {
+        HStack(spacing: 18) {
+            Image(systemName: alert.symbolName)
+                .font(.system(size: 32, weight: .bold))
+                .foregroundStyle(Color.white)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(alert.title)
+                    .font(HATypography.sectionTitle)
+                    .foregroundStyle(Color.white)
+                Text(alert.subtitle)
+                    .font(HATypography.callout)
+                    .foregroundStyle(Color.white.opacity(0.86))
+            }
+
+            Spacer()
+
+            GlassEffectContainer(spacing: 12) {
+                HStack(spacing: 12) {
+                    if let camID = alert.areaCameraID {
+                        Button {
+                            store.dismissSecurityAlert()
+                            store.presentCamera(entityID: camID, within: store.visibleCameras.map(\.entityID))
+                        } label: {
+                            Label("View Camera", systemImage: "video.fill")
+                        }
+                        .buttonStyle(HATVPrimaryGlassButtonStyle(tint: .haPrimary, minHeight: 56))
+                    }
+
+                    Button {
+                        store.dismissSecurityAlert()
+                        store.activeOverlay = nil
+                        if store.securityDashboardConfig.isEnabled {
+                            store.selectedTab = .security
+                        }
+                    } label: {
+                        Label("Open Security", systemImage: "shield.lefthalf.filled")
+                    }
+                    .buttonStyle(HATVGlassControlButtonStyle(minHeight: 56))
+
+                    Button {
+                        store.dismissSecurityAlert()
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .buttonStyle(HATVGlassIconButtonStyle(size: 56))
+                    .accessibilityLabel("Dismiss Alert")
+                }
+            }
+        }
+        .padding(.horizontal, 26)
+        .padding(.vertical, 18)
+        .frame(maxWidth: 1180)
+        .glassEffect(.regular.tint(Color.haError.opacity(0.75)), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(Color.haError, lineWidth: 2)
+        }
+        .shadow(color: .black.opacity(0.55), radius: 24, y: 12)
+        .padding(.top, 36)
+        .focusSection()
     }
 }
 

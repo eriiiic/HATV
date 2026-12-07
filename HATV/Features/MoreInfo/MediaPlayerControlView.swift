@@ -46,92 +46,99 @@ struct MediaPlayerControlView: View {
 
                     Spacer()
 
-                    HStack(spacing: 8) {
-                        if supportsPower {
-                            Button {
-                                Task {
-                                    await store.callService(
-                                        domain: "media_player",
-                                        service: isOff ? "turn_on" : "turn_off",
-                                        entityIDs: [entity.entityID]
-                                    )
+                    GlassEffectContainer(spacing: 12) {
+                        HStack(spacing: 12) {
+                            if supportsPower {
+                                Button {
+                                    Task {
+                                        await store.callService(
+                                            domain: "media_player",
+                                            service: isOff ? "turn_on" : "turn_off",
+                                            entityIDs: [entity.entityID]
+                                        )
+                                    }
+                                } label: {
+                                    Image(systemName: "power")
                                 }
-                            } label: {
-                                Image(systemName: "power")
+                                .buttonStyle(HATVGlassIconButtonStyle(isSelected: !isOff && !entity.isUnavailable, tint: .haMediaPurple, size: 60))
+                                .accessibilityLabel(isOff ? "Turn On" : "Turn Off")
                             }
-                            .buttonStyle(HAPillButtonStyle(isSelected: !isOff && !entity.isUnavailable, tint: .haMediaPurple))
-                            .accessibilityLabel(isOff ? "Turn On" : "Turn Off")
-                        }
 
-                        if supportsPrev {
-                            Button {
-                                Task { await store.callService(domain: "media_player", service: "media_previous_track", entityIDs: [entity.entityID]) }
-                            } label: {
-                                Image(systemName: "backward.fill")
+                            if supportsPrev {
+                                Button {
+                                    Task { await store.callService(domain: "media_player", service: "media_previous_track", entityIDs: [entity.entityID]) }
+                                } label: {
+                                    Image(systemName: "backward.fill")
+                                }
+                                .buttonStyle(HATVGlassIconButtonStyle(size: 62))
+                                .accessibilityLabel("Previous Track")
                             }
-                            .buttonStyle(HAPillButtonStyle())
-                            .accessibilityLabel("Previous Track")
-                        }
 
-                        if supportsPlayPause {
-                            Button {
-                                Task { await store.callService(domain: "media_player", service: "media_play_pause", entityIDs: [entity.entityID]) }
-                            } label: {
-                                Label(isPlaying ? "Pause" : "Play", systemImage: isPlaying ? "pause.fill" : "play.fill")
+                            if supportsPlayPause {
+                                Button {
+                                    Task { await store.callService(domain: "media_player", service: "media_play_pause", entityIDs: [entity.entityID]) }
+                                } label: {
+                                    Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                                }
+                                .buttonStyle(HATVGlassIconButtonStyle(isSelected: true, tint: .haMediaPurple, size: 74))
+                                .accessibilityLabel(isPlaying ? "Pause" : "Play")
                             }
-                            .buttonStyle(HAPillButtonStyle(isSelected: isPlaying, tint: .haMediaPurple))
-                        }
 
-                        if supportsNext {
-                            Button {
-                                Task { await store.callService(domain: "media_player", service: "media_next_track", entityIDs: [entity.entityID]) }
-                            } label: {
-                                Image(systemName: "forward.fill")
+                            if supportsNext {
+                                Button {
+                                    Task { await store.callService(domain: "media_player", service: "media_next_track", entityIDs: [entity.entityID]) }
+                                } label: {
+                                    Image(systemName: "forward.fill")
+                                }
+                                .buttonStyle(HATVGlassIconButtonStyle(size: 62))
+                                .accessibilityLabel("Next Track")
                             }
-                            .buttonStyle(HAPillButtonStyle())
-                            .accessibilityLabel("Next Track")
                         }
                     }
                 }
 
                 if supportsVolume || supportsMute {
-                    HStack(spacing: 10) {
+                    HStack(spacing: 14) {
                         Text("Volume \(entity.volumePercent.map { "\($0)%" } ?? "")")
-                            .font(HATypography.captionBold)
+                            .font(HATypography.callout)
                             .foregroundStyle(Color.secondary)
 
-                        if supportsVolume {
-                            Button {
-                                Task { await store.callService(domain: "media_player", service: "volume_down", entityIDs: [entity.entityID]) }
-                            } label: {
-                                Image(systemName: "speaker.wave.1.fill")
-                            }
-                            .buttonStyle(HAPillButtonStyle())
-                            .accessibilityLabel("Volume Down")
+                        GlassEffectContainer(spacing: 12) {
+                            HStack(spacing: 12) {
+                                if supportsVolume {
+                                    Button {
+                                        Task { await store.callService(domain: "media_player", service: "volume_down", entityIDs: [entity.entityID]) }
+                                    } label: {
+                                        Image(systemName: "speaker.wave.1.fill")
+                                    }
+                                    .buttonStyle(HATVGlassIconButtonStyle(size: 58))
+                                    .accessibilityLabel("Volume Down")
 
-                            Button {
-                                Task { await store.callService(domain: "media_player", service: "volume_up", entityIDs: [entity.entityID]) }
-                            } label: {
-                                Image(systemName: "speaker.wave.3.fill")
-                            }
-                            .buttonStyle(HAPillButtonStyle())
-                            .accessibilityLabel("Volume Up")
-                        }
-
-                        if supportsMute {
-                            Button {
-                                Task {
-                                    await store.callService(
-                                        domain: "media_player",
-                                        service: "volume_mute",
-                                        entityIDs: [entity.entityID],
-                                        data: ["is_volume_muted": .bool(!entity.isVolumeMuted)]
-                                    )
+                                    Button {
+                                        Task { await store.callService(domain: "media_player", service: "volume_up", entityIDs: [entity.entityID]) }
+                                    } label: {
+                                        Image(systemName: "speaker.wave.3.fill")
+                                    }
+                                    .buttonStyle(HATVGlassIconButtonStyle(size: 58))
+                                    .accessibilityLabel("Volume Up")
                                 }
-                            } label: {
-                                Label(entity.isVolumeMuted ? "Unmute" : "Mute", systemImage: entity.isVolumeMuted ? "speaker.slash.fill" : "speaker.wave.2")
+
+                                if supportsMute {
+                                    Button {
+                                        Task {
+                                            await store.callService(
+                                                domain: "media_player",
+                                                service: "volume_mute",
+                                                entityIDs: [entity.entityID],
+                                                data: ["is_volume_muted": .bool(!entity.isVolumeMuted)]
+                                            )
+                                        }
+                                    } label: {
+                                        Label(entity.isVolumeMuted ? "Unmute" : "Mute", systemImage: entity.isVolumeMuted ? "speaker.slash.fill" : "speaker.wave.2")
+                                    }
+                                    .buttonStyle(HATVGlassControlButtonStyle(isSelected: entity.isVolumeMuted, tint: .haWarning, minHeight: 58))
+                                }
                             }
-                            .buttonStyle(HAPillButtonStyle(isSelected: entity.isVolumeMuted, tint: .haWarning))
                         }
 
                         Spacer()
@@ -140,19 +147,21 @@ struct MediaPlayerControlView: View {
 
                 if !entity.sourceList.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(entity.sourceList, id: \.self) { source in
-                                Button(source) {
-                                    Task {
-                                        await store.callService(
-                                            domain: "media_player",
-                                            service: "select_source",
-                                            entityIDs: [entity.entityID],
-                                            data: ["source": .string(source)]
-                                        )
+                        GlassEffectContainer(spacing: 10) {
+                            HStack(spacing: 10) {
+                                ForEach(entity.sourceList, id: \.self) { source in
+                                    Button(source) {
+                                        Task {
+                                            await store.callService(
+                                                domain: "media_player",
+                                                service: "select_source",
+                                                entityIDs: [entity.entityID],
+                                                data: ["source": .string(source)]
+                                            )
+                                        }
                                     }
+                                    .buttonStyle(HATVGlassControlButtonStyle(isSelected: entity.source == source, tint: .haMediaPurple, minHeight: 54))
                                 }
-                                .buttonStyle(HAPillButtonStyle(isSelected: entity.source == source, tint: .haMediaPurple))
                             }
                         }
                     }

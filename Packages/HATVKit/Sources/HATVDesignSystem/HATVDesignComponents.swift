@@ -35,6 +35,10 @@ public enum HATypography {
     public static var entityValue: Font { scaled(30, weight: .bold, design: .rounded) }
     public static var bigState: Font { scaled(38, weight: .semibold, design: .rounded) }
     public static var dialValue: Font { scaled(44, weight: .bold, design: .rounded) }
+    /// Dedicated 10-foot Apple TV chrome control typography (not used inside Lovelace dashboard cards).
+    public static var controlPrimary: Font { scaled(22, weight: .semibold) }
+    public static var controlSecondary: Font { scaled(19, weight: .semibold) }
+    public static var toolbarBadge: Font { scaled(16, weight: .semibold) }
 }
 
 /// Home Assistant spacing, radii, and card dimensions calibrated to Apple tvOS 60pt safe-zone guidelines.
@@ -652,6 +656,193 @@ public struct HAPillButtonStyle: ButtonStyle {
     }
 }
 
+/// Primary 10-foot Apple TV Liquid Glass CTA button (68pt min height, prominent tinted capsule).
+/// Intended for hero actions, MoreInfo primary buttons, Security CTAs, and modal confirmations (not Lovelace cards).
+public struct HATVPrimaryGlassButtonStyle: ButtonStyle {
+    private let tint: Color?
+    private let minHeight: CGFloat
+
+    public init(tint: Color? = nil, minHeight: CGFloat = 68) {
+        self.tint = tint
+        self.minHeight = minHeight
+    }
+
+    public func makeBody(configuration: Configuration) -> some View {
+        BodyView(configuration: configuration, tint: tint, minHeight: minHeight)
+    }
+
+    private struct BodyView: View {
+        @Environment(\.isFocused) private var isFocused
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.haTheme) private var theme
+        let configuration: Configuration
+        let tint: Color?
+        let minHeight: CGFloat
+
+        var body: some View {
+            let resolvedTint = tint ?? theme.primaryAccent
+            let scale: CGFloat = reduceMotion ? 1.0 : (configuration.isPressed ? 0.96 : (isFocused ? 1.04 : 1.0))
+
+            configuration.label
+                .font(HATypography.controlPrimary)
+                .foregroundStyle(Color.white)
+                .padding(.horizontal, 28)
+                .frame(minHeight: minHeight)
+                .contentShape(Capsule())
+                .glassEffect(.regular.tint(resolvedTint).interactive(), in: Capsule())
+                .overlay {
+                    if isFocused {
+                        Capsule().strokeBorder(Color.white.opacity(0.85), lineWidth: 2)
+                    }
+                }
+                .shadow(color: isFocused ? resolvedTint.opacity(0.45) : .clear, radius: 16, y: 6)
+                .scaleEffect(scale)
+                .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.78), value: isFocused)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: configuration.isPressed)
+        }
+    }
+}
+
+/// Standard 10-foot Apple TV Liquid Glass toolbar, menu, and segmented control button (60pt min height).
+public struct HATVGlassControlButtonStyle: ButtonStyle {
+    private let isSelected: Bool
+    private let tint: Color?
+    private let minHeight: CGFloat
+
+    public init(isSelected: Bool = false, tint: Color? = nil, minHeight: CGFloat = 60) {
+        self.isSelected = isSelected
+        self.tint = tint
+        self.minHeight = minHeight
+    }
+
+    public func makeBody(configuration: Configuration) -> some View {
+        BodyView(configuration: configuration, isSelected: isSelected, tint: tint, minHeight: minHeight)
+    }
+
+    private struct BodyView: View {
+        @Environment(\.isFocused) private var isFocused
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.haTheme) private var theme
+        let configuration: Configuration
+        let isSelected: Bool
+        let tint: Color?
+        let minHeight: CGFloat
+
+        var body: some View {
+            let resolvedTint = tint ?? theme.primaryAccent
+            let scale: CGFloat = reduceMotion ? 1.0 : (configuration.isPressed ? 0.96 : (isFocused ? 1.04 : 1.0))
+
+            configuration.label
+                .font(HATypography.controlSecondary)
+                .foregroundStyle(isFocused ? Color.white : (isSelected ? Color.white : Color.primary))
+                .padding(.horizontal, 22)
+                .frame(minHeight: minHeight)
+                .contentShape(Capsule())
+                .glassEffect(
+                    isSelected
+                        ? .regular.tint(resolvedTint).interactive()
+                        : .regular.interactive(),
+                    in: Capsule()
+                )
+                .overlay {
+                    if isFocused {
+                        Capsule().strokeBorder(Color.white.opacity(0.88), lineWidth: 2)
+                    }
+                }
+                .shadow(color: isFocused ? (isSelected ? resolvedTint.opacity(0.42) : Color.black.opacity(0.32)) : .clear, radius: 14, y: 5)
+                .scaleEffect(scale)
+                .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.78), value: isFocused)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: configuration.isPressed)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+        }
+    }
+}
+
+/// Circular 10-foot Apple TV Liquid Glass icon button (64×64pt default) for Close, Mute, Options, Transport, and +/- Steppers.
+public struct HATVGlassIconButtonStyle: ButtonStyle {
+    private let isSelected: Bool
+    private let tint: Color?
+    private let size: CGFloat
+
+    public init(isSelected: Bool = false, tint: Color? = nil, size: CGFloat = 64) {
+        self.isSelected = isSelected
+        self.tint = tint
+        self.size = size
+    }
+
+    public func makeBody(configuration: Configuration) -> some View {
+        BodyView(configuration: configuration, isSelected: isSelected, tint: tint, size: size)
+    }
+
+    private struct BodyView: View {
+        @Environment(\.isFocused) private var isFocused
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.haTheme) private var theme
+        let configuration: Configuration
+        let isSelected: Bool
+        let tint: Color?
+        let size: CGFloat
+
+        var body: some View {
+            let resolvedTint = tint ?? theme.primaryAccent
+            let scale: CGFloat = reduceMotion ? 1.0 : (configuration.isPressed ? 0.94 : (isFocused ? 1.08 : 1.0))
+
+            configuration.label
+                .font(.system(size: (size * 0.38).rounded(), weight: .semibold))
+                .foregroundStyle(isFocused ? Color.white : (isSelected ? Color.white : Color.primary))
+                .frame(width: size, height: size)
+                .contentShape(Circle())
+                .glassEffect(
+                    isSelected
+                        ? .regular.tint(resolvedTint).interactive()
+                        : .regular.interactive(),
+                    in: Circle()
+                )
+                .overlay {
+                    if isFocused {
+                        Circle().strokeBorder(Color.white.opacity(0.90), lineWidth: 2)
+                    }
+                }
+                .shadow(color: isFocused ? (isSelected ? resolvedTint.opacity(0.45) : Color.black.opacity(0.35)) : .clear, radius: 14, y: 5)
+                .scaleEffect(scale)
+                .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.78), value: isFocused)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: configuration.isPressed)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+        }
+    }
+}
+
+/// Floating native tvOS 26 Liquid Glass container for HUDs, camera overlays, and modal headers.
+public struct HATVGlassBar<Content: View>: View {
+    private let cornerRadius: CGFloat
+    private let tint: Color?
+    private let paddingHorizontal: CGFloat
+    private let paddingVertical: CGFloat
+    private let content: Content
+
+    public init(
+        cornerRadius: CGFloat = 28,
+        tint: Color? = nil,
+        paddingHorizontal: CGFloat = 20,
+        paddingVertical: CGFloat = 12,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.cornerRadius = cornerRadius
+        self.tint = tint
+        self.paddingHorizontal = paddingHorizontal
+        self.paddingVertical = paddingVertical
+        self.content = content()
+    }
+
+    public var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        content
+            .padding(.horizontal, paddingHorizontal)
+            .padding(.vertical, paddingVertical)
+            .glassEffect(tint.map { .regular.tint($0) } ?? .regular, in: shape)
+    }
+}
+
 /// Tactile Apple TV master-detail sidebar category button style (used in Settings and split-view menus).
 public struct HATVSettingsSidebarButtonStyle: ButtonStyle {
     private let isSelected: Bool
@@ -674,45 +865,39 @@ public struct HATVSettingsSidebarButtonStyle: ButtonStyle {
         let accent: Color
 
         var body: some View {
-            let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-            let scale: CGFloat = reduceMotion ? 1.0 : (configuration.isPressed ? 0.98 : (isFocused ? 1.025 : 1.0))
+            let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+            let scale: CGFloat = reduceMotion ? 1.0 : (configuration.isPressed ? 0.98 : (isFocused ? 1.03 : 1.0))
 
             HStack(spacing: 0) {
                 Capsule()
                     .fill(isFocused ? Color.white : (isSelected ? accent : Color.clear))
-                    .frame(width: 4, height: isFocused ? 24 : (isSelected ? 22 : 0))
-                    .shadow(color: (isFocused || isSelected) ? accent.opacity(0.70) : .clear, radius: 5)
-                    .padding(.leading, 10)
+                    .frame(width: 4, height: isFocused ? 26 : (isSelected ? 22 : 0))
+                    .shadow(color: (isFocused || isSelected) ? accent.opacity(0.75) : .clear, radius: 6)
+                    .padding(.leading, 12)
                     .padding(.trailing, 10)
                     .animation(reduceMotion ? nil : .spring(response: 0.20, dampingFraction: 0.80), value: isSelected)
 
                 configuration.label
-                    .padding(.trailing, 14)
-                    .padding(.vertical, 13)
+                    .padding(.trailing, 16)
+                    .padding(.vertical, 15)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .background {
-                ZStack {
-                    if isFocused {
-                        shape.fill(Color.white.opacity(0.16))
-                        shape.fill(accent.opacity(0.24))
-                    } else if isSelected {
-                        shape.fill(accent.opacity(0.22))
-                    } else {
-                        shape.fill(Color.white.opacity(0.045))
-                    }
+            .contentShape(shape)
+            .glassEffect(
+                (isFocused || isSelected)
+                    ? .regular.tint(accent).interactive()
+                    : .regular.interactive(),
+                in: shape
+            )
+            .overlay {
+                if isFocused {
+                    shape.strokeBorder(Color.white.opacity(0.85), lineWidth: 2)
                 }
             }
-            .overlay {
-                shape.strokeBorder(
-                    isFocused ? accent : (isSelected ? accent.opacity(0.45) : Color.white.opacity(0.06)),
-                    lineWidth: isFocused ? 2 : 1
-                )
-            }
             .shadow(
-                color: isFocused ? accent.opacity(0.28) : .clear,
+                color: isFocused ? accent.opacity(0.32) : .clear,
                 radius: isFocused ? 14 : 0,
-                y: isFocused ? 4 : 0
+                y: isFocused ? 5 : 0
             )
             .scaleEffect(scale)
             .animation(reduceMotion ? nil : .spring(response: 0.20, dampingFraction: 0.80), value: isFocused)

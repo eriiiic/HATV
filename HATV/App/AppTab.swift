@@ -5,6 +5,7 @@ enum AppTab: String, CaseIterable, Identifiable, Hashable {
     case dashboards
     case areas
     case cameras
+    case security
     case energy
     case ambient
     case assist
@@ -18,6 +19,7 @@ enum AppTab: String, CaseIterable, Identifiable, Hashable {
         case .dashboards: return "Dashboards"
         case .areas: return "Areas"
         case .cameras: return "Cameras"
+        case .security: return "Security"
         case .energy: return "Energy"
         case .ambient: return "Ambient"
         case .assist: return "Assist"
@@ -31,6 +33,7 @@ enum AppTab: String, CaseIterable, Identifiable, Hashable {
         case .dashboards: return "square.grid.2x2.fill"
         case .areas: return "house.fill"
         case .cameras: return "video.fill"
+        case .security: return "shield.lefthalf.filled"
         case .energy: return "bolt.circle.fill"
         case .ambient: return "moon.stars.fill"
         case .assist: return "waveform.circle.fill"

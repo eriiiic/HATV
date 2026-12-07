@@ -142,114 +142,92 @@ struct DashboardsTabView: View {
                     )
                 }
 
-                if store.dashboards.count > 1 {
-                    Menu {
-                        ForEach(store.dashboards) { dashboard in
-                            Button {
-                                store.setDashboardRenderStyle(.haFaithful)
-                                Task { await store.selectDashboard(dashboard, persistSelection: true) }
+                GlassEffectContainer(spacing: 12) {
+                    HStack(spacing: 12) {
+                        if store.dashboards.count > 1 {
+                            Menu {
+                                ForEach(store.dashboards) { dashboard in
+                                    Button {
+                                        store.setDashboardRenderStyle(.haFaithful)
+                                        Task { await store.selectDashboard(dashboard, persistSelection: true) }
+                                    } label: {
+                                        Label(
+                                            store.displayTitle(for: dashboard),
+                                            systemImage: dashboard.id == store.selectedDashboard.id
+                                                ? "checkmark.circle.fill"
+                                                : HAIconResolver.symbolName(forRawIcon: dashboard.icon)
+                                        )
+                                    }
+                                }
                             } label: {
-                                Label(
-                                    store.displayTitle(for: dashboard),
-                                    systemImage: dashboard.id == store.selectedDashboard.id
-                                        ? "checkmark.circle.fill"
-                                        : HAIconResolver.symbolName(forRawIcon: dashboard.icon)
-                                )
+                                Label(store.displayTitle(for: store.selectedDashboard), systemImage: "rectangle.stack.fill")
+                                    .lineLimit(1)
                             }
+                            .buttonStyle(HATVGlassControlButtonStyle(isSelected: true, tint: theme.primaryAccent, minHeight: 58))
                         }
-                    } label: {
-                        Label(store.displayTitle(for: store.selectedDashboard), systemImage: "rectangle.stack.fill")
-                            .lineLimit(1)
-                    }
-                    .buttonStyle(HAPillButtonStyle(isSelected: true, tint: theme.primaryAccent))
-                }
 
-                let unreadNotifs = store.activeNotifications.count
-                if unreadNotifs > 0 {
-                    Button {
-                        store.activeOverlay = .notifications
-                    } label: {
-                        Label("\(unreadNotifs)", systemImage: "bell.badge.fill")
-                    }
-                    .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haActiveAmber))
-                    .accessibilityLabel("\(unreadNotifs) Active Notifications")
-                }
-
-                Button {
-                    store.activeOverlay = .ambientDisplay
-                } label: {
-                    Image(systemName: "moon.stars.fill")
-                }
-                .buttonStyle(HAPillButtonStyle())
-                .accessibilityLabel("Ambient Wall-Display Mode")
-
-                Menu {
-                    Button {
-                        store.activeOverlay = .quickSearch
-                    } label: {
-                        Label("Quick Entity Search", systemImage: "magnifyingglass")
-                    }
-
-                    Button {
-                        store.activeOverlay = .notifications
-                    } label: {
-                        Label(
-                            unreadNotifs > 0 ? "Notifications (\(unreadNotifs))" : "Notifications",
-                            systemImage: unreadNotifs > 0 ? "bell.badge.fill" : "bell"
-                        )
-                    }
-
-                    Menu {
-                        ForEach(HATVViewingProfile.allCases) { profile in
+                        let unreadNotifs = store.activeNotifications.count
+                        if unreadNotifs > 0 {
                             Button {
-                                store.selectViewingProfile(profile)
+                                store.activeOverlay = .notifications
                             } label: {
-                                Label(
-                                    profile.title,
-                                    systemImage: store.activeViewingProfile == profile ? "checkmark.circle.fill" : profile.symbolName
-                                )
+                                Label("\(unreadNotifs)", systemImage: "bell.badge.fill")
                             }
+                            .buttonStyle(HATVGlassControlButtonStyle(isSelected: true, tint: .haActiveAmber, minHeight: 58))
+                            .accessibilityLabel("\(unreadNotifs) Active Notifications")
                         }
-                        Divider()
-                        Button {
-                            store.bindCurrentDashboardToActiveProfile()
+
+                        Menu {
+                            if unreadNotifs == 0 {
+                                Button {
+                                    store.activeOverlay = .notifications
+                                } label: {
+                                    Label("Notifications", systemImage: "bell")
+                                }
+                            }
+
+                            Button {
+                                store.activeOverlay = .themePicker
+                            } label: {
+                                Label("Theme & Wallpaper (\(themeButtonLabel))", systemImage: "paintbrush.fill")
+                            }
+
+                            Button {
+                                store.setDashboardRenderStyle(.tvCurated)
+                            } label: {
+                                Label("Switch to TV Smart Home View", systemImage: "appletv.fill")
+                            }
+
+                            Button {
+                                Task { await store.reloadMetadataAndClearCaches() }
+                            } label: {
+                                Label("Reload Dashboards", systemImage: "arrow.triangle.2.circlepath")
+                            }
+
+                            Section("Viewing Profile (\(store.activeViewingProfile.title))") {
+                                ForEach(HATVViewingProfile.allCases) { profile in
+                                    Button {
+                                        store.selectViewingProfile(profile)
+                                    } label: {
+                                        Label(
+                                            profile.title,
+                                            systemImage: store.activeViewingProfile == profile ? "checkmark.circle.fill" : profile.symbolName
+                                        )
+                                    }
+                                }
+                                Button {
+                                    store.bindCurrentDashboardToActiveProfile()
+                                } label: {
+                                    Label("Pin Current Dashboard to \(store.activeViewingProfile.title)", systemImage: "pin.fill")
+                                }
+                            }
                         } label: {
-                            Label("Pin Current Dashboard to \(store.activeViewingProfile.title)", systemImage: "pin.fill")
+                            Image(systemName: "ellipsis")
                         }
-                    } label: {
-                        Label("Profile: \(store.activeViewingProfile.title)", systemImage: store.activeViewingProfile.symbolName)
+                        .buttonStyle(HATVGlassIconButtonStyle(size: 58))
+                        .accessibilityLabel("Dashboard Options")
                     }
-
-                    Button {
-                        store.activeOverlay = .themePicker
-                    } label: {
-                        Label("Theme & Wallpaper (\(themeButtonLabel))", systemImage: "paintbrush.fill")
-                    }
-
-                    Button {
-                        store.setDashboardRenderStyle(.tvCurated)
-                    } label: {
-                        Label("Switch to TV Smart Home View", systemImage: "appletv.fill")
-                    }
-
-                    Divider()
-
-                    Button {
-                        Task { await store.reloadMetadataAndClearCaches() }
-                    } label: {
-                        Label("Reload Dashboards", systemImage: "arrow.triangle.2.circlepath")
-                    }
-
-                    Button {
-                        store.selectedTab = .settings
-                    } label: {
-                        Label("Open Settings", systemImage: "gearshape.fill")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
                 }
-                .buttonStyle(HAPillButtonStyle())
-                .accessibilityLabel("Dashboard Options")
             }
         }
         .padding(.top, 4)

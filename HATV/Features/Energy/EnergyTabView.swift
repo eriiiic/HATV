@@ -122,22 +122,26 @@ struct EnergyTabView: View {
 
                         Spacer()
 
-                        ForEach([(24, "Today"), (168, "7 Days"), (720, "30 Days"), (8760, "Year")], id: \.0) { option in
-                            Button(option.1) {
-                                store.energyPeriodHours = option.0
-                            }
-                            .buttonStyle(HAPillButtonStyle(isSelected: hours == option.0, tint: .haPrimary))
-                        }
+                        GlassEffectContainer(spacing: 12) {
+                            HStack(spacing: 12) {
+                                ForEach([(24, "Today"), (168, "7 Days"), (720, "30 Days"), (8760, "Year")], id: \.0) { option in
+                                    Button(option.1) {
+                                        store.energyPeriodHours = option.0
+                                    }
+                                    .buttonStyle(HATVGlassControlButtonStyle(isSelected: hours == option.0, tint: .haPrimary, minHeight: 58))
+                                }
 
-                        Button {
-                            Task {
-                                await store.loadEnergyIfNeeded(hours: hours, force: true)
+                                Button {
+                                    Task {
+                                        await store.loadEnergyIfNeeded(hours: hours, force: true)
+                                    }
+                                } label: {
+                                    Image(systemName: "arrow.clockwise")
+                                }
+                                .buttonStyle(HATVGlassIconButtonStyle(size: 58))
+                                .accessibilityLabel("Refresh Energy Statistics")
                             }
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
                         }
-                        .buttonStyle(HAPillButtonStyle())
-                        .accessibilityLabel("Refresh Energy Statistics")
                     }
                     .padding(.top, 8)
                     .focusSection()

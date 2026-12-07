@@ -78,87 +78,106 @@ struct ClimateControlView: View {
                 // Stepper + HVAC Mode + Preset Controls
                 VStack(alignment: .leading, spacing: 16) {
                     if let low = dualLow, let high = dualHigh, isDualSetpoint {
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack(spacing: 10) {
-                                Text("Heat Low")
-                                    .font(HATypography.captionBold)
-                                    .foregroundStyle(Color.haClimateHeat)
-                                    .frame(width: 84, alignment: .leading)
-                                Button {
-                                    setDualTemperature(low: max(minTemp, low - step), high: high)
-                                } label: {
-                                    Label("-\(step.formatted())°", systemImage: "minus")
-                                }
-                                .buttonStyle(HAPillButtonStyle())
+                        VStack(alignment: .leading, spacing: 12) {
+                            GlassEffectContainer(spacing: 12) {
+                                HStack(spacing: 12) {
+                                    Text("Heat Low")
+                                        .font(HATypography.callout)
+                                        .foregroundStyle(Color.haClimateHeat)
+                                        .frame(width: 96, alignment: .leading)
+                                    Button {
+                                        setDualTemperature(low: max(minTemp, low - step), high: high)
+                                    } label: {
+                                        Image(systemName: "minus")
+                                    }
+                                    .buttonStyle(HATVGlassIconButtonStyle(size: 60))
+                                    .accessibilityLabel("Decrease Heat Low")
 
-                                Button {
-                                    setDualTemperature(low: min(high - step, low + step), high: high)
-                                } label: {
-                                    Label("+\(step.formatted())°", systemImage: "plus")
+                                    Button {
+                                        setDualTemperature(low: min(high - step, low + step), high: high)
+                                    } label: {
+                                        Image(systemName: "plus")
+                                    }
+                                    .buttonStyle(HATVGlassIconButtonStyle(isSelected: true, tint: .haClimateHeat, size: 60))
+                                    .accessibilityLabel("Increase Heat Low")
                                 }
-                                .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haClimateHeat))
                             }
 
-                            HStack(spacing: 10) {
-                                Text("Cool High")
-                                    .font(HATypography.captionBold)
-                                    .foregroundStyle(Color.haClimateCool)
-                                    .frame(width: 84, alignment: .leading)
-                                Button {
-                                    setDualTemperature(low: low, high: max(low + step, high - step))
-                                } label: {
-                                    Label("-\(step.formatted())°", systemImage: "minus")
-                                }
-                                .buttonStyle(HAPillButtonStyle())
+                            GlassEffectContainer(spacing: 12) {
+                                HStack(spacing: 12) {
+                                    Text("Cool High")
+                                        .font(HATypography.callout)
+                                        .foregroundStyle(Color.haClimateCool)
+                                        .frame(width: 96, alignment: .leading)
+                                    Button {
+                                        setDualTemperature(low: low, high: max(low + step, high - step))
+                                    } label: {
+                                        Image(systemName: "minus")
+                                    }
+                                    .buttonStyle(HATVGlassIconButtonStyle(size: 60))
+                                    .accessibilityLabel("Decrease Cool High")
 
-                                Button {
-                                    setDualTemperature(low: low, high: min(maxTemp, high + step))
-                                } label: {
-                                    Label("+\(step.formatted())°", systemImage: "plus")
+                                    Button {
+                                        setDualTemperature(low: low, high: min(maxTemp, high + step))
+                                    } label: {
+                                        Image(systemName: "plus")
+                                    }
+                                    .buttonStyle(HATVGlassIconButtonStyle(isSelected: true, tint: .haClimateCool, size: 60))
+                                    .accessibilityLabel("Increase Cool High")
                                 }
-                                .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haClimateCool))
                             }
                         }
                     } else if entity.targetTemperature != nil {
-                        HStack(spacing: 12) {
-                            Button {
-                                let next = max(minTemp, target - step)
-                                setSingleTemperature(next, domain: svcDomain)
-                            } label: {
-                                Label("-\(step.formatted())°", systemImage: "minus")
-                            }
-                            .buttonStyle(HAPillButtonStyle())
+                        GlassEffectContainer(spacing: 16) {
+                            HStack(spacing: 16) {
+                                Button {
+                                    let next = max(minTemp, target - step)
+                                    setSingleTemperature(next, domain: svcDomain)
+                                } label: {
+                                    Image(systemName: "minus")
+                                }
+                                .buttonStyle(HATVGlassIconButtonStyle(size: 70))
+                                .accessibilityLabel("Decrease Temperature")
 
-                            Button {
-                                let next = min(maxTemp, target + step)
-                                setSingleTemperature(next, domain: svcDomain)
-                            } label: {
-                                Label("+\(step.formatted())°", systemImage: "plus")
+                                Text("\(target.formatted(.number.precision(.fractionLength(0...1))))°")
+                                    .font(HATypography.entityValue.monospacedDigit())
+                                    .foregroundStyle(Color.primary)
+                                    .frame(minWidth: 74)
+
+                                Button {
+                                    let next = min(maxTemp, target + step)
+                                    setSingleTemperature(next, domain: svcDomain)
+                                } label: {
+                                    Image(systemName: "plus")
+                                }
+                                .buttonStyle(HATVGlassIconButtonStyle(isSelected: true, tint: accent, size: 70))
+                                .accessibilityLabel("Increase Temperature")
                             }
-                            .buttonStyle(HAPillButtonStyle(isSelected: true, tint: accent))
                         }
                     }
 
                     if isWaterHeater, !waterOps.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 8) {
                             Text("Operation Mode")
-                                .font(HATypography.captionBold)
+                                .font(HATypography.callout)
                                 .foregroundStyle(Color.secondary)
                             ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 8) {
-                                    ForEach(waterOps, id: \.self) { op in
-                                        let isCurrent = currentWaterOp.lowercased() == op.lowercased()
-                                        Button(op.replacingOccurrences(of: "_", with: " ").capitalized) {
-                                            Task {
-                                                await store.callService(
-                                                    domain: "water_heater",
-                                                    service: "set_operation_mode",
-                                                    entityIDs: [entity.entityID],
-                                                    data: ["operation_mode": .string(op)]
-                                                )
+                                GlassEffectContainer(spacing: 10) {
+                                    HStack(spacing: 10) {
+                                        ForEach(waterOps, id: \.self) { op in
+                                            let isCurrent = currentWaterOp.lowercased() == op.lowercased()
+                                            Button(op.replacingOccurrences(of: "_", with: " ").capitalized) {
+                                                Task {
+                                                    await store.callService(
+                                                        domain: "water_heater",
+                                                        service: "set_operation_mode",
+                                                        entityIDs: [entity.entityID],
+                                                        data: ["operation_mode": .string(op)]
+                                                    )
+                                                }
                                             }
+                                            .buttonStyle(HATVGlassControlButtonStyle(isSelected: isCurrent, tint: accent, minHeight: 54))
                                         }
-                                        .buttonStyle(HAPillButtonStyle(isSelected: isCurrent, tint: accent))
                                     }
                                 }
                             }

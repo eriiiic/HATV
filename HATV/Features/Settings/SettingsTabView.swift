@@ -142,10 +142,14 @@ struct SettingsTabView: View {
                                         Button {
                                             selectedCategory = category
                                         } label: {
-                                            HStack(spacing: 10) {
+                                            HStack(spacing: 12) {
+                                                Image(systemName: category.symbolName)
+                                                    .font(.system(size: 19, weight: .semibold))
+                                                    .foregroundStyle(isSelected ? Color.white : category.accent)
+                                                    .frame(width: 24)
                                                 Text(sidebarRowTitle(for: category))
                                                     .font(isSelected ? HATypography.tilePrimary.weight(.semibold) : HATypography.tilePrimary)
-                                                    .foregroundStyle(isSelected ? Color.white : Color.primary.opacity(0.84))
+                                                    .foregroundStyle(isSelected ? Color.white : Color.primary.opacity(0.86))
                                                     .lineLimit(1)
                                                 Spacer(minLength: 4)
                                             }
@@ -153,7 +157,7 @@ struct SettingsTabView: View {
                                         .buttonStyle(
                                             HATVSettingsSidebarButtonStyle(
                                                 isSelected: isSelected,
-                                                accent: .haPrimary
+                                                accent: category.accent
                                             )
                                         )
                                         .focused($focusedCategory, equals: category)
@@ -332,28 +336,14 @@ struct SettingsTabView: View {
     private func detailHeader(for category: SettingsCategory) -> some View {
         HStack(alignment: .center, spacing: 16) {
             VStack(alignment: .leading, spacing: 5) {
-                Text(category == .appearance ? "Home Assistant Background Gallery" : category.title)
+                Text(category.title)
                     .font(HATypography.pageTitle)
                     .foregroundStyle(Color.primary)
-                Text(category == .appearance
-                     ? "Auto-discovered from Themes, Dashboards, HA Uploads & Media folders"
-                     : category.description)
+                Text(category.description)
                     .font(HATypography.caption)
                     .foregroundStyle(Color.secondary)
             }
             Spacer()
-
-            if category == .appearance {
-                Button {
-                    Task {
-                        await store.refreshBackgroundGallery(force: true)
-                        showBanner("Scanned \(store.serverBackgroundGallery.count) background images from Home Assistant.")
-                    }
-                } label: {
-                    Text(store.isLoadingBackgroundGallery ? "Scanning…" : "Rescan")
-                }
-                .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
-            }
         }
         .padding(.top, 4)
     }
@@ -792,21 +782,124 @@ struct SettingsTabView: View {
     }
 
     private var securityDetail: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            HATVSettingsGroup(title: "Access & Guest-Room Protection") {
+        let secConfig = store.securityDashboardConfig
+        return VStack(alignment: .leading, spacing: 24) {
+            HATVSettingsGroup(
+                title: "Auto-Generated Security Dashboard",
+                subtitle: "Automatically discovers alarm panels, locks, garage doors, smoke/CO/leak sensors, doors/windows, motion, sirens & cameras."
+            ) {
                 HATVSettingsRow(
-                    title: "Allow Unlocking Doors & Disarming Alarms",
-                    subtitle: "Off by default for shared living rooms. Prevents unlocking locks, disarming alarms, or opening garages/gates.",
-                    symbolName: "lock.open.trianglebadge.exclamationmark.fill",
-                    tint: store.securityAllowUnlocking ? .haWarning : .haSuccess
+                    title: "Show Security Tab in Main Menu",
+                    subtitle: "Places the live Security Command Center right next to Cameras.",
+                    symbolName: "shield.lefthalf.filled",
+                    tint: secConfig.isEnabled ? .haSuccess : .secondary
                 ) {
-                    Button(store.securityAllowUnlocking ? "Allowed" : "Protected (Off)") {
-                        requirePINIfConfigured {
-                            store.setSecurityAllowUnlocking(!store.securityAllowUnlocking)
-                            showBanner(store.securityAllowUnlocking ? "Unlocking & disarming enabled." : "Unlocking & disarming protected.")
+                    Button(secConfig.isEnabled ? "Enabled" : "Hidden") {
+                        store.updateSecurityDashboardConfig { $0.isEnabled.toggle() }
+                    }
+                    .buttonStyle(HATVGlassControlButtonStyle(isSelected: secConfig.isEnabled, tint: .haPrimary, minHeight: 54))
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                HATVSettingsRow(
+                    title: "Sections, Cameras, Areas & Sensors",
+                    subtitle: "\(secConfig.activeSections.count) of \(SecuritySectionKind.allCases.count) sections active · \(secConfig.featuredCameraIDs.isEmpty ? "Auto cameras" : "\(secConfig.featuredCameraIDs.count) featured") · \(secConfig.excludedAreaIDs.count) areas / \(secConfig.excludedEntityIDs.count) sensors excluded",
+                    symbolName: "slider.horizontal.3",
+                    tint: .haPrimary
+                ) {
+                    Button {
+                        store.activeOverlay = .securityManage
+                    } label: {
+                        Label("Customize Security", systemImage: "slider.horizontal.3")
+                    }
+                    .buttonStyle(HATVPrimaryGlassButtonStyle(tint: .haPrimary, minHeight: 56))
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                HATVSettingsRow(
+                    title: "Compact Clear Sensors",
+                    subtitle: "Collapse life-safety & door/window grids into a calm green summary bar when everything is clear.",
+                    symbolName: "checkmark.seal.fill",
+                    tint: secConfig.collapseClearSensors ? .haSuccess : .secondary
+                ) {
+                    Button(secConfig.collapseClearSensors ? "Collapse When Clear" : "Always Expanded") {
+                        store.updateSecurityDashboardConfig { $0.collapseClearSensors.toggle() }
+                    }
+                    .buttonStyle(HATVGlassControlButtonStyle(isSelected: secConfig.collapseClearSensors, tint: .haSuccess, minHeight: 54))
+                }
+            }
+
+            HATVSettingsGroup(title: "Emergency Alerts & Automatic PiP") {
+                HATVSettingsRow(
+                    title: "Global Security Alert Banner",
+                    subtitle: "Slides a high-contrast emergency banner over any tab (including Ambient Mode) on smoke, CO, gas, leak, or alarm triggers.",
+                    symbolName: "exclamationmark.shield.fill",
+                    tint: secConfig.autoAlertBannerEnabled ? .haError : .secondary
+                ) {
+                    Button(secConfig.autoAlertBannerEnabled ? "Enabled" : "Disabled") {
+                        store.updateSecurityDashboardConfig { $0.autoAlertBannerEnabled.toggle() }
+                    }
+                    .buttonStyle(HATVGlassControlButtonStyle(isSelected: secConfig.autoAlertBannerEnabled, tint: .haError, minHeight: 54))
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                HATVSettingsRow(
+                    title: "Auto-Launch Camera PiP Triggers",
+                    subtitle: "Automatically pop up the nearest room camera when critical security events happen.",
+                    symbolName: "pip.enter",
+                    tint: .haActiveAmber
+                ) {
+                    GlassEffectContainer(spacing: 10) {
+                        HStack(spacing: 10) {
+                            Button("Life-Safety") {
+                                store.updateSecurityDashboardConfig { $0.autoPiPOnLifeSafety.toggle() }
+                            }
+                            .buttonStyle(HATVGlassControlButtonStyle(isSelected: secConfig.autoPiPOnLifeSafety, tint: .haError, minHeight: 52))
+
+                            Button("Alarm") {
+                                store.updateSecurityDashboardConfig { $0.autoPiPOnAlarmTriggered.toggle() }
+                            }
+                            .buttonStyle(HATVGlassControlButtonStyle(isSelected: secConfig.autoPiPOnAlarmTriggered, tint: .haWarning, minHeight: 52))
+
+                            Button("Door Open") {
+                                store.updateSecurityDashboardConfig { $0.autoPiPOnDoorOpen.toggle() }
+                            }
+                            .buttonStyle(HATVGlassControlButtonStyle(isSelected: secConfig.autoPiPOnDoorOpen, tint: .haPrimary, minHeight: 52))
                         }
                     }
-                    .buttonStyle(HAPillButtonStyle(isSelected: store.securityAllowUnlocking, tint: .haWarning))
+                }
+            }
+
+            HATVSettingsGroup(title: "Access & Guest-Room Protection") {
+                HATVSettingsRow(
+                    title: "Unlock / Disarm / Garage Policy",
+                    subtitle: "Control how unlocking doors, disarming alarms, and opening garages behave on Apple TV.",
+                    symbolName: "lock.open.trianglebadge.exclamationmark.fill",
+                    tint: secConfig.actionProtection == .blocked ? .haSuccess : .haWarning
+                ) {
+                    GlassEffectContainer(spacing: 10) {
+                        HStack(spacing: 10) {
+                            ForEach(SecurityActionProtection.allCases) { policy in
+                                Button(policy.title) {
+                                    requirePINIfConfigured {
+                                        if policy == .requireAppPIN && store.appPasscodePIN == nil {
+                                            isSettingPasscode = true
+                                        }
+                                        store.setSecurityActionProtection(policy)
+                                        showBanner("Security action policy set to \(policy.title).")
+                                    }
+                                }
+                                .buttonStyle(HATVGlassControlButtonStyle(
+                                    isSelected: secConfig.actionProtection == policy,
+                                    tint: policy == .blocked ? .haSuccess : .haWarning,
+                                    minHeight: 52
+                                ))
+                            }
+                        }
+                    }
                 }
 
                 Divider().overlay(Color.white.opacity(0.08))
@@ -823,7 +916,7 @@ struct SettingsTabView: View {
                             showBanner(store.securityViewOnlyMode ? "View-Only Mode enabled." : "Full device control restored.")
                         }
                     }
-                    .buttonStyle(HAPillButtonStyle(isSelected: store.securityViewOnlyMode, tint: .haWarning))
+                    .buttonStyle(HATVGlassControlButtonStyle(isSelected: store.securityViewOnlyMode, tint: .haWarning, minHeight: 54))
                 }
             }
 
@@ -831,32 +924,34 @@ struct SettingsTabView: View {
                 HATVSettingsRow(
                     title: "Require Passcode on Launch & Wake",
                     subtitle: store.appPasscodePIN != nil
-                        ? "Passcode is stored securely in Apple TV Keychain and appears whenever HATV returns to the foreground."
-                        : "Set a 4-digit PIN to restrict Home Assistant access on this Apple TV.",
+                        ? "Passcode is stored securely in Apple TV Keychain and protects launch, wake, and PIN-gated security actions."
+                        : "Set a 4-digit PIN to restrict Home Assistant access and unlock actions on this Apple TV.",
                     symbolName: "key.horizontal.fill",
                     tint: .haPrimary
                 ) {
-                    HStack(spacing: 10) {
-                        Button(store.appPasscodePIN == nil ? "Set Passcode" : "Change Passcode") {
-                            requirePINIfConfigured {
-                                isSettingPasscode = true
-                            }
-                        }
-                        .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
-
-                        if store.appPasscodePIN != nil {
-                            Button("Lock Now") {
-                                store.lockAppIfPasscodeConfigured()
-                            }
-                            .buttonStyle(HAPillButtonStyle(tint: .haWarning))
-
-                            Button("Remove") {
+                    GlassEffectContainer(spacing: 10) {
+                        HStack(spacing: 10) {
+                            Button(store.appPasscodePIN == nil ? "Set Passcode" : "Change Passcode") {
                                 requirePINIfConfigured {
-                                    store.setAppPasscodePIN(nil)
-                                    showBanner("App Passcode removed.")
+                                    isSettingPasscode = true
                                 }
                             }
-                            .buttonStyle(HAPillButtonStyle(tint: .haError))
+                            .buttonStyle(HATVPrimaryGlassButtonStyle(tint: .haPrimary, minHeight: 54))
+
+                            if store.appPasscodePIN != nil {
+                                Button("Lock Now") {
+                                    store.lockAppIfPasscodeConfigured()
+                                }
+                                .buttonStyle(HATVGlassControlButtonStyle(tint: .haWarning, minHeight: 54))
+
+                                Button("Remove") {
+                                    requirePINIfConfigured {
+                                        store.setAppPasscodePIN(nil)
+                                        showBanner("App Passcode removed.")
+                                    }
+                                }
+                                .buttonStyle(HATVGlassControlButtonStyle(tint: .haError, minHeight: 54))
+                            }
                         }
                     }
                 }

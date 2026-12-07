@@ -186,6 +186,36 @@ enum SampleHomeProvider {
                 "friendly_name": .string("Grid Fossil Share"),
                 "unit_of_measurement": .string("%"),
             ]),
+            // Security Dashboard Demo Entities
+            HAEntitySnapshot(entityID: "lock.back_patio", state: "locked", attributes: [
+                "friendly_name": .string("Back Patio Lock"),
+            ], lastChanged: Date().addingTimeInterval(-3600)),
+            HAEntitySnapshot(entityID: "binary_sensor.kitchen_smoke", state: "off", attributes: [
+                "friendly_name": .string("Kitchen Smoke Detector"),
+                "device_class": .string("smoke"),
+            ], lastChanged: Date().addingTimeInterval(-7200)),
+            HAEntitySnapshot(entityID: "binary_sensor.utility_water_leak", state: "off", attributes: [
+                "friendly_name": .string("Utility Room Water Leak"),
+                "device_class": .string("moisture"),
+            ], lastChanged: Date().addingTimeInterval(-5400)),
+            HAEntitySnapshot(entityID: "binary_sensor.front_door_contact", state: "off", attributes: [
+                "friendly_name": .string("Front Door Sensor"),
+                "device_class": .string("door"),
+            ], lastChanged: Date().addingTimeInterval(-1800)),
+            HAEntitySnapshot(entityID: "binary_sensor.living_window", state: "on", attributes: [
+                "friendly_name": .string("Living Room Window"),
+                "device_class": .string("window"),
+            ], lastChanged: Date().addingTimeInterval(-900)),
+            HAEntitySnapshot(entityID: "binary_sensor.driveway_motion", state: "off", attributes: [
+                "friendly_name": .string("Driveway Motion"),
+                "device_class": .string("motion"),
+            ], lastChanged: Date().addingTimeInterval(-420)),
+            HAEntitySnapshot(entityID: "siren.indoor_siren", state: "off", attributes: [
+                "friendly_name": .string("Indoor Security Siren"),
+            ], lastChanged: Date().addingTimeInterval(-14400)),
+            HAEntitySnapshot(entityID: "scene.goodnight_security", state: "scening", attributes: [
+                "friendly_name": .string("Goodnight & Lock Up"),
+            ]),
         ]
         return Dictionary(uniqueKeysWithValues: list.map { ($0.entityID, $0) })
     }

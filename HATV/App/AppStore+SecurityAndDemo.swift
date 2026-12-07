@@ -11,6 +11,76 @@ extension AppStore {
         if let serverID = activeServer?.id {
             defaults.set(enabled, forKey: "hatv.security.allowUnlocking.\(serverID)")
         }
+        updateSecurityDashboardConfig { cfg in
+            cfg.actionProtection = enabled ? .confirmOnly : .blocked
+        }
+    }
+
+    func setSecurityActionProtection(_ policy: SecurityActionProtection) {
+        securityAllowUnlocking = (policy != .blocked)
+        if let serverID = activeServer?.id {
+            defaults.set(securityAllowUnlocking, forKey: "hatv.security.allowUnlocking.\(serverID)")
+        }
+        updateSecurityDashboardConfig { cfg in
+            cfg.actionProtection = policy
+        }
+    }
+
+    func loadSecurityDashboardConfig(for serverID: String) {
+        let key = "hatv.security.dashboardConfig.\(serverID)"
+        if let data = defaults.data(forKey: key),
+           let decoded = try? JSONDecoder().decode(HATVSecurityDashboardConfig.self, from: data) {
+            securityDashboardConfig = decoded
+            securityAllowUnlocking = (decoded.actionProtection != .blocked)
+        } else {
+            var migrated = HATVSecurityDashboardConfig()
+            migrated.actionProtection = securityAllowUnlocking ? .confirmOnly : .blocked
+            securityDashboardConfig = migrated
+        }
+    }
+
+    func updateSecurityDashboardConfig(_ mutate: (inout HATVSecurityDashboardConfig) -> Void) {
+        var copy = securityDashboardConfig
+        mutate(&copy)
+        securityDashboardConfig = copy
+        let serverID = activeServer?.id ?? (isDemoMode ? "demo" : nil)
+        if let serverID, let data = try? JSONEncoder().encode(copy) {
+            defaults.set(data, forKey: "hatv.security.dashboardConfig.\(serverID)")
+        }
+        if !copy.isEnabled && selectedTab == .security {
+            selectedTab = .dashboards
+        }
+    }
+
+    func toggleSecuritySection(_ kind: SecuritySectionKind) {
+        updateSecurityDashboardConfig { cfg in
+            if cfg.disabledSections.contains(kind) {
+                cfg.disabledSections.remove(kind)
+            } else {
+                cfg.disabledSections.insert(kind)
+            }
+        }
+    }
+
+    func moveSecuritySection(_ kind: SecuritySectionKind, direction: Int) {
+        updateSecurityDashboardConfig { cfg in
+            var order = cfg.normalizedSectionOrder
+            guard let idx = order.firstIndex(of: kind) else { return }
+            let target = idx + direction
+            guard order.indices.contains(target) else { return }
+            order.swapAt(idx, target)
+            cfg.sectionOrder = order
+        }
+    }
+
+    func toggleSecurityFeaturedCamera(_ entityID: String) {
+        updateSecurityDashboardConfig { cfg in
+            if let idx = cfg.featuredCameraIDs.firstIndex(of: entityID) {
+                cfg.featuredCameraIDs.remove(at: idx)
+            } else {
+                cfg.featuredCameraIDs.append(entityID)
+            }
+        }
     }
 
     func setSecurityViewOnlyMode(_ enabled: Bool) {
@@ -69,55 +139,167 @@ extension AppStore {
         return false
     }
 
+    func isSensitiveSecurityAction(domain: String, service: String, entityIDs: [String]) -> Bool {
+        let d = domain.lowercased()
+        let s = service.lowercased()
+        if d == "lock" && (s == "unlock" || s == "open") { return true }
+        if d == "alarm_control_panel" && s == "alarm_disarm" { return true }
+        if d == "cover" && (s == "open_cover" || s == "toggle" || s == "set_cover_position") {
+            return entityIDs.contains { eid in
+                let dc = entities[eid]?.deviceClass?.lowercased() ?? ""
+                return dc == "garage" || dc == "gate" || dc == "door"
+            }
+        }
+        if d == "homeassistant" && (s == "toggle" || s == "turn_on" || s == "turn_off") {
+            for eid in entityIDs {
+                guard let snap = entities[eid] else { continue }
+                if snap.domain == .lock || snap.domain == .alarmControlPanel { return true }
+                if snap.domain == .cover {
+                    let dc = snap.deviceClass?.lowercased() ?? ""
+                    if dc == "garage" || dc == "gate" || dc == "door" { return true }
+                }
+            }
+        }
+        return false
+    }
+
+    func requiresAppPINForAction(domain: String, service: String, entityIDs: [String]) -> Bool {
+        guard securityDashboardConfig.actionProtection == .requireAppPIN,
+              let pin = appPasscodePIN, pin.count == 4 else {
+            return false
+        }
+        return isSensitiveSecurityAction(domain: domain, service: service, entityIDs: entityIDs)
+    }
+
+    func executePendingPINAction(with pin: String) -> String? {
+        guard let expected = appPasscodePIN, pin == expected else {
+            return "Incorrect passcode. Please try again."
+        }
+        guard let action = pendingPINServiceAction else { return nil }
+        pendingPINServiceAction = nil
+        Task {
+            await callService(
+                domain: action.domain,
+                service: action.service,
+                entityIDs: action.entityIDs,
+                areaIDs: action.areaIDs,
+                deviceIDs: action.deviceIDs,
+                data: action.data,
+                bypassPINCheck: true
+            )
+        }
+        return nil
+    }
+
     /// Returns an error message if the service call is blocked by View-Only Mode or Security Unlock protection.
     func securityBlockReason(domain: String, service: String, entityIDs: [String]) -> String? {
         if securityViewOnlyMode {
             return "View-Only Mode is enabled. Turn it off in Settings → Security to control devices."
         }
-        if !securityAllowUnlocking {
-            let d = domain.lowercased()
-            let s = service.lowercased()
-            if d == "lock" && (s == "unlock" || s == "open") {
-                return "Unlocking doors is disabled in Settings → Security."
-            }
-            if d == "alarm_control_panel" && s == "alarm_disarm" {
-                return "Disarming alarms is disabled in Settings → Security."
-            }
-            if d == "cover" && (s == "open_cover" || s == "toggle" || s == "set_cover_position") {
-                let touchesEntry = entityIDs.contains { eid in
-                    let dc = entities[eid]?.deviceClass?.lowercased() ?? ""
-                    return dc == "garage" || dc == "gate" || dc == "door"
-                }
-                if touchesEntry {
-                    return "Opening garages and gates is disabled in Settings → Security."
-                }
-            }
-            // Guard generic `homeassistant.toggle` / `turn_on` / `turn_off` calls targeting sensitive domains
-            if d == "homeassistant" && (s == "toggle" || s == "turn_on" || s == "turn_off") {
-                for eid in entityIDs {
-                    guard let snap = entities[eid] else { continue }
-                    if snap.domain == .lock {
-                        return "Unlocking doors is disabled in Settings → Security."
-                    }
-                    if snap.domain == .alarmControlPanel {
-                        return "Disarming alarms is disabled in Settings → Security."
-                    }
-                    if snap.domain == .cover {
-                        let dc = snap.deviceClass?.lowercased() ?? ""
-                        if dc == "garage" || dc == "gate" || dc == "door" {
-                            return "Opening garages and gates is disabled in Settings → Security."
-                        }
-                    }
-                }
+        if securityDashboardConfig.actionProtection == .blocked || !securityAllowUnlocking {
+            if isSensitiveSecurityAction(domain: domain, service: service, entityIDs: entityIDs) {
+                return "Unlocking doors, disarming alarms, and opening garages is disabled in Settings → Security."
             }
         }
         return nil
+    }
+
+    func areaCamera(for entityID: String) -> HAEntitySnapshot? {
+        let deviceID = entityRegistry[entityID]?.deviceID
+        let areaID = self.areaID(for: entityID)
+        return visibleCameras.first(where: { cam in
+            if let deviceID, entityRegistry[cam.entityID]?.deviceID == deviceID { return true }
+            if let areaID, self.areaID(for: cam.entityID) == areaID { return true }
+            return false
+        }) ?? favoriteCameras.first ?? visibleCameras.first
+    }
+
+    func dismissSecurityAlert() {
+        activeSecurityAlert = nil
+    }
+
+    func checkSecurityAlertsAndPiPTriggers(
+        previous: [String: HAEntitySnapshot],
+        updated: [String: HAEntitySnapshot]
+    ) {
+        guard !previous.isEmpty else { return }
+        let config = securityDashboardConfig
+        guard config.autoAlertBannerEnabled || config.autoPiPOnLifeSafety || config.autoPiPOnAlarmTriggered || config.autoPiPOnDoorOpen else {
+            return
+        }
+
+        for (entityID, newSnap) in updated {
+            guard let oldSnap = previous[entityID] else { continue }
+            guard !config.excludedEntityIDs.contains(entityID) else { continue }
+
+            // 1. Alarm Panel Triggered
+            if newSnap.domain == .alarmControlPanel,
+               newSnap.state.lowercased() == "triggered",
+               oldSnap.state.lowercased() != "triggered" {
+                let cam = areaCamera(for: entityID)
+                if config.autoAlertBannerEnabled {
+                    presentSecurityAlert(SecurityAlertBanner(
+                        entityID: entityID,
+                        title: "\(newSnap.friendlyName) Triggered",
+                        subtitle: areaName(for: entityID) ?? "Security Alarm Active",
+                        symbolName: "exclamationmark.shield.fill",
+                        isCritical: true,
+                        areaCameraID: cam?.entityID,
+                        triggeredAt: Date()
+                    ))
+                }
+                if config.autoPiPOnAlarmTriggered, let cam {
+                    presentCameraPiP(cameraEntityID: cam.entityID, triggerName: "\(newSnap.friendlyName) Triggered")
+                }
+                return
+            }
+
+            // 2. Life-Safety Binary Sensor (Smoke, CO, Gas, Water Leak, Safety, Tamper)
+            if SecurityDashboardDiscovery.isLifeSafetySensor(newSnap), newSnap.isActive, !oldSnap.isActive {
+                let cam = areaCamera(for: entityID)
+                if config.autoAlertBannerEnabled {
+                    presentSecurityAlert(SecurityAlertBanner(
+                        entityID: entityID,
+                        title: "\(newSnap.friendlyName) Alert",
+                        subtitle: [areaName(for: entityID), newSnap.formattedState].compactMap { $0 }.joined(separator: " · "),
+                        symbolName: "smoke.fill",
+                        isCritical: true,
+                        areaCameraID: cam?.entityID,
+                        triggeredAt: Date()
+                    ))
+                }
+                if config.autoPiPOnLifeSafety, let cam {
+                    presentCameraPiP(cameraEntityID: cam.entityID, triggerName: newSnap.friendlyName)
+                }
+                return
+            }
+
+            // 3. Entry Door Opened Auto-PiP
+            if config.autoPiPOnDoorOpen,
+               SecurityDashboardDiscovery.isPerimeterOpening(newSnap),
+               newSnap.isActive, !oldSnap.isActive,
+               let cam = areaCamera(for: entityID) {
+                presentCameraPiP(cameraEntityID: cam.entityID, triggerName: "\(newSnap.friendlyName) Opened")
+                return
+            }
+        }
+    }
+
+    private func presentSecurityAlert(_ banner: SecurityAlertBanner) {
+        activeSecurityAlert = banner
+        let bannerID = banner.id
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(45))
+            guard !Task.isCancelled, self?.activeSecurityAlert?.id == bannerID else { return }
+            self?.activeSecurityAlert = nil
+        }
     }
 
     // MARK: - Interactive Sample Home (Demo Mode)
 
     func enterDemoMode() {
         isDemoMode = true
+        loadSecurityDashboardConfig(for: "demo")
         connectionStatus = .connected(version: "2026.12.0")
         instanceConfig = SampleHomeProvider.makeInstanceConfig()
         floors = SampleHomeProvider.makeFloors()
@@ -250,12 +432,21 @@ extension AppStore {
                     break
                 }
             case "alarm_control_panel":
-                if service.lowercased() == "alarm_disarm" {
-                    newState = "disarmed"
-                } else if service.lowercased() == "alarm_arm_home" {
-                    newState = "armed_home"
-                } else if service.lowercased() == "alarm_arm_away" {
-                    newState = "armed_away"
+                switch service.lowercased() {
+                case "alarm_disarm": newState = "disarmed"
+                case "alarm_arm_home": newState = "armed_home"
+                case "alarm_arm_away": newState = "armed_away"
+                case "alarm_arm_night": newState = "armed_night"
+                case "alarm_arm_vacation": newState = "armed_vacation"
+                case "alarm_arm_custom_bypass": newState = "armed_custom_bypass"
+                default: break
+                }
+            case "siren":
+                switch service.lowercased() {
+                case "turn_on": newState = "on"
+                case "turn_off": newState = "off"
+                case "toggle": newState = snap.isActive ? "off" : "on"
+                default: break
                 }
             default:
                 break

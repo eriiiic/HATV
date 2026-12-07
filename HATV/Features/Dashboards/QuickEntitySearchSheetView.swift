@@ -85,7 +85,7 @@ struct QuickEntitySearchSheetView: View {
                             Button("Clear") {
                                 query = ""
                             }
-                            .buttonStyle(HAPillButtonStyle())
+                            .buttonStyle(HATVGlassControlButtonStyle(minHeight: 54))
                             .accessibilityLabel("Clear search query")
                         }
 
@@ -93,21 +93,23 @@ struct QuickEntitySearchSheetView: View {
                             Button {
                                 store.activeOverlay = nil
                             } label: {
-                                Label("Close", systemImage: "xmark")
+                                Image(systemName: "xmark")
                             }
-                            .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
+                            .buttonStyle(HATVGlassIconButtonStyle(size: 58))
                             .accessibilityLabel("Close Quick Search")
                         }
                     }
                     .focusSection()
 
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 8) {
-                            ForEach(CategoryFilter.allCases) { cat in
-                                Button(cat.rawValue) {
-                                    selectedCategory = cat
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        GlassEffectContainer(spacing: 10) {
+                            HStack(spacing: 10) {
+                                ForEach(CategoryFilter.allCases) { cat in
+                                    Button(cat.rawValue) {
+                                        selectedCategory = cat
+                                    }
+                                    .buttonStyle(HATVGlassControlButtonStyle(isSelected: selectedCategory == cat, tint: .haAccent, minHeight: 54))
                                 }
-                                .buttonStyle(HAPillButtonStyle(isSelected: selectedCategory == cat, tint: .haAccent))
                             }
                         }
                     }

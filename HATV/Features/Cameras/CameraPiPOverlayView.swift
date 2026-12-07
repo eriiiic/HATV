@@ -83,49 +83,53 @@ struct CameraPiPOverlayView: View {
             }
             .clipped()
 
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(HATypography.tilePrimary)
-                        .foregroundStyle(Color.primary)
+                        .font(HATypography.cardTitle)
+                        .foregroundStyle(Color.white)
                         .lineLimit(1)
                     Text(webrtcState == .connected ? "Live WebRTC Alert" : "Live Camera Alert")
-                        .font(HATypography.overline)
+                        .font(HATypography.caption)
                         .foregroundStyle(Color.haActiveAmber)
                 }
 
                 Spacer()
 
-                Button {
-                    let camID = alert.cameraEntityID
-                    store.dismissCameraPiP()
-                    store.presentCamera(entityID: camID, within: store.visibleCameras.map(\.entityID))
-                } label: {
-                    Label("Fullscreen", systemImage: "arrow.up.left.and.arrow.down.right")
-                }
-                .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary, cornerRadius: 10))
-                .focused($focusedButton, equals: .fullscreen)
+                GlassEffectContainer(spacing: 10) {
+                    HStack(spacing: 10) {
+                        Button {
+                            let camID = alert.cameraEntityID
+                            store.dismissCameraPiP()
+                            store.presentCamera(entityID: camID, within: store.visibleCameras.map(\.entityID))
+                        } label: {
+                            Label("View", systemImage: "arrow.up.left.and.arrow.down.right")
+                        }
+                        .buttonStyle(HATVPrimaryGlassButtonStyle(tint: .haPrimary, minHeight: 54))
+                        .focused($focusedButton, equals: .fullscreen)
 
-                Button {
-                    store.dismissCameraPiP()
-                } label: {
-                    Image(systemName: "xmark")
+                        Button {
+                            store.dismissCameraPiP()
+                        } label: {
+                            Image(systemName: "xmark")
+                        }
+                        .buttonStyle(HATVGlassIconButtonStyle(size: 54))
+                        .focused($focusedButton, equals: .dismiss)
+                        .accessibilityLabel("Dismiss Camera Alert")
+                    }
                 }
-                .buttonStyle(HAPillButtonStyle(tint: .secondary, cornerRadius: 10))
-                .focused($focusedButton, equals: .dismiss)
-                .accessibilityLabel("Dismiss Camera Alert")
             }
-            .padding(12)
-            .background(Color(red: 0.09, green: 0.10, blue: 0.12).opacity(0.95))
+            .padding(14)
             .focusSection()
         }
-        .frame(width: 480)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .frame(width: 500)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(Color.haActiveAmber.opacity(0.75), lineWidth: 2)
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(Color.haActiveAmber.opacity(0.65), lineWidth: 1.5)
         }
-        .shadow(color: .black.opacity(0.55), radius: 24, y: 12)
+        .shadow(color: .black.opacity(0.50), radius: 24, y: 12)
         .padding(.trailing, 54)
         .padding(.bottom, 44)
         .focusSection()
