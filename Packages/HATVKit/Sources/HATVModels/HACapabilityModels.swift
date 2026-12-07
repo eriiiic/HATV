@@ -721,3 +721,51 @@ public struct PairedCredentials: Equatable, Sendable {
         self.accessToken = accessToken
     }
 }
+
+public enum HABackgroundImageCategory: String, CaseIterable, Identifiable, Equatable, Hashable, Sendable {
+    case theme
+    case dashboard
+    case mediaFolder
+    case imageUpload
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .theme: return "Themes"
+        case .dashboard: return "Dashboards"
+        case .mediaFolder: return "Media Folders"
+        case .imageUpload: return "HA Uploads"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .theme: return "swatchpalette.fill"
+        case .dashboard: return "rectangle.3.group.fill"
+        case .mediaFolder: return "folder.fill"
+        case .imageUpload: return "photo.on.rectangle.angled"
+        }
+    }
+}
+
+public struct HABackgroundImageItem: Identifiable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let title: String
+    public let source: String
+    public let category: HABackgroundImageCategory
+    public let folderLabel: String
+
+    public init(
+        title: String,
+        source: String,
+        category: HABackgroundImageCategory,
+        folderLabel: String
+    ) {
+        self.id = source
+        self.title = title
+        self.source = source
+        self.category = category
+        self.folderLabel = folderLabel
+    }
+}

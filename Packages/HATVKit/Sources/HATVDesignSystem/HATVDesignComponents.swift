@@ -677,42 +677,60 @@ public struct HATVSettingsSidebarButtonStyle: ButtonStyle {
             let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
             let scale: CGFloat = reduceMotion ? 1.0 : (configuration.isPressed ? 0.98 : (isFocused ? 1.03 : 1.0))
 
-            configuration.label
-                .padding(.horizontal, 16)
-                .padding(.vertical, 14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background {
-                    ZStack {
-                        if isFocused {
-                            shape.fill(Color.white.opacity(0.16))
-                            shape.fill(
-                                LinearGradient(
-                                    colors: [accent.opacity(0.28), accent.opacity(0.08)],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
+            HStack(spacing: 0) {
+                // Crisp vertical accent indicator bar so active category stays unmistakable even when focus is in the right pane
+                Capsule()
+                    .fill(isFocused ? Color.white : (isSelected ? accent : Color.clear))
+                    .frame(width: 4, height: isFocused ? 34 : (isSelected ? 28 : 0))
+                    .shadow(color: (isFocused || isSelected) ? accent.opacity(0.65) : .clear, radius: 6)
+                    .padding(.leading, 8)
+                    .padding(.trailing, 8)
+                    .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.78), value: isSelected)
+
+                configuration.label
+                    .padding(.trailing, 14)
+                    .padding(.vertical, 13)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .background {
+                ZStack {
+                    if isFocused {
+                        shape.fill(Color.white.opacity(0.18))
+                        shape.fill(
+                            LinearGradient(
+                                colors: [accent.opacity(0.36), accent.opacity(0.10)],
+                                startPoint: .leading,
+                                endPoint: .trailing
                             )
-                        } else if isSelected {
-                            shape.fill(accent.opacity(0.16))
-                        } else {
-                            shape.fill(Color.white.opacity(0.04))
-                        }
+                        )
+                    } else if isSelected {
+                        shape.fill(Color.white.opacity(0.08))
+                        shape.fill(
+                            LinearGradient(
+                                colors: [accent.opacity(0.24), accent.opacity(0.06)],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                    } else {
+                        shape.fill(Color.white.opacity(0.03))
                     }
                 }
-                .overlay {
-                    shape.strokeBorder(
-                        isFocused ? accent : (isSelected ? accent.opacity(0.45) : Color.white.opacity(0.08)),
-                        lineWidth: isFocused ? 2.5 : 1
-                    )
-                }
-                .shadow(
-                    color: isFocused ? accent.opacity(0.30) : .clear,
-                    radius: isFocused ? 16 : 0,
-                    y: isFocused ? 6 : 0
+            }
+            .overlay {
+                shape.strokeBorder(
+                    isFocused ? accent : (isSelected ? accent.opacity(0.55) : Color.white.opacity(0.07)),
+                    lineWidth: isFocused ? 2.5 : (isSelected ? 1.4 : 1)
                 )
-                .scaleEffect(scale)
-                .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.78), value: isFocused)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+            .shadow(
+                color: isFocused ? accent.opacity(0.34) : (isSelected ? accent.opacity(0.14) : .clear),
+                radius: isFocused ? 18 : 8,
+                y: isFocused ? 6 : 2
+            )
+            .scaleEffect(scale)
+            .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.78), value: isFocused)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
         }
     }
 }

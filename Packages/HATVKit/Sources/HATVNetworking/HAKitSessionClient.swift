@@ -303,6 +303,106 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         return HAURLNormalizer.resolve(path: resolvedPath, relativeTo: baseURL)
     }
 
+    /// Discovers background images stored on Home Assistant across:
+    /// 1. Built-in HA Image Uploads (`image/list` → `/api/image/serve/<id>/original`)
+    /// 2. Home Assistant Media Source folders (`media_source/browse_media` on `media-source://media_source` & `media-source://image_upload`, up to depth 2).
+    public func discoverServerBackgroundImages(limit: Int = 48) async -> [HABackgroundImageItem] {
+        var discovered: [HABackgroundImageItem] = []
+        var seenSources: Set<String> = []
+
+        func appendIfUnique(_ item: HABackgroundImageItem) {
+            guard discovered.count < limit, !item.source.isEmpty else { return }
+            if seenSources.insert(item.source).inserted {
+                discovered.append(item)
+            }
+        }
+
+        // 1. Home Assistant Image Uploads (`image/list`)
+        if let uploadData = try? await send(HARequest(type: .webSocket("image/list"))),
+           case .array(let arr) = uploadData {
+            for raw in arr {
+                guard let dict = raw as? [String: Any],
+                      let id = dict["id"] as? String, !id.isEmpty else { continue }
+                let name = (dict["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let title = (name?.isEmpty == false) ? name! : "Upload \(id.prefix(6))"
+                appendIfUnique(HABackgroundImageItem(
+                    title: title,
+                    source: "/api/image/serve/\(id)/original",
+                    category: .imageUpload,
+                    folderLabel: "HA Image Uploads"
+                ))
+            }
+        }
+
+        // 2. Home Assistant Media Source folders (`media_source/browse_media`)
+        let imageExtensions: Set<String> = ["jpg", "jpeg", "png", "webp", "heic", "avif", "gif"]
+        func isImageItem(mediaContentType: String?, contentID: String, title: String) -> Bool {
+            if let ct = mediaContentType?.lowercased(), ct.hasPrefix("image/") || ct == "image" {
+                return true
+            }
+            let ext = URL(fileURLWithPath: contentID).pathExtension.lowercased()
+            if imageExtensions.contains(ext) { return true }
+            let titleExt = URL(fileURLWithPath: title).pathExtension.lowercased()
+            return imageExtensions.contains(titleExt)
+        }
+
+        func browse(mediaContentID: String?, folderPath: String, depth: Int) async {
+            guard depth <= 2, discovered.count < limit else { return }
+            var reqData: [String: Any] = [:]
+            if let mediaContentID, !mediaContentID.isEmpty {
+                reqData["media_content_id"] = mediaContentID
+            }
+            guard let response = try? await send(HARequest(type: .webSocket("media_source/browse_media"), data: reqData)),
+                  case .dictionary(let dict) = response,
+                  let children = dict["children"] as? [[String: Any]] else {
+                return
+            }
+
+            var subFolders: [(id: String, name: String)] = []
+            for child in children {
+                guard discovered.count < limit else { break }
+                let childID = child["media_content_id"] as? String ?? ""
+                let childTitle = (child["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Image"
+                let canExpand = (child["can_expand"] as? Bool) ?? false
+                let contentType = child["media_content_type"] as? String
+
+                if canExpand && !childID.isEmpty {
+                    // Prioritize folders likely to hold wallpapers/backgrounds/local media
+                    let lower = (childID + " " + childTitle).lowercased()
+                    if depth == 0 || lower.contains("local") || lower.contains("media") || lower.contains("wall") || lower.contains("back") || lower.contains("img") || lower.contains("image") || lower.contains("photo") || lower.contains("theme") || lower.contains("upload") {
+                        subFolders.append((id: childID, name: childTitle))
+                    }
+                } else if !childID.isEmpty && isImageItem(mediaContentType: contentType, contentID: childID, title: childTitle) {
+                    let isUpload = childID.hasPrefix("media-source://image_upload/")
+                    let cleanSource: String = {
+                        if isUpload {
+                            let id = String(childID.dropFirst("media-source://image_upload/".count))
+                            return id.isEmpty ? childID : "/api/image/serve/\(id)/original"
+                        }
+                        return childID
+                    }()
+                    appendIfUnique(HABackgroundImageItem(
+                        title: childTitle,
+                        source: cleanSource,
+                        category: isUpload ? .imageUpload : .mediaFolder,
+                        folderLabel: folderPath.isEmpty ? "HA Media" : folderPath
+                    ))
+                }
+            }
+
+            for folder in subFolders.prefix(8) {
+                guard discovered.count < limit else { break }
+                let nextPath = folderPath.isEmpty ? folder.name : "\(folderPath) / \(folder.name)"
+                await browse(mediaContentID: folder.id, folderPath: nextPath, depth: depth + 1)
+            }
+        }
+
+        await browse(mediaContentID: "media-source://media_source", folderPath: "Media", depth: 0)
+        await browse(mediaContentID: "media-source://image_upload", folderPath: "HA Image Uploads", depth: 1)
+
+        return discovered
+    }
+
     public func fetchThemes() async throws -> HAThemesCatalog {
         let data = try await send(HARequest(type: .webSocket("frontend/get_themes")))
         guard case .dictionary(let dict) = data else {

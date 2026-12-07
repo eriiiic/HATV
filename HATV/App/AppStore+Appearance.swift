@@ -156,6 +156,78 @@ extension AppStore {
         }
     }
 
+    /// Scans all available background images from installed HA Themes, Lovelace Dashboards/Views,
+    /// HA Image Uploads (`image/list`), and HA Media folders (`media_source/browse_media`) for visual selection in Settings.
+    func refreshBackgroundGallery(force: Bool = false) async {
+        if isLoadingBackgroundGallery { return }
+        if !force && !serverBackgroundGallery.isEmpty { return }
+        isLoadingBackgroundGallery = true
+        defer { isLoadingBackgroundGallery = false }
+
+        var items: [HABackgroundImageItem] = []
+        var seen: Set<String> = []
+
+        func addUnique(_ item: HABackgroundImageItem) {
+            let clean = item.source.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !clean.isEmpty, seen.insert(clean).inserted else { return }
+            items.append(item)
+        }
+
+        // 1. Installed Home Assistant Themes with `lovelace-background` / `background-image`
+        for theme in themesCatalog.themes {
+            if let path = theme.backgroundImagePath, !path.isEmpty {
+                addUnique(HABackgroundImageItem(
+                    title: theme.name,
+                    source: path,
+                    category: .theme,
+                    folderLabel: "Theme · \(theme.name)"
+                ))
+            }
+        }
+
+        // 2. Current Lovelace Dashboard & View backgrounds
+        if let rootBG = lovelaceConfig?.backgroundImagePath, !rootBG.isEmpty {
+            addUnique(HABackgroundImageItem(
+                title: displayTitle(for: selectedDashboard),
+                source: rootBG,
+                category: .dashboard,
+                folderLabel: "Dashboard · \(displayTitle(for: selectedDashboard))"
+            ))
+        }
+        for view in lovelaceConfig?.views ?? [] {
+            if let bg = view.backgroundImagePath, !bg.isEmpty {
+                addUnique(HABackgroundImageItem(
+                    title: view.title,
+                    source: bg,
+                    category: .dashboard,
+                    folderLabel: "View · \(view.title)"
+                ))
+            }
+        }
+
+        // 3. Previously discovered dashboard/theme wallpapers
+        for raw in discoveredWallpapers {
+            let filename = URL(fileURLWithPath: raw).deletingPathExtension().lastPathComponent
+            let title = filename.isEmpty ? raw : filename.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ").capitalized
+            addUnique(HABackgroundImageItem(
+                title: title,
+                source: raw,
+                category: raw.contains("/api/image/serve/") ? .imageUpload : .dashboard,
+                folderLabel: raw.contains("/local/") ? "www (/local)" : "Dashboard"
+            ))
+        }
+
+        // 4. Live Home Assistant server scan (`image/list` + `media_source/browse_media`)
+        if !isDemoMode && connectionStatus.isConnected {
+            let serverItems = await session.discoverServerBackgroundImages(limit: 48)
+            for item in serverItems {
+                addUnique(item)
+            }
+        }
+
+        serverBackgroundGallery = items
+    }
+
     func setCardGlassOpacity(_ opacity: Double?) {
         cardGlassOpacityOverride = opacity
         if let serverID = activeServer?.id {

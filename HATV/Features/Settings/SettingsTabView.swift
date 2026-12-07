@@ -77,77 +77,114 @@ struct SettingsTabView: View {
     @State private var selectedCategory: SettingsCategory = .general
     @FocusState private var focusedCategory: SettingsCategory?
     @State private var customWallpaperDraft: String = ""
+    @State private var selectedBackgroundFilter: HABackgroundImageCategory? = nil
+    @State private var isShowingCustomURLInput = false
     @State private var statusBanner: String?
     @State private var isAddingServerManually = false
     @State private var isPairingViaQR = false
     @State private var isSettingPasscode = false
     @State private var editingProfile: ServerProfile?
 
+    private var sidebarSections: [(title: String, items: [SettingsCategory])] {
+        [
+            ("EXPERIENCE", [.general, .appearance, .livingRoom]),
+            ("HOME & SAFETY", [.cameras, .security]),
+            ("SYSTEM", [.servers, .diagnostics]),
+        ]
+    }
+
     var body: some View {
         NavigationStack {
             HStack(alignment: .top, spacing: 36) {
                 // MARK: - Left Master Sidebar
-                VStack(alignment: .leading, spacing: 20) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Settings")
-                            .font(HATypography.pageTitle)
+                VStack(alignment: .leading, spacing: 18) {
+                    // Compact Frosted Server & Profile Status Card
+                    HACardSurface(
+                        tint: store.isDemoMode ? .haAccent : (store.connectionStatus.isConnected ? .haSuccess : .haWarning),
+                        cornerRadius: 18,
+                        padding: 16
+                    ) {
+                        HStack(spacing: 14) {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill((store.isDemoMode ? Color.haAccent : Color.haPrimary).opacity(0.22))
+                                .frame(width: 46, height: 46)
+                                .overlay {
+                                    Image(systemName: store.isDemoMode ? "sparkles" : "house.fill")
+                                        .font(.system(size: 20, weight: .semibold))
+                                        .foregroundStyle(store.isDemoMode ? Color.haAccent : Color.haPrimary)
+                                }
 
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(store.connectionStatus.isConnected ? Color.haSuccess : Color.haWarning)
-                                .frame(width: 9, height: 9)
-                            Text(store.activeServer?.name ?? "Home Assistant")
-                                .font(HATypography.captionBold)
-                                .foregroundStyle(Color.primary)
-                                .lineLimit(1)
-                            Text("· \(store.connectionStatus.label)")
-                                .font(HATypography.caption)
-                                .foregroundStyle(Color.secondary)
-                                .lineLimit(1)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Settings")
+                                    .font(HATypography.sectionTitle)
+                                HStack(spacing: 6) {
+                                    Circle()
+                                        .fill(store.connectionStatus.isConnected ? Color.haSuccess : Color.haWarning)
+                                        .frame(width: 8, height: 8)
+                                    Text(store.isDemoMode ? "Sample Home" : (store.activeServer?.name ?? "Home Assistant"))
+                                        .font(HATypography.captionBold)
+                                        .foregroundStyle(Color.primary)
+                                        .lineLimit(1)
+                                }
+                                Text("\(store.activeViewingProfile.title) · HA \(store.instanceConfig?.version ?? "—")")
+                                    .font(HATypography.overline)
+                                    .foregroundStyle(Color.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
                         }
                     }
-                    .padding(.horizontal, 6)
 
                     ScrollView {
-                        VStack(spacing: 10) {
-                            ForEach(SettingsCategory.allCases) { category in
-                                Button {
-                                    selectedCategory = category
-                                } label: {
-                                    HStack(spacing: 14) {
-                                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                            .fill(category.accent.opacity(selectedCategory == category ? 0.30 : 0.16))
-                                            .frame(width: 44, height: 44)
-                                            .overlay {
-                                                Image(systemName: category.symbolName)
-                                                    .font(.system(size: 19, weight: .semibold))
-                                                    .foregroundStyle(category.accent)
+                        VStack(alignment: .leading, spacing: 18) {
+                            ForEach(sidebarSections, id: \.title) { section in
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text(section.title)
+                                        .font(HATypography.overline)
+                                        .foregroundStyle(Color.secondary.opacity(0.85))
+                                        .padding(.horizontal, 12)
+
+                                    ForEach(section.items) { category in
+                                        let isSelected = selectedCategory == category
+                                        Button {
+                                            selectedCategory = category
+                                        } label: {
+                                            HStack(spacing: 14) {
+                                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                    .fill(category.accent.opacity(isSelected ? 0.34 : 0.16))
+                                                    .frame(width: 42, height: 42)
+                                                    .overlay {
+                                                        Image(systemName: category.symbolName)
+                                                            .font(.system(size: 18, weight: .semibold))
+                                                            .foregroundStyle(isSelected ? Color.white : category.accent)
+                                                    }
+
+                                                VStack(alignment: .leading, spacing: 2) {
+                                                    Text(category.title)
+                                                        .font(HATypography.tilePrimary)
+                                                        .foregroundStyle(Color.primary)
+                                                    Text(sidebarSubtitle(for: category))
+                                                        .font(HATypography.overline)
+                                                        .foregroundStyle(isSelected ? Color.primary.opacity(0.82) : Color.secondary)
+                                                        .lineLimit(1)
+                                                }
+
+                                                Spacer(minLength: 4)
+
+                                                Image(systemName: "chevron.right")
+                                                    .font(.system(size: 12, weight: .bold))
+                                                    .foregroundStyle(isSelected ? category.accent : Color.secondary.opacity(0.4))
                                             }
-
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(category.title)
-                                                .font(HATypography.tilePrimary)
-                                                .foregroundStyle(Color.primary)
-                                            Text(sidebarSubtitle(for: category))
-                                                .font(HATypography.overline)
-                                                .foregroundStyle(Color.secondary)
-                                                .lineLimit(1)
                                         }
-
-                                        Spacer(minLength: 4)
-
-                                        Image(systemName: "chevron.right")
-                                            .font(.system(size: 13, weight: .bold))
-                                            .foregroundStyle(selectedCategory == category ? category.accent : Color.secondary.opacity(0.5))
+                                        .buttonStyle(
+                                            HATVSettingsSidebarButtonStyle(
+                                                isSelected: isSelected,
+                                                accent: category.accent
+                                            )
+                                        )
+                                        .focused($focusedCategory, equals: category)
                                     }
                                 }
-                                .buttonStyle(
-                                    HATVSettingsSidebarButtonStyle(
-                                        isSelected: selectedCategory == category,
-                                        accent: category.accent
-                                    )
-                                )
-                                .focused($focusedCategory, equals: category)
                             }
                         }
                         .padding(.vertical, 6)
@@ -155,7 +192,7 @@ struct SettingsTabView: View {
                     }
                     .scrollIndicators(.hidden)
                 }
-                .frame(width: 410)
+                .frame(width: 420)
                 .focusSection()
 
                 // MARK: - Right Detail Pane
@@ -191,6 +228,11 @@ struct SettingsTabView: View {
             .padding(.top, 28)
             .background {
                 HATVAppBackgroundView(store: store)
+            }
+            .task(id: selectedCategory) {
+                if selectedCategory == .appearance {
+                    await store.refreshBackgroundGallery()
+                }
             }
             .onChange(of: focusedCategory) { _, newFocus in
                 if let newFocus {
@@ -523,63 +565,206 @@ struct SettingsTabView: View {
             }
 
             HATVSettingsGroup(
-                title: "Global Pinned Wallpaper",
-                subtitle: "Apply one wallpaper across every dashboard and tab (e.g. /local/wallpaper.jpg)"
+                title: "Home Assistant Background & Theme Images",
+                subtitle: "Browse images from your HA Themes, Dashboards, Image Uploads, and Media folders — select any image to apply globally."
             ) {
-                HStack(spacing: 12) {
-                    TextField("Enter /local/..., /api/image/serve/..., or https:// URL", text: $customWallpaperDraft)
-                        .font(HATypography.body)
-
-                    Button {
-                        store.setPinnedGlobalWallpaper(customWallpaperDraft)
-                        showBanner("Applied global wallpaper across all dashboards.")
-                    } label: {
-                        Label("Apply", systemImage: "checkmark.circle.fill")
-                    }
-                    .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haSuccess))
-
-                    if store.pinnedGlobalWallpaperSource != nil {
-                        Button("Clear") {
-                            customWallpaperDraft = ""
-                            store.setPinnedGlobalWallpaper(nil)
-                            showBanner("Cleared global wallpaper override.")
+                // Live Active Backdrop Preview + Quick Actions
+                HStack(spacing: 16) {
+                    ZStack {
+                        if let activeSource = store.effectiveBackgroundImageSource {
+                            HAAuthenticatedImageView(source: activeSource, store: store) {
+                                Color.white.opacity(0.06)
+                            }
+                        } else {
+                            LinearGradient(
+                                colors: [theme.primaryAccent.opacity(0.35), Color.black.opacity(0.75)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                            .overlay {
+                                Image(systemName: store.backgroundPreset.symbolName)
+                                    .font(.system(size: 26, weight: .semibold))
+                                    .foregroundStyle(Color.white.opacity(0.85))
+                            }
                         }
-                        .buttonStyle(HAPillButtonStyle(tint: .haWarning))
+                    }
+                    .frame(width: 176, height: 100)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(store.pinnedGlobalWallpaperSource != nil ? "Pinned Global Wallpaper" : "Active Backdrop")
+                            .font(HATypography.overline)
+                            .foregroundStyle(Color.haAccent)
+                        Text(
+                            store.pinnedGlobalWallpaperSource.map { src in
+                                store.serverBackgroundGallery.first(where: { $0.source == src })?.title
+                                    ?? URL(fileURLWithPath: src).deletingPathExtension().lastPathComponent
+                            } ?? store.backgroundPreset.title
+                        )
+                        .font(HATypography.cardTitle)
+                        .lineLimit(1)
+                        Text(store.effectiveBackgroundImageSource ?? "Using built-in Apple TV ambient preset")
+                            .font(HATypography.overline)
+                            .foregroundStyle(Color.secondary)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 8)
+
+                    HStack(spacing: 10) {
+                        Button {
+                            Task {
+                                await store.refreshBackgroundGallery(force: true)
+                                showBanner("Scanned \(store.serverBackgroundGallery.count) background images from Home Assistant.")
+                            }
+                        } label: {
+                            Label(store.isLoadingBackgroundGallery ? "Scanning…" : "Rescan", systemImage: "arrow.clockwise")
+                        }
+                        .buttonStyle(HAPillButtonStyle(tint: .haPrimary))
+
+                        if store.pinnedGlobalWallpaperSource != nil {
+                            Button {
+                                customWallpaperDraft = ""
+                                store.setPinnedGlobalWallpaper(nil)
+                                showBanner("Cleared pinned wallpaper.")
+                            } label: {
+                                Label("Clear", systemImage: "xmark.circle")
+                            }
+                            .buttonStyle(HAPillButtonStyle(tint: .haWarning))
+                        }
                     }
                 }
+                .padding(12)
+                .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
-                if !store.discoveredWallpapers.isEmpty {
-                    let cols = [GridItem(.adaptive(minimum: 290, maximum: 380), spacing: 12)]
-                    LazyVGrid(columns: cols, spacing: 12) {
-                        ForEach(store.discoveredWallpapers, id: \.self) { source in
-                            let isPinned = store.pinnedGlobalWallpaperSource == source
+                // Category Filter Pills
+                let allImages = store.serverBackgroundGallery
+                let filteredImages: [HABackgroundImageItem] = {
+                    guard let filter = selectedBackgroundFilter else { return allImages }
+                    return allImages.filter { $0.category == filter }
+                }()
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        Button("All (\(allImages.count))") {
+                            selectedBackgroundFilter = nil
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: selectedBackgroundFilter == nil, tint: .haPrimary))
+
+                        ForEach(HABackgroundImageCategory.allCases) { cat in
+                            let count = allImages.filter { $0.category == cat }.count
+                            if count > 0 {
+                                Button {
+                                    selectedBackgroundFilter = (selectedBackgroundFilter == cat) ? nil : cat
+                                } label: {
+                                    Label("\(cat.title) (\(count))", systemImage: cat.symbolName)
+                                }
+                                .buttonStyle(HAPillButtonStyle(isSelected: selectedBackgroundFilter == cat, tint: .haAccent))
+                            }
+                        }
+
+                        Button {
+                            isShowingCustomURLInput.toggle()
+                        } label: {
+                            Label("Custom URL", systemImage: "link")
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: isShowingCustomURLInput, tint: .haInfo))
+                    }
+                    .padding(.vertical, 2)
+                }
+
+                if store.isLoadingBackgroundGallery && allImages.isEmpty {
+                    HStack(spacing: 12) {
+                        ProgressView()
+                        Text("Scanning Home Assistant themes, dashboards, uploads, and media folders…")
+                            .font(HATypography.caption)
+                            .foregroundStyle(Color.secondary)
+                    }
+                    .padding(.vertical, 14)
+                } else if filteredImages.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("No images found in this category.")
+                            .font(HATypography.tilePrimary)
+                        Text("Upload images in Home Assistant → Media or Settings → Dashboards → Resources, or tap “Theme Picker” above for built-in Apple TV backdrops.")
+                            .font(HATypography.caption)
+                            .foregroundStyle(Color.secondary)
+                    }
+                    .padding(.vertical, 10)
+                } else {
+                    let cols = [GridItem(.adaptive(minimum: 270, maximum: 350), spacing: 14)]
+                    LazyVGrid(columns: cols, spacing: 14) {
+                        ForEach(filteredImages) { item in
+                            let isPinned = store.pinnedGlobalWallpaperSource == item.source
                             Button {
-                                customWallpaperDraft = source
-                                store.setPinnedGlobalWallpaper(source)
-                                showBanner("Pinned discovered wallpaper globally.")
+                                customWallpaperDraft = item.source
+                                store.setPinnedGlobalWallpaper(item.source)
+                                showBanner("Applied “\(item.title)” globally.")
                             } label: {
-                                HStack(spacing: 12) {
-                                    HAAuthenticatedImageView(source: source, store: store) {
-                                        Color.white.opacity(0.06)
+                                VStack(alignment: .leading, spacing: 8) {
+                                    ZStack(alignment: .topTrailing) {
+                                        HAAuthenticatedImageView(source: item.source, store: store) {
+                                            Color.white.opacity(0.06)
+                                                .overlay {
+                                                    Image(systemName: item.category.symbolName)
+                                                        .font(.system(size: 24))
+                                                        .foregroundStyle(Color.secondary)
+                                                }
+                                        }
+                                        .frame(height: 138)
+                                        .frame(maxWidth: .infinity)
+                                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                                        if isPinned {
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .font(.system(size: 20, weight: .bold))
+                                                .foregroundStyle(Color.haSuccess)
+                                                .padding(8)
+                                                .background(.ultraThinMaterial, in: Circle())
+                                                .padding(8)
+                                        }
                                     }
-                                    .frame(width: 88, height: 50)
-                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
 
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(isPinned ? "Pinned Globally" : "Use Globally")
+                                        Text(item.title)
                                             .font(HATypography.captionBold)
                                             .foregroundStyle(isPinned ? Color.haSuccess : Color.primary)
-                                        Text(source)
-                                            .font(HATypography.overline)
-                                            .foregroundStyle(Color.secondary)
                                             .lineLimit(1)
+                                        HStack(spacing: 5) {
+                                            Image(systemName: item.category.symbolName)
+                                                .font(.system(size: 10, weight: .semibold))
+                                            Text(item.folderLabel)
+                                                .lineLimit(1)
+                                        }
+                                        .font(HATypography.overline)
+                                        .foregroundStyle(Color.secondary)
                                     }
-                                    Spacer(minLength: 4)
+                                    .padding(.horizontal, 4)
+                                    .padding(.bottom, 2)
                                 }
                                 .padding(8)
                             }
-                            .buttonStyle(HAFocusableSurfaceButtonStyle(accent: isPinned ? .haSuccess : .haPrimary, cornerRadius: 12))
+                            .buttonStyle(HAFocusableSurfaceButtonStyle(accent: isPinned ? .haSuccess : .haPrimary, cornerRadius: 14))
                         }
+                    }
+                }
+
+                if isShowingCustomURLInput {
+                    Divider().overlay(Color.white.opacity(0.08))
+                    HStack(spacing: 12) {
+                        TextField("Enter /local/..., /api/image/serve/..., or https:// URL", text: $customWallpaperDraft)
+                            .font(HATypography.body)
+
+                        Button {
+                            store.setPinnedGlobalWallpaper(customWallpaperDraft)
+                            showBanner("Applied custom wallpaper URL globally.")
+                        } label: {
+                            Label("Apply", systemImage: "checkmark.circle.fill")
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haSuccess))
                     }
                 }
             }

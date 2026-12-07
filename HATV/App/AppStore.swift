@@ -127,6 +127,8 @@ final class AppStore {
     var selectedServerThemeName: String = AppStore.followHAServerThemeSentinel
     var pinnedGlobalWallpaperSource: String?
     var discoveredWallpapers: [String] = []
+    var serverBackgroundGallery: [HABackgroundImageItem] = []
+    var isLoadingBackgroundGallery: Bool = false
     var cardGlassOpacityOverride: Double?
     var wallpaperDimming: Double = 0.14
     var cameraDefaultLiveMode: Bool = true
