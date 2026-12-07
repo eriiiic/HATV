@@ -4,282 +4,195 @@ import HATVNetworking
 import SwiftData
 import SwiftUI
 
-/// Multi-server Settings, Theme/Background customization, & Diagnostics tab modeled after Home Assistant iOS Settings.
+/// Flagship Apple TV Master-Detail Settings view following tvOS 26 Human Interface Guidelines:
+/// - Left sidebar: 6 tactile category rows with live status subtitles & instant focus-preview switching
+/// - Right detail pane: Grouped Liquid Glass settings cards covering General, Appearance & Wallpaper,
+///   Cameras & Alerts, Living Room & Top Shelf, Servers & Pairing, and Live Diagnostics.
 struct SettingsTabView: View {
+    enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
+        case general
+        case appearance
+        case cameras
+        case livingRoom
+        case servers
+        case diagnostics
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .general: "General"
+            case .appearance: "Appearance"
+            case .cameras: "Cameras & Alerts"
+            case .livingRoom: "Living Room"
+            case .servers: "Servers & Pairing"
+            case .diagnostics: "Diagnostics"
+            }
+        }
+
+        var symbolName: String {
+            switch self {
+            case .general: "slider.horizontal.3"
+            case .appearance: "paintbrush.fill"
+            case .cameras: "video.badge.waveform.fill"
+            case .livingRoom: "moon.stars.fill"
+            case .servers: "server.rack"
+            case .diagnostics: "stethoscope"
+            }
+        }
+
+        var accent: Color {
+            switch self {
+            case .general: .haPrimary
+            case .appearance: .haAccent
+            case .cameras: .haSuccess
+            case .livingRoom: .haMediaPurple
+            case .servers: .haActiveAmber
+            case .diagnostics: .haInfo
+            }
+        }
+
+        var description: String {
+            switch self {
+            case .general: "Dashboard rendering style, 10-foot Apple TV text scale, and Quick Actions."
+            case .appearance: "Home Assistant themes, global wallpapers, Liquid Glass card opacity, and dimming."
+            case .cameras: "Sub-second WebRTC streaming, resolution, snapshot cadence, and Doorbell PiP alerts."
+            case .livingRoom: "OLED-safe Ambient Wall-Display mode, idle auto-launch, and Apple TV Home Screen Top Shelf."
+            case .servers: "Manage connected Home Assistant servers, iPhone QR pairing, and access tokens."
+            case .diagnostics: "Live connection telemetry, active hardware decoder budget, and cache maintenance."
+            }
+        }
+    }
+
     @Environment(\.haTheme) private var theme
     @Environment(\.modelContext) private var modelContext
     @Bindable var store: AppStore
     let serverProfiles: [ServerProfile]
 
+    @State private var selectedCategory: SettingsCategory = .general
+    @FocusState private var focusedCategory: SettingsCategory?
+    @State private var customWallpaperDraft: String = ""
+    @State private var statusBanner: String?
     @State private var isAddingServerManually = false
     @State private var isPairingViaQR = false
     @State private var editingProfile: ServerProfile?
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: HATVMetrics.sectionSpacing) {
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Settings")
-                                .font(HATypography.pageTitle)
-                            Text("Home Assistant servers, appearance themes, text size, dashboard layout mode, and diagnostics")
+            HStack(alignment: .top, spacing: 36) {
+                // MARK: - Left Master Sidebar
+                VStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Settings")
+                            .font(HATypography.pageTitle)
+
+                        HStack(spacing: 8) {
+                            Circle()
+                                .fill(store.connectionStatus.isConnected ? Color.haSuccess : Color.haWarning)
+                                .frame(width: 9, height: 9)
+                            Text(store.activeServer?.name ?? "Home Assistant")
+                                .font(HATypography.captionBold)
+                                .foregroundStyle(Color.primary)
+                                .lineLimit(1)
+                            Text("· \(store.connectionStatus.label)")
                                 .font(HATypography.caption)
                                 .foregroundStyle(Color.secondary)
-                        }
-                        Spacer()
-                        Button {
-                            isPairingViaQR = true
-                        } label: {
-                            Label("Pair via iPhone QR", systemImage: "qrcode")
-                        }
-                        .buttonStyle(HAPillButtonStyle())
-
-                        Button {
-                            isAddingServerManually = true
-                        } label: {
-                            Label("Add Server", systemImage: "plus.circle.fill")
-                        }
-                        .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
-                    }
-                    .padding(.top, 8)
-                    .focusSection()
-
-                    // Connection Diagnostics Card
-                    HACardSurface(tint: store.connectionStatus.isConnected ? .haSuccess : .haWarning) {
-                        VStack(alignment: .leading, spacing: 16) {
-                            HStack {
-                                Label("Connection Health", systemImage: "antenna.radiowaves.left.and.right")
-                                    .font(HATypography.cardTitle)
-                                Spacer()
-                                HATVStatusPill(
-                                    title: store.connectionStatus.label,
-                                    symbolName: store.connectionStatus.isConnected ? "checkmark.circle.fill" : "exclamationmark.circle.fill",
-                                    tint: store.connectionStatus.isConnected ? .haSuccess : .haWarning
-                                )
-                            }
-
-                            HStack(spacing: 26) {
-                                diagnosticMetric(title: "HATV Build", value: appVersionLabel)
-                                diagnosticMetric(title: "Home Assistant", value: store.instanceConfig?.version ?? "—")
-                                diagnosticMetric(title: "Entities", value: "\(store.entities.count)")
-                                diagnosticMetric(title: "Areas", value: "\(store.areas.count)")
-                                diagnosticMetric(title: "Cameras", value: "\(store.allCameras.count)")
-                                diagnosticMetric(title: "HA Themes", value: "\(store.themesCatalog.themes.count)")
-                                Spacer()
-                                Button {
-                                    Task { await store.reloadMetadataAndClearCaches() }
-                                } label: {
-                                    Label("Reload Dashboards & Caches", systemImage: "arrow.triangle.2.circlepath")
-                                }
-                                .buttonStyle(HAPillButtonStyle())
-
-                                Button {
-                                    store.reconnect()
-                                } label: {
-                                    Label("Reconnect", systemImage: "arrow.clockwise")
-                                }
-                                .buttonStyle(HAPillButtonStyle())
-                            }
+                                .lineLimit(1)
                         }
                     }
-                    .focusSection()
+                    .padding(.horizontal, 6)
 
-                    // Dashboard & Appearance Preferences
-                    HACardSurface {
-                        VStack(alignment: .leading, spacing: 16) {
-                            HStack(spacing: 20) {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text("Dashboard Rendering Style")
-                                        .font(HATypography.cardTitle)
-                                    Text("HA Lovelace reproduces your Home Assistant layout faithfully; TV Smart Home shows curated room & control summaries.")
-                                        .font(HATypography.caption)
-                                        .foregroundStyle(Color.secondary)
-                                }
-                                Spacer()
-                                Button("HA Lovelace") {
-                                    store.setDashboardRenderStyle(.haFaithful)
-                                }
-                                .buttonStyle(
-                                    HAPillButtonStyle(
-                                        isSelected: store.dashboardRenderStyle != .tvCurated,
-                                        tint: .haPrimary
-                                    )
-                                )
-                                Button("TV Smart Home") {
-                                    store.setDashboardRenderStyle(.tvCurated)
-                                }
-                                .buttonStyle(
-                                    HAPillButtonStyle(
-                                        isSelected: store.dashboardRenderStyle == .tvCurated,
-                                        tint: .haPrimary
-                                    )
-                                )
-                            }
-
-                            Divider().overlay(Color.white.opacity(0.08))
-
-                            HStack(spacing: 20) {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text("Text Size")
-                                        .font(HATypography.cardTitle)
-                                    Text("Calibrated for 10-foot Apple TV viewing (\(store.textScalePreset.title)).")
-                                        .font(HATypography.caption)
-                                        .foregroundStyle(Color.secondary)
-                                }
-                                Spacer()
-                                HStack(spacing: 10) {
-                                    ForEach(HATVTextScalePreset.allCases, id: \.self) { preset in
-                                        Button(preset.shortTitle) {
-                                            store.setTextScalePreset(preset)
-                                        }
-                                        .buttonStyle(
-                                            HAPillButtonStyle(
-                                                isSelected: store.textScalePreset == preset,
-                                                tint: .haPrimary
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-
-                            Divider().overlay(Color.white.opacity(0.08))
-
-                            HStack(spacing: 20) {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text("Background & Color Theme")
-                                        .font(HATypography.cardTitle)
-                                    let activeThemeSummary = store.effectiveServerTheme.map { "HA Theme: \($0.name)" } ?? store.colorThemePreset.title
-                                    let wallpaperSuffix = store.effectiveBackgroundImageSource != nil ? " · HA Wallpaper Active" : ""
-                                    Text("\(store.backgroundPreset.title) · \(activeThemeSummary)\(wallpaperSuffix)")
-                                        .font(HATypography.caption)
-                                        .foregroundStyle(Color.secondary)
-                                }
-                                Spacer()
+                    ScrollView {
+                        VStack(spacing: 10) {
+                            ForEach(SettingsCategory.allCases) { category in
                                 Button {
-                                    store.activeOverlay = .themePicker
+                                    selectedCategory = category
                                 } label: {
-                                    Label("Customize Theme & Background", systemImage: "paintbrush.fill")
-                                }
-                                .buttonStyle(HAPillButtonStyle(isSelected: true))
-                            }
+                                    HStack(spacing: 14) {
+                                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                            .fill(category.accent.opacity(selectedCategory == category ? 0.30 : 0.16))
+                                            .frame(width: 44, height: 44)
+                                            .overlay {
+                                                Image(systemName: category.symbolName)
+                                                    .font(.system(size: 19, weight: .semibold))
+                                                    .foregroundStyle(category.accent)
+                                            }
 
-                            Divider().overlay(Color.white.opacity(0.08))
-
-                            HStack(spacing: 20) {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text("Advanced Setup & Diagnostics")
-                                        .font(HATypography.cardTitle)
-                                    Text("Global pinned wallpaper, card glass opacity, camera streaming tuning, and live theme diagnostics.")
-                                        .font(HATypography.caption)
-                                        .foregroundStyle(Color.secondary)
-                                }
-                                Spacer()
-                                Button {
-                                    store.activeOverlay = .advancedSetup
-                                } label: {
-                                    Label("Open Advanced Setup", systemImage: "slider.horizontal.3")
-                                }
-                                .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haAccent))
-                            }
-                        }
-                    }
-                    .focusSection()
-
-                    // Saved Servers List
-                    VStack(alignment: .leading, spacing: 14) {
-                        HATVSectionHeader(
-                            title: "Home Assistant Servers",
-                            subtitle: "\(serverProfiles.count)",
-                            symbolName: "server.rack"
-                        )
-
-                        ForEach(serverProfiles) { profile in
-                            let isCurrent = store.activeServer?.id == profile.id
-                            HACardSurface(tint: isCurrent ? .haAccent : nil) {
-                                HStack(spacing: 14) {
-                                    Image(systemName: isCurrent ? "checkmark.circle.fill" : "server.rack")
-                                        .font(.system(size: 22, weight: .semibold))
-                                        .foregroundStyle(isCurrent ? Color.haAccent : Color.secondary)
-
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(profile.name)
-                                            .font(HATypography.cardTitle)
-                                        Text(profile.localURLString)
-                                            .font(HATypography.caption)
-                                            .foregroundStyle(Color.secondary)
-                                        if let remote = profile.remoteURLString, !remote.isEmpty {
-                                            Text("Remote: \(remote)")
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(category.title)
+                                                .font(HATypography.tilePrimary)
+                                                .foregroundStyle(Color.primary)
+                                            Text(sidebarSubtitle(for: category))
                                                 .font(HATypography.overline)
                                                 .foregroundStyle(Color.secondary)
+                                                .lineLimit(1)
                                         }
-                                    }
 
-                                    Spacer()
+                                        Spacer(minLength: 4)
 
-                                    if !isCurrent {
-                                        Button("Switch") {
-                                            Task {
-                                                await store.activateServer(
-                                                    profile,
-                                                    in: serverProfiles,
-                                                    modelContext: modelContext
-                                                )
-                                            }
-                                        }
-                                        .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 13, weight: .bold))
+                                            .foregroundStyle(selectedCategory == category ? category.accent : Color.secondary.opacity(0.5))
                                     }
-
-                                    Button {
-                                        editingProfile = profile
-                                    } label: {
-                                        Label("Edit / Token", systemImage: "key.fill")
-                                    }
-                                    .buttonStyle(HAPillButtonStyle())
-
-                                    Button(role: .destructive) {
-                                        store.requestConfirmation(
-                                            title: "Remove \(profile.name)?",
-                                            message: "This deletes the saved Home Assistant server profile, stored Keychain token, and local preferences on this Apple TV.",
-                                            confirmTitle: "Remove Server",
-                                            isDestructive: true
-                                        ) {
-                                            await store.removeServer(
-                                                profile,
-                                                remainingProfiles: serverProfiles,
-                                                modelContext: modelContext
-                                            )
-                                        }
-                                    } label: {
-                                        Label("Remove", systemImage: "trash")
-                                    }
-                                    .buttonStyle(HAPillButtonStyle(tint: .haError))
                                 }
+                                .buttonStyle(
+                                    HATVSettingsSidebarButtonStyle(
+                                        isSelected: selectedCategory == category,
+                                        accent: category.accent
+                                    )
+                                )
+                                .focused($focusedCategory, equals: category)
                             }
                         }
+                        .padding(.vertical, 6)
+                        .padding(.horizontal, 4)
                     }
-                    .focusSection()
-
-                    // About Section
-                    HACardSurface {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("HATV · Home Assistant Companion for Apple TV")
-                                    .font(HATypography.cardTitle)
-                                Text("Powered by official home-assistant/HAKit, SwiftUI, SwiftData, and Home Assistant Design System.")
-                                    .font(HATypography.caption)
-                                    .foregroundStyle(Color.secondary)
-                            }
-                            Spacer()
-                        }
-                    }
-                    .haFocusableReadingSurface()
+                    .scrollIndicators(.hidden)
                 }
-                .padding(.horizontal, HATVMetrics.screenHorizontalPadding)
-                .padding(.vertical, HATVMetrics.screenVerticalPadding)
+                .frame(width: 410)
+                .focusSection()
+
+                // MARK: - Right Detail Pane
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 24) {
+                        detailHeader(for: selectedCategory)
+
+                        if let statusBanner {
+                            HStack(spacing: 10) {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(Color.haSuccess)
+                                Text(statusBanner)
+                                    .font(HATypography.captionBold)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            .background(Color.haSuccess.opacity(0.16), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .strokeBorder(Color.haSuccess.opacity(0.45), lineWidth: 1)
+                            }
+                        }
+
+                        detailContent(for: selectedCategory)
+                    }
+                    .padding(.bottom, 48)
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .focusSection()
             }
+            .padding(.horizontal, HATVMetrics.screenHorizontalPadding)
+            .padding(.top, 28)
             .background {
                 HATVAppBackgroundView(store: store)
+            }
+            .onChange(of: focusedCategory) { _, newFocus in
+                if let newFocus {
+                    selectedCategory = newFocus
+                }
+            }
+            .onAppear {
+                customWallpaperDraft = store.pinnedGlobalWallpaperSource ?? ""
             }
             .fullScreenCover(isPresented: $isAddingServerManually) {
                 ManualConnectionSheet(
@@ -323,20 +236,636 @@ struct SettingsTabView: View {
         }
     }
 
+    // MARK: - Sidebar Subtitles & Detail Header
+
+    private func sidebarSubtitle(for category: SettingsCategory) -> String {
+        switch category {
+        case .general:
+            return "\(store.dashboardRenderStyle == .tvCurated ? "TV View" : "HA Lovelace") · \(store.textScalePreset.shortTitle)"
+        case .appearance:
+            let themeName = store.effectiveServerTheme?.name ?? store.colorThemePreset.title
+            return "\(store.backgroundPreset.title) · \(themeName)"
+        case .cameras:
+            return "\(store.cameraPreferWebRTC ? "WebRTC" : "HLS") · PiP \(store.pipAlertsEnabled ? "On" : "Off")"
+        case .livingRoom:
+            return "\(store.topShelfDisplayStyle.displayName) · Idle \(store.ambientIdleTimeoutMinutes == 0 ? "Off" : "\(store.ambientIdleTimeoutMinutes)m")"
+        case .servers:
+            return "\(serverProfiles.count) saved server\(serverProfiles.count == 1 ? "" : "s")"
+        case .diagnostics:
+            return "HA \(store.instanceConfig?.version ?? "—") · \(store.entities.count) entities"
+        }
+    }
+
+    private func detailHeader(for category: SettingsCategory) -> some View {
+        HStack(spacing: 16) {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(category.accent.opacity(0.20))
+                .frame(width: 58, height: 58)
+                .overlay {
+                    Image(systemName: category.symbolName)
+                        .font(.system(size: 26, weight: .semibold))
+                        .foregroundStyle(category.accent)
+                }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(category.title)
+                    .font(HATypography.pageTitle)
+                Text(category.description)
+                    .font(HATypography.caption)
+                    .foregroundStyle(Color.secondary)
+            }
+            Spacer()
+        }
+    }
+
+    @ViewBuilder
+    private func detailContent(for category: SettingsCategory) -> some View {
+        switch category {
+        case .general:
+            generalDetail
+        case .appearance:
+            appearanceDetail
+        case .cameras:
+            camerasDetail
+        case .livingRoom:
+            livingRoomDetail
+        case .servers:
+            serversDetail
+        case .diagnostics:
+            diagnosticsDetail
+        }
+    }
+
+    // MARK: - 1. General
+
+    private var generalDetail: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            HATVSettingsGroup(title: "Dashboard & Typography") {
+                HATVSettingsRow(
+                    title: "Dashboard Rendering Style",
+                    subtitle: "HA Lovelace mirrors your Home Assistant layout; TV Smart Home shows curated living-room cards.",
+                    symbolName: "rectangle.3.group.fill",
+                    tint: .haPrimary
+                ) {
+                    HStack(spacing: 10) {
+                        Button("HA Lovelace") {
+                            store.setDashboardRenderStyle(.haFaithful)
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: store.dashboardRenderStyle != .tvCurated, tint: .haPrimary))
+
+                        Button("TV Smart Home") {
+                            store.setDashboardRenderStyle(.tvCurated)
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: store.dashboardRenderStyle == .tvCurated, tint: .haPrimary))
+                    }
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                HATVSettingsRow(
+                    title: "10-Foot Text Size",
+                    subtitle: "Current scale: \(store.textScalePreset.title)",
+                    symbolName: "textformat.size",
+                    tint: .haAccent
+                ) {
+                    HStack(spacing: 8) {
+                        ForEach(HATVTextScalePreset.allCases, id: \.self) { preset in
+                            Button(preset.shortTitle) {
+                                store.setTextScalePreset(preset)
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: store.textScalePreset == preset, tint: .haPrimary))
+                        }
+                    }
+                }
+            }
+
+            HATVSettingsGroup(title: "Quick Actions") {
+                HATVSettingsRow(
+                    title: "Reload Dashboards & Registries",
+                    subtitle: "Refresh Lovelace YAML, themes, areas, labels, and entity metadata from Home Assistant.",
+                    symbolName: "arrow.triangle.2.circlepath",
+                    tint: .haSuccess
+                ) {
+                    Button("Reload Now") {
+                        Task {
+                            await store.reloadMetadataAndClearCaches()
+                            showBanner("Reloaded dashboards, themes, and registries.")
+                        }
+                    }
+                    .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haSuccess))
+                }
+            }
+        }
+    }
+
+    // MARK: - 2. Appearance & Wallpaper
+
+    private var appearanceDetail: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            HATVSettingsGroup(title: "Theme & Background Studio") {
+                HATVSettingsRow(
+                    title: "Background & Color Theme",
+                    subtitle: "\(store.backgroundPreset.title) · \(store.effectiveServerTheme?.name ?? store.colorThemePreset.title)",
+                    symbolName: "swatchpalette.fill",
+                    tint: .haAccent
+                ) {
+                    Button {
+                        store.activeOverlay = .themePicker
+                    } label: {
+                        Label("Open Theme Picker", systemImage: "paintbrush.fill")
+                    }
+                    .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haAccent))
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                HATVSettingsRow(
+                    title: "Card Liquid Glass Transparency",
+                    subtitle: "Adjust how much of your wallpaper or ambient backdrop frosts through cards.",
+                    symbolName: "sparkles.rectangle.stack",
+                    tint: .haPrimary
+                ) {
+                    HStack(spacing: 8) {
+                        glassButton(title: "Auto", value: nil)
+                        glassButton(title: "Solid", value: 0.92)
+                        glassButton(title: "Translucent", value: 0.72)
+                        glassButton(title: "Liquid Glass", value: 0.54)
+                    }
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                HATVSettingsRow(
+                    title: "Wallpaper Dimming",
+                    subtitle: "Fine-tune contrast behind dashboard typography.",
+                    symbolName: "sun.min.fill",
+                    tint: .haActiveAmber
+                ) {
+                    HStack(spacing: 8) {
+                        dimmingButton(title: "Bright", value: 0.05)
+                        dimmingButton(title: "Balanced", value: 0.14)
+                        dimmingButton(title: "Cinema", value: 0.34)
+                    }
+                }
+            }
+
+            HATVSettingsGroup(
+                title: "Global Pinned Wallpaper",
+                subtitle: "Apply one wallpaper across every dashboard and tab (e.g. /local/wallpaper.jpg)"
+            ) {
+                HStack(spacing: 12) {
+                    TextField("Enter /local/..., /api/image/serve/..., or https:// URL", text: $customWallpaperDraft)
+                        .font(HATypography.body)
+
+                    Button {
+                        store.setPinnedGlobalWallpaper(customWallpaperDraft)
+                        showBanner("Applied global wallpaper across all dashboards.")
+                    } label: {
+                        Label("Apply", systemImage: "checkmark.circle.fill")
+                    }
+                    .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haSuccess))
+
+                    if store.pinnedGlobalWallpaperSource != nil {
+                        Button("Clear") {
+                            customWallpaperDraft = ""
+                            store.setPinnedGlobalWallpaper(nil)
+                            showBanner("Cleared global wallpaper override.")
+                        }
+                        .buttonStyle(HAPillButtonStyle(tint: .haWarning))
+                    }
+                }
+
+                if !store.discoveredWallpapers.isEmpty {
+                    let cols = [GridItem(.adaptive(minimum: 290, maximum: 380), spacing: 12)]
+                    LazyVGrid(columns: cols, spacing: 12) {
+                        ForEach(store.discoveredWallpapers, id: \.self) { source in
+                            let isPinned = store.pinnedGlobalWallpaperSource == source
+                            Button {
+                                customWallpaperDraft = source
+                                store.setPinnedGlobalWallpaper(source)
+                                showBanner("Pinned discovered wallpaper globally.")
+                            } label: {
+                                HStack(spacing: 12) {
+                                    HAAuthenticatedImageView(source: source, store: store) {
+                                        Color.white.opacity(0.06)
+                                    }
+                                    .frame(width: 88, height: 50)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(isPinned ? "Pinned Globally" : "Use Globally")
+                                            .font(HATypography.captionBold)
+                                            .foregroundStyle(isPinned ? Color.haSuccess : Color.primary)
+                                        Text(source)
+                                            .font(HATypography.overline)
+                                            .foregroundStyle(Color.secondary)
+                                            .lineLimit(1)
+                                    }
+                                    Spacer(minLength: 4)
+                                }
+                                .padding(8)
+                            }
+                            .buttonStyle(HAFocusableSurfaceButtonStyle(accent: isPinned ? .haSuccess : .haPrimary, cornerRadius: 12))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - 3. Cameras & Alerts
+
+    private var camerasDetail: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            HATVSettingsGroup(title: "Live Streaming Engine") {
+                HATVSettingsRow(
+                    title: "Prefer WebRTC (Sub-Second Latency)",
+                    subtitle: "Uses native LiveKitWebRTC + Metal with automatic HLS fallback.",
+                    symbolName: "bolt.horizontal.fill",
+                    tint: .haSuccess
+                ) {
+                    Button(store.cameraPreferWebRTC ? "WebRTC Enabled" : "HLS Only") {
+                        store.setCameraPreferWebRTC(!store.cameraPreferWebRTC)
+                    }
+                    .buttonStyle(HAPillButtonStyle(isSelected: store.cameraPreferWebRTC, tint: .haSuccess))
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                HATVSettingsRow(
+                    title: "Default Camera Card Playback",
+                    subtitle: "Start multi-camera cards in Live Stream or lightweight Snapshot mode.",
+                    symbolName: "play.tv.fill",
+                    tint: .haPrimary
+                ) {
+                    HStack(spacing: 8) {
+                        Button("Live Stream") { store.setCameraDefaultLiveMode(true) }
+                            .buttonStyle(HAPillButtonStyle(isSelected: store.cameraDefaultLiveMode, tint: .haSuccess))
+                        Button("Snapshots") { store.setCameraDefaultLiveMode(false) }
+                            .buttonStyle(HAPillButtonStyle(isSelected: !store.cameraDefaultLiveMode, tint: .haPrimary))
+                    }
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                HATVSettingsRow(
+                    title: "HLS Resolution Cap",
+                    subtitle: "720p keeps multi-camera walls silky smooth; 1080p maximizes detail.",
+                    symbolName: "sparkles.tv.fill",
+                    tint: .haAccent
+                ) {
+                    HStack(spacing: 8) {
+                        Button("720p") { store.setCameraHighRes1080p(false) }
+                            .buttonStyle(HAPillButtonStyle(isSelected: !store.cameraHighRes1080p, tint: .haPrimary))
+                        Button("1080p") { store.setCameraHighRes1080p(true) }
+                            .buttonStyle(HAPillButtonStyle(isSelected: store.cameraHighRes1080p, tint: .haPrimary))
+                    }
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                HATVSettingsRow(
+                    title: "Snapshot Refresh Cadence",
+                    subtitle: "Used in Snapshot mode and while live streams connect.",
+                    symbolName: "timer",
+                    tint: .haInfo
+                ) {
+                    HStack(spacing: 8) {
+                        ForEach([2.0, 4.0, 8.0], id: \.self) { sec in
+                            Button("\(Int(sec))s") {
+                                store.setCameraSnapshotInterval(sec)
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: abs(store.cameraSnapshotInterval - sec) < 0.5, tint: .haPrimary))
+                        }
+                    }
+                }
+            }
+
+            HATVSettingsGroup(title: "Doorbell & Motion PiP Alerts") {
+                HATVSettingsRow(
+                    title: "Automatic Picture-in-Picture Alerts",
+                    subtitle: "Slide in a live corner preview whenever a doorbell or motion sensor triggers.",
+                    symbolName: "bell.badge.fill",
+                    tint: .haActiveAmber
+                ) {
+                    HStack(spacing: 10) {
+                        Button(store.pipAlertsEnabled ? "Enabled" : "Disabled") {
+                            store.setPiPAlertsEnabled(!store.pipAlertsEnabled)
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: store.pipAlertsEnabled, tint: .haSuccess))
+
+                        if let sampleCam = store.favoriteCameras.first ?? store.visibleCameras.first {
+                            Button("Test PiP") {
+                                store.presentCameraPiP(cameraEntityID: sampleCam.entityID, triggerName: "Test Doorbell Alert")
+                            }
+                            .buttonStyle(HAPillButtonStyle(tint: .haActiveAmber))
+                        }
+                    }
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                HATVSettingsRow(
+                    title: "Manage & Reorder Cameras",
+                    subtitle: "\(store.visibleCameras.count) visible · \(store.hiddenCameras.count) hidden · \(store.favoriteCameras.count) favorites",
+                    symbolName: "arrow.up.arrow.down.circle.fill",
+                    tint: .haPrimary
+                ) {
+                    Button("Manage Cameras") {
+                        store.activeOverlay = .cameraManage
+                    }
+                    .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
+                }
+            }
+        }
+    }
+
+    // MARK: - 4. Living Room & Top Shelf
+
+    private var livingRoomDetail: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            HATVSettingsGroup(title: "Ambient Wall-Display Mode") {
+                HATVSettingsRow(
+                    title: "Launch Ambient Display",
+                    subtitle: "Full-bleed clock, daily weather high/low, people home, Now Playing, and OLED pixel-shift protection.",
+                    symbolName: "moon.stars.fill",
+                    tint: .haMediaPurple
+                ) {
+                    HStack(spacing: 10) {
+                        Button(store.ambientShowCameras ? "Camera: On" : "Camera: Off") {
+                            store.setAmbientShowCameras(!store.ambientShowCameras)
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: store.ambientShowCameras, tint: .haPrimary))
+
+                        Button {
+                            store.activeOverlay = .ambientDisplay
+                        } label: {
+                            Label("Launch Now", systemImage: "play.fill")
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haMediaPurple))
+                    }
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                HATVSettingsRow(
+                    title: "Idle Auto-Launch Timer",
+                    subtitle: "Automatically enter OLED-safe Ambient Display after inactivity.",
+                    symbolName: "clock.badge.checkmark",
+                    tint: .haAccent
+                ) {
+                    HStack(spacing: 8) {
+                        ForEach([(0, "Off"), (5, "5m"), (10, "10m"), (15, "15m"), (30, "30m")], id: \.0) { opt in
+                            Button(opt.1) {
+                                store.setAmbientIdleTimeoutMinutes(opt.0)
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: store.ambientIdleTimeoutMinutes == opt.0, tint: .haPrimary))
+                        }
+                    }
+                }
+            }
+
+            HATVSettingsGroup(title: "Apple TV Home Screen Top Shelf") {
+                HATVSettingsRow(
+                    title: "Top Shelf Presentation Style",
+                    subtitle: "Choose between the multi-row quick-access grid or full-bleed cinematic hero carousel.",
+                    symbolName: "tv.fill",
+                    tint: .haPrimary
+                ) {
+                    HStack(spacing: 10) {
+                        ForEach(HATVTopShelfDisplayStyle.allCases, id: \.self) { style in
+                            Button(style.displayName) {
+                                store.setTopShelfDisplayStyle(style)
+                                showBanner("Apple TV Top Shelf updated to \(style.displayName).")
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: store.topShelfDisplayStyle == style, tint: .haPrimary))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - 5. Servers & Pairing
+
+    private var serversDetail: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            HATVSettingsGroup(title: "Add Home Assistant Server") {
+                HATVSettingsRow(
+                    title: "Connect a New Server",
+                    subtitle: "Pair effortlessly from your iPhone camera via QR code or enter URL & token manually.",
+                    symbolName: "qrcode",
+                    tint: .haActiveAmber
+                ) {
+                    HStack(spacing: 10) {
+                        Button {
+                            isPairingViaQR = true
+                        } label: {
+                            Label("Pair via iPhone QR", systemImage: "qrcode")
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
+
+                        Button {
+                            isAddingServerManually = true
+                        } label: {
+                            Label("Add Manually", systemImage: "plus.circle.fill")
+                        }
+                        .buttonStyle(HAPillButtonStyle())
+                    }
+                }
+            }
+
+            HATVSettingsGroup(title: "Saved Servers (\(serverProfiles.count))") {
+                ForEach(Array(serverProfiles.enumerated()), id: \.element.id) { idx, profile in
+                    let isCurrent = store.activeServer?.id == profile.id
+                    if idx > 0 {
+                        Divider().overlay(Color.white.opacity(0.08))
+                    }
+                    HStack(spacing: 14) {
+                        Image(systemName: isCurrent ? "checkmark.circle.fill" : "server.rack")
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundStyle(isCurrent ? Color.haSuccess : Color.secondary)
+
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(profile.name)
+                                .font(HATypography.cardTitle)
+                            Text(profile.localURLString)
+                                .font(HATypography.caption)
+                                .foregroundStyle(Color.secondary)
+                            if let remote = profile.remoteURLString, !remote.isEmpty {
+                                Text("Remote: \(remote)")
+                                    .font(HATypography.overline)
+                                    .foregroundStyle(Color.secondary)
+                            }
+                        }
+
+                        Spacer()
+
+                        if !isCurrent {
+                            Button("Switch") {
+                                Task {
+                                    await store.activateServer(
+                                        profile,
+                                        in: serverProfiles,
+                                        modelContext: modelContext
+                                    )
+                                }
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
+                        }
+
+                        Button {
+                            editingProfile = profile
+                        } label: {
+                            Label("Edit / Token", systemImage: "key.fill")
+                        }
+                        .buttonStyle(HAPillButtonStyle())
+
+                        Button(role: .destructive) {
+                            store.requestConfirmation(
+                                title: "Remove \(profile.name)?",
+                                message: "This deletes the saved Home Assistant server profile, stored Keychain token, and local preferences on this Apple TV.",
+                                confirmTitle: "Remove Server",
+                                isDestructive: true
+                            ) {
+                                await store.removeServer(
+                                    profile,
+                                    remainingProfiles: serverProfiles,
+                                    modelContext: modelContext
+                                )
+                            }
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(HAPillButtonStyle(tint: .haError))
+                        .accessibilityLabel("Remove \(profile.name)")
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - 6. Diagnostics & Maintenance
+
+    private var diagnosticsDetail: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            HATVSettingsGroup(title: "Live Telemetry") {
+                let metrics: [(String, String)] = [
+                    ("HATV Version", appVersionLabel),
+                    ("Home Assistant", store.instanceConfig?.version ?? "—"),
+                    ("Connection", store.connectionStatus.label),
+                    ("Entities Loaded", "\(store.entities.count)"),
+                    ("Areas / Labels", "\(store.areas.count) areas · \(store.labels.count) labels"),
+                    ("Cameras / Live Decoders", "\(store.allCameras.count) total · \(store.cameraCoordinator.activeSlots.count)/\(store.cameraCoordinator.maxSimultaneousStreams) active"),
+                    ("HA Themes", "\(store.themesCatalog.themes.count) installed"),
+                    ("Active Wallpaper", store.effectiveBackgroundImageSource ?? "None (Preset Backdrop)"),
+                ]
+
+                let cols = [GridItem(.flexible(), spacing: 18), GridItem(.flexible(), spacing: 18)]
+                LazyVGrid(columns: cols, alignment: .leading, spacing: 16) {
+                    ForEach(metrics, id: \.0) { row in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(row.0.uppercased())
+                                .font(HATypography.overline)
+                                .foregroundStyle(Color.secondary)
+                            Text(row.1)
+                                .font(HATypography.callout.monospacedDigit())
+                                .foregroundStyle(Color.primary)
+                                .lineLimit(1)
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                }
+            }
+
+            HATVSettingsGroup(title: "Maintenance") {
+                HATVSettingsRow(
+                    title: "Cache & Connection Controls",
+                    subtitle: "Clear decoded image cache, reload Lovelace configs, or force WebSocket reconnect.",
+                    symbolName: "wrench.and.screwdriver.fill",
+                    tint: .haInfo
+                ) {
+                    HStack(spacing: 10) {
+                        Button("Clear Image Cache") {
+                            store.clearMediaAndHistoryCaches()
+                            showBanner("Cleared image & media caches.")
+                        }
+                        .buttonStyle(HAPillButtonStyle())
+
+                        Button("Reload Metadata") {
+                            Task {
+                                await store.reloadMetadataAndClearCaches()
+                                showBanner("Reloaded dashboards & metadata.")
+                            }
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
+
+                        Button("Reconnect") {
+                            store.reconnect()
+                            showBanner("Reconnecting WebSocket…")
+                        }
+                        .buttonStyle(HAPillButtonStyle())
+                    }
+                }
+            }
+
+            HACardSurface(cornerRadius: 16, padding: 18) {
+                HStack(spacing: 12) {
+                    Image(systemName: "house.fill")
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(Color.haAccent)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("HATV · Home Assistant Companion for Apple TV")
+                            .font(HATypography.cardTitle)
+                        Text("Powered by HAKit, LiveKitWebRTC, SwiftUI tvOS 26 Liquid Glass, and SwiftData.")
+                            .font(HATypography.caption)
+                            .foregroundStyle(Color.secondary)
+                    }
+                    Spacer()
+                }
+            }
+            .haFocusableReadingSurface()
+        }
+    }
+
+    // MARK: - Helpers
+
+    private func glassButton(title: String, value: Double?) -> some View {
+        let isSelected: Bool = if let value, let current = store.cardGlassOpacityOverride {
+            abs(value - current) < 0.03
+        } else {
+            value == nil && store.cardGlassOpacityOverride == nil
+        }
+        return Button(title) {
+            store.setCardGlassOpacity(value)
+        }
+        .buttonStyle(HAPillButtonStyle(isSelected: isSelected, tint: .haPrimary))
+    }
+
+    private func dimmingButton(title: String, value: Double) -> some View {
+        let isSelected = abs(store.wallpaperDimming - value) < 0.04
+        return Button(title) {
+            store.setWallpaperDimming(value)
+        }
+        .buttonStyle(HAPillButtonStyle(isSelected: isSelected, tint: .haPrimary))
+    }
+
+    private func showBanner(_ message: String) {
+        statusBanner = message
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(4))
+            if statusBanner == message {
+                statusBanner = nil
+            }
+        }
+    }
+
     private var appVersionLabel: String {
         let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.3"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
         return "v\(short) (\(build))"
-    }
-
-    private func diagnosticMetric(title: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title.uppercased())
-                .font(HATypography.overline)
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(HATypography.callout.monospacedDigit())
-        }
     }
 }
 

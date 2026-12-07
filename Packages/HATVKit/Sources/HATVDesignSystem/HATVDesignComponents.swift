@@ -377,23 +377,41 @@ public struct HACardSurface<Content: View>: View {
     public var body: some View {
         let resolvedRadius = cornerRadius ?? theme.cardCornerRadius
         let shape = RoundedRectangle(cornerRadius: resolvedRadius, style: .continuous)
+        let usesGlassBlur = theme.cardFillOpacity < 0.88
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 ZStack {
+                    if usesGlassBlur {
+                        shape.fill(.ultraThinMaterial)
+                    }
                     shape.fill(theme.cardSurfaceColor.opacity(theme.cardFillOpacity))
                     if let tint {
-                        shape.fill(tint.opacity(0.08))
+                        shape.fill(
+                            LinearGradient(
+                                colors: [tint.opacity(0.14), tint.opacity(0.04)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
                     }
                 }
             }
             .overlay {
                 shape.strokeBorder(
-                    tint?.opacity(0.30) ?? Color.white.opacity(theme.cardBorderOpacity),
+                    LinearGradient(
+                        colors: [
+                            tint?.opacity(0.45) ?? Color.white.opacity(max(theme.cardBorderOpacity, 0.20)),
+                            tint?.opacity(0.16) ?? Color.white.opacity(theme.cardBorderOpacity * 0.45),
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
                     lineWidth: 1
                 )
             }
+            .shadow(color: .black.opacity(0.24), radius: 12, y: 6)
     }
 }
 
@@ -423,8 +441,8 @@ public struct HATVGlassPanel<Content: View>: View {
     }
 }
 
-/// Focus-aware Home Assistant button style that highlights the card border in `--tile-color`
-/// and applies a gentle 1.02× lift without inverting text colors or adding tvOS `.card` chrome bloat.
+/// Focus-aware tvOS 26 Liquid Glass button style that lifts smoothly with spring physics,
+/// illuminates a specular focus rim in the entity's accent color, and casts a soft ambient glow.
 public struct HAFocusableSurfaceButtonStyle: ButtonStyle {
     private let accent: Color?
     private let cornerRadius: CGFloat?
@@ -462,37 +480,66 @@ public struct HAFocusableSurfaceButtonStyle: ButtonStyle {
             let resolvedAccent = accent ?? theme.primaryAccent
             let resolvedRadius = cornerRadius ?? theme.cardCornerRadius
             let resolvedFillOpacity = fillOpacity ?? theme.cardFillOpacity
+            let usesGlassBlur = resolvedFillOpacity < 0.88 && resolvedFillOpacity > 0.05
             let shape = RoundedRectangle(cornerRadius: resolvedRadius, style: .continuous)
-            let scale: CGFloat = reduceMotion ? 1.0 : (configuration.isPressed ? 0.98 : (isFocused ? 1.02 : 1.0))
+            let scale: CGFloat = reduceMotion ? 1.0 : (configuration.isPressed ? 0.97 : (isFocused ? 1.03 : 1.0))
 
             configuration.label
                 .background {
-                    shape.fill(theme.cardSurfaceColor.opacity(resolvedFillOpacity))
-                    if isFocused {
-                        shape.fill(resolvedAccent.opacity(0.15))
+                    ZStack {
+                        if usesGlassBlur {
+                            shape.fill(.ultraThinMaterial)
+                        }
+                        shape.fill(theme.cardSurfaceColor.opacity(resolvedFillOpacity))
+                        if isFocused {
+                            shape.fill(
+                                LinearGradient(
+                                    colors: [resolvedAccent.opacity(0.22), resolvedAccent.opacity(0.08)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                        }
                     }
                 }
                 .clipShape(shape)
                 .contentShape(shape)
                 .overlay {
                     shape.strokeBorder(
-                        isFocused ? resolvedAccent : Color.white.opacity(theme.cardBorderOpacity),
+                        isFocused
+                            ? AnyShapeStyle(
+                                LinearGradient(
+                                    colors: [resolvedAccent, resolvedAccent.opacity(0.70)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            : AnyShapeStyle(
+                                LinearGradient(
+                                    colors: [
+                                        Color.white.opacity(max(theme.cardBorderOpacity, 0.18)),
+                                        Color.white.opacity(theme.cardBorderOpacity * 0.45),
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            ),
                         lineWidth: isFocused ? 2.5 : 1
                     )
                 }
                 .shadow(
-                    color: isFocused ? resolvedAccent.opacity(0.32) : .black.opacity(0.22),
-                    radius: isFocused ? 14 : 4,
-                    y: isFocused ? 6 : 2
+                    color: isFocused ? resolvedAccent.opacity(0.36) : .black.opacity(0.24),
+                    radius: isFocused ? 20 : 6,
+                    y: isFocused ? 10 : 3
                 )
                 .scaleEffect(scale)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isFocused)
+                .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.78), value: isFocused)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: configuration.isPressed)
         }
     }
 }
 
-/// Compact pill/button style for inline card features, chips, toolbar pills, and More-Info mode buttons.
+/// Compact Liquid Glass pill button style for inline card features, chips, toolbar pills, and settings controls.
 public struct HAPillButtonStyle: ButtonStyle {
     private let isSelected: Bool
     private let tint: Color?
@@ -501,7 +548,7 @@ public struct HAPillButtonStyle: ButtonStyle {
     public init(
         isSelected: Bool = false,
         tint: Color? = nil,
-        cornerRadius: CGFloat = 10
+        cornerRadius: CGFloat = 12
     ) {
         self.isSelected = isSelected
         self.tint = tint
@@ -529,31 +576,198 @@ public struct HAPillButtonStyle: ButtonStyle {
         var body: some View {
             let resolvedTint = tint ?? theme.primaryAccent
             let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            let scale: CGFloat = reduceMotion ? 1.0 : (configuration.isPressed ? 0.96 : (isFocused ? 1.04 : 1.0))
+            let scale: CGFloat = reduceMotion ? 1.0 : (configuration.isPressed ? 0.95 : (isFocused ? 1.05 : 1.0))
 
             configuration.label
                 .font(HATypography.captionBold)
-                .foregroundStyle(isSelected ? resolvedTint : Color.primary)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
+                .foregroundStyle(isFocused ? Color.white : (isSelected ? resolvedTint : Color.primary))
+                .padding(.horizontal, 15)
+                .padding(.vertical, 10)
                 .background {
-                    shape.fill(
-                        isSelected
-                            ? resolvedTint.opacity(0.24)
-                            : (isFocused ? Color.white.opacity(0.16) : Color.white.opacity(0.07))
-                    )
+                    ZStack {
+                        shape.fill(.ultraThinMaterial.opacity(0.65))
+                        shape.fill(
+                            isFocused
+                                ? (isSelected ? resolvedTint.opacity(0.82) : Color.white.opacity(0.22))
+                                : (isSelected ? resolvedTint.opacity(0.22) : Color.white.opacity(0.08))
+                        )
+                    }
                 }
                 .overlay {
                     shape.strokeBorder(
                         isFocused
-                            ? (isSelected ? resolvedTint : Color.white.opacity(0.85))
-                            : (isSelected ? resolvedTint.opacity(0.55) : Color.white.opacity(0.08)),
+                            ? Color.white.opacity(0.92)
+                            : (isSelected ? resolvedTint.opacity(0.55) : Color.white.opacity(0.14)),
                         lineWidth: isFocused ? 2 : 1
                     )
                 }
+                .shadow(
+                    color: isFocused ? (isSelected ? resolvedTint.opacity(0.40) : Color.black.opacity(0.35)) : .clear,
+                    radius: isFocused ? 12 : 0,
+                    y: isFocused ? 5 : 0
+                )
                 .scaleEffect(scale)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isFocused)
+                .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.78), value: isFocused)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: configuration.isPressed)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
+        }
+    }
+}
+
+/// Tactile Apple TV master-detail sidebar category button style (used in Settings and split-view menus).
+public struct HATVSettingsSidebarButtonStyle: ButtonStyle {
+    private let isSelected: Bool
+    private let accent: Color
+
+    public init(isSelected: Bool, accent: Color = .haPrimary) {
+        self.isSelected = isSelected
+        self.accent = accent
+    }
+
+    public func makeBody(configuration: Configuration) -> some View {
+        SidebarRowBody(configuration: configuration, isSelected: isSelected, accent: accent)
+    }
+
+    private struct SidebarRowBody: View {
+        @Environment(\.isFocused) private var isFocused
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        let configuration: Configuration
+        let isSelected: Bool
+        let accent: Color
+
+        var body: some View {
+            let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+            let scale: CGFloat = reduceMotion ? 1.0 : (configuration.isPressed ? 0.98 : (isFocused ? 1.03 : 1.0))
+
+            configuration.label
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background {
+                    ZStack {
+                        if isFocused {
+                            shape.fill(Color.white.opacity(0.16))
+                            shape.fill(
+                                LinearGradient(
+                                    colors: [accent.opacity(0.28), accent.opacity(0.08)],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                        } else if isSelected {
+                            shape.fill(accent.opacity(0.16))
+                        } else {
+                            shape.fill(Color.white.opacity(0.04))
+                        }
+                    }
+                }
+                .overlay {
+                    shape.strokeBorder(
+                        isFocused ? accent : (isSelected ? accent.opacity(0.45) : Color.white.opacity(0.08)),
+                        lineWidth: isFocused ? 2.5 : 1
+                    )
+                }
+                .shadow(
+                    color: isFocused ? accent.opacity(0.30) : .clear,
+                    radius: isFocused ? 16 : 0,
+                    y: isFocused ? 6 : 0
+                )
+                .scaleEffect(scale)
+                .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.78), value: isFocused)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+        }
+    }
+}
+
+/// Reusable Apple TV Settings group card with an uppercase overline header and frosted glass surface.
+public struct HATVSettingsGroup<Content: View>: View {
+    private let title: String
+    private let subtitle: String?
+    private let content: Content
+
+    public init(
+        title: String,
+        subtitle: String? = nil,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.content = content()
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title.uppercased())
+                    .font(HATypography.overline)
+                    .foregroundStyle(Color.secondary)
+                    .tracking(0.8)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(HATypography.caption)
+                        .foregroundStyle(Color.secondary.opacity(0.85))
+                }
+            }
+            .padding(.horizontal, 6)
+
+            HACardSurface(cornerRadius: 18, padding: 20) {
+                VStack(alignment: .leading, spacing: 16) {
+                    content
+                }
+            }
+        }
+    }
+}
+
+/// Reusable Apple TV Settings row with optional colored icon badge, title/subtitle, and trailing controls.
+public struct HATVSettingsRow<Control: View>: View {
+    private let title: String
+    private let subtitle: String?
+    private let symbolName: String?
+    private let tint: Color
+    private let control: Control
+
+    public init(
+        title: String,
+        subtitle: String? = nil,
+        symbolName: String? = nil,
+        tint: Color = .haPrimary,
+        @ViewBuilder control: () -> Control
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.symbolName = symbolName
+        self.tint = tint
+        self.control = control()
+    }
+
+    public var body: some View {
+        HStack(alignment: .center, spacing: 16) {
+            if let symbolName {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(tint.opacity(0.18))
+                    .frame(width: 40, height: 40)
+                    .overlay {
+                        Image(systemName: symbolName)
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(tint)
+                    }
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(HATypography.cardTitle)
+                    .foregroundStyle(Color.primary)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(HATypography.caption)
+                        .foregroundStyle(Color.secondary)
+                }
+            }
+
+            Spacer(minLength: 16)
+
+            control
         }
     }
 }

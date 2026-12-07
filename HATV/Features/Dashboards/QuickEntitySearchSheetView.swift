@@ -23,6 +23,7 @@ struct QuickEntitySearchSheetView: View {
     }
 
     @Bindable var store: AppStore
+    var isEmbeddedInTab: Bool = false
 
     @State private var query: String = ""
     @State private var selectedCategory: CategoryFilter = .all
@@ -60,8 +61,12 @@ struct QuickEntitySearchSheetView: View {
         let results = Array(filteredEntities.prefix(60))
 
         ZStack {
-            Color.black.opacity(0.82)
-                .ignoresSafeArea()
+            if isEmbeddedInTab {
+                HATVAppBackgroundView(store: store)
+            } else {
+                Color.black.opacity(0.82)
+                    .ignoresSafeArea()
+            }
 
             HACardSurface(cornerRadius: 22, padding: 24) {
                 VStack(alignment: .leading, spacing: 16) {
@@ -84,13 +89,15 @@ struct QuickEntitySearchSheetView: View {
                             .accessibilityLabel("Clear search query")
                         }
 
-                        Button {
-                            store.activeOverlay = nil
-                        } label: {
-                            Label("Close", systemImage: "xmark")
+                        if !isEmbeddedInTab {
+                            Button {
+                                store.activeOverlay = nil
+                            } label: {
+                                Label("Close", systemImage: "xmark")
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
+                            .accessibilityLabel("Close Quick Search")
                         }
-                        .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
-                        .accessibilityLabel("Close Quick Search")
                     }
                     .focusSection()
 
@@ -144,10 +151,14 @@ struct QuickEntitySearchSheetView: View {
                     .focusSection()
                 }
             }
-            .frame(width: 1200, height: 840)
+            .frame(maxWidth: isEmbeddedInTab ? .infinity : 1200, maxHeight: isEmbeddedInTab ? .infinity : 840)
+            .padding(.horizontal, isEmbeddedInTab ? HATVMetrics.screenHorizontalPadding : 0)
+            .padding(.vertical, isEmbeddedInTab ? HATVMetrics.screenVerticalPadding : 0)
         }
         .task {
-            isSearchFocused = true
+            if !isEmbeddedInTab {
+                isSearchFocused = true
+            }
         }
         .onExitCommand {
             store.activeOverlay = nil
