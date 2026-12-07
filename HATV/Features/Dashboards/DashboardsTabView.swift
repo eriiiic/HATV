@@ -111,10 +111,33 @@ struct DashboardsTabView: View {
             Spacer(minLength: 10)
 
             HStack(spacing: 10) {
-                if !store.connectionStatus.isConnected {
+                if store.isDemoMode {
+                    Button {
+                        store.exitDemoMode()
+                    } label: {
+                        Label("Sample Home · Connect", systemImage: "sparkles")
+                    }
+                    .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haAccent))
+                } else if !store.connectionStatus.isConnected {
+                    TimelineView(.periodic(from: .now, by: 5)) { context in
+                        let ageSuffix: String = {
+                            guard let updated = store.lastEntitiesUpdatedAt else { return "" }
+                            let secs = max(0, Int(context.date.timeIntervalSince(updated)))
+                            if secs < 60 { return " · \(secs)s ago" }
+                            return " · \(secs / 60)m ago"
+                        }()
+                        HATVStatusPill(
+                            title: "\(store.connectionStatus.label)\(ageSuffix)",
+                            symbolName: "arrow.triangle.2.circlepath",
+                            tint: .haWarning
+                        )
+                    }
+                }
+
+                if store.securityViewOnlyMode {
                     HATVStatusPill(
-                        title: store.connectionStatus.label,
-                        symbolName: "arrow.triangle.2.circlepath",
+                        title: "View-Only",
+                        symbolName: "eye.fill",
                         tint: .haWarning
                     )
                 }

@@ -45,14 +45,15 @@ struct LovelaceViewCanvas: View {
                 && (section.cards.contains(where: { $0.isVisible(using: store.entity(for:), currentUserID: store.currentUserID) })
                     || section.badges.contains(where: { $0.isVisible(using: store.entity(for:)) }))
         }
+        let effectiveMaxColumns = store.currentDashboardColumnOverride ?? viewConfig.maxColumns
         let sectionRows = LovelaceLayoutEngine.packSectionRows(
             sections: visibleSections,
-            maxColumns: viewConfig.maxColumns
+            maxColumns: effectiveMaxColumns
         )
 
         VStack(alignment: .leading, spacing: 22) {
             ForEach(Array(sectionRows.enumerated()), id: \.offset) { _, row in
-                sectionRowView(row: row, totalColumns: viewConfig.maxColumns)
+                sectionRowView(row: row, totalColumns: effectiveMaxColumns)
             }
         }
     }
@@ -110,7 +111,8 @@ struct LovelaceViewCanvas: View {
     @ViewBuilder
     private var masonryCanvas: some View {
         let visibleCards = viewConfig.cards.filter { $0.isVisible(using: store.entity(for:)) }
-        let columnCount = max(1, min(viewConfig.maxColumns, max(1, visibleCards.count)))
+        let effectiveMaxColumns = store.currentDashboardColumnOverride ?? viewConfig.maxColumns
+        let columnCount = max(1, min(effectiveMaxColumns, max(1, visibleCards.count)))
         let columns = LovelaceLayoutEngine.distributeMasonryColumns(cards: visibleCards, columnCount: columnCount)
 
         if visibleCards.isEmpty {

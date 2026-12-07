@@ -422,4 +422,59 @@ public struct HAEntitySnapshot: Identifiable, Equatable, Hashable, Sendable {
     public var pressureUnit: String? {
         attributes["pressure_unit"]?.stringValue
     }
+
+    // MARK: - Timer Helpers
+
+    public var timerFinishesAt: Date? {
+        guard let raw = attributes["finishes_at"]?.stringValue, !raw.isEmpty else { return nil }
+        let isoWithFractional = ISO8601DateFormatter()
+        isoWithFractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = isoWithFractional.date(from: raw) { return d }
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime]
+        return iso.date(from: raw)
+    }
+
+    public var timerRemainingAttribute: String? {
+        attributes["remaining"]?.stringValue
+    }
+
+    public var timerDurationAttribute: String? {
+        attributes["duration"]?.stringValue
+    }
+
+    /// Computes live remaining seconds for an active `timer.*` entity, or parses `remaining` when paused.
+    public func timerRemainingSeconds(at referenceDate: Date = .now) -> Int? {
+        guard domain == .timer else { return nil }
+        if state.lowercased() == "active", let finishesAt = timerFinishesAt {
+            return max(0, Int(finishesAt.timeIntervalSince(referenceDate).rounded(.up)))
+        }
+        if let raw = timerRemainingAttribute ?? timerDurationAttribute {
+            return Self.parseHMSDuration(raw)
+        }
+        return nil
+    }
+
+    public func timerFormattedRemaining(at referenceDate: Date = .now) -> String? {
+        guard let secs = timerRemainingSeconds(at: referenceDate) else { return nil }
+        let h = secs / 3600
+        let m = (secs % 3600) / 60
+        let s = secs % 60
+        if h > 0 {
+            return String(format: "%d:%02d:%02d", h, m, s)
+        }
+        return String(format: "%02d:%02d", m, s)
+    }
+
+    private static func parseHMSDuration(_ raw: String) -> Int? {
+        let parts = raw.split(separator: ":").compactMap { Int($0) }
+        if parts.count == 3 {
+            return parts[0] * 3600 + parts[1] * 60 + parts[2]
+        } else if parts.count == 2 {
+            return parts[0] * 60 + parts[1]
+        } else if parts.count == 1 {
+            return parts[0]
+        }
+        return nil
+    }
 }

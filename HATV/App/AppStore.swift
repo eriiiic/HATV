@@ -136,6 +136,12 @@ final class AppStore {
     var ambientShowCameras: Bool = true
     var ambientIdleTimeoutMinutes: Int = 0
     var topShelfDisplayStyle: HATVTopShelfDisplayStyle = .sectioned
+    var securityAllowUnlocking: Bool = false
+    var securityViewOnlyMode: Bool = false
+    var appPasscodePIN: String?
+    var isAppLocked: Bool = false
+    var isDemoMode: Bool = false
+    var lastEntitiesUpdatedAt: Date?
     var lovelaceConfig: LovelaceDashboardConfig?
     var selectedViewIndex: Int = 0
     var subviewIndexStack: [Int] = []
@@ -274,6 +280,10 @@ final class AppStore {
             self.textScalePreset = initialScale
             HATypography.setScalePreset(initialScale)
         }
+        if let storedPIN = defaults.string(forKey: "hatv.security.appPasscode.global"), storedPIN.count == 4 {
+            self.appPasscodePIN = storedPIN
+            self.isAppLocked = true
+        }
 
         self.session.onStatusChange = { [weak self] status in
             self?.handleConnectionStatusChange(status)
@@ -325,6 +335,7 @@ final class AppStore {
 
         self.entities = updated
         self.entitiesRevision &+= 1
+        self.lastEntitiesUpdatedAt = .now
         if !previous.isEmpty && (!changed.isEmpty || !removed.isEmpty) {
             ButtonCardJSEvaluator.patchCachedStates(
                 changed: changed,
@@ -1034,6 +1045,8 @@ final class AppStore {
             "hatv.ambient.showCameras.",
             "hatv.ambient.idleMinutes.",
             "hatv.topshelf.style.",
+            "hatv.security.allowUnlocking.",
+            "hatv.security.viewOnly.",
         ]
         for prefix in prefixes {
             defaults.removeObject(forKey: prefix + serverID)
@@ -1130,6 +1143,8 @@ final class AppStore {
         } else {
             topShelfDisplayStyle = .sectioned
         }
+        securityAllowUnlocking = defaults.bool(forKey: "hatv.security.allowUnlocking.\(serverID)")
+        securityViewOnlyMode = defaults.bool(forKey: "hatv.security.viewOnly.\(serverID)")
     }
 
     func setTopShelfDisplayStyle(_ style: HATVTopShelfDisplayStyle) {
@@ -1659,6 +1674,14 @@ final class AppStore {
         deviceIDs: [String] = [],
         data: HAJSONObject = [:]
     ) async {
+        if let blockedReason = securityBlockReason(domain: domain, service: service, entityIDs: entityIDs) {
+            alertMessage = blockedReason
+            return
+        }
+        if isDemoMode {
+            handleDemoServiceCall(domain: domain, service: service, entityIDs: entityIDs, data: data)
+            return
+        }
         do {
             try await session.callService(
                 domain: domain,

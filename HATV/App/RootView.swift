@@ -95,11 +95,27 @@ struct RootView: View {
                 }
                 .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.activeCameraPiP?.id)
             }
+            if store.isAppLocked, store.phase == .ready {
+                PasscodeLockOverlayView(
+                    title: "App Locked",
+                    subtitle: "Enter your 4-digit passcode to access Home Assistant.",
+                    allowCancel: false,
+                    onSubmit: { pin in
+                        store.unlockApp(with: pin) ? nil : "Incorrect passcode. Please try again."
+                    },
+                    onCancel: nil
+                )
+                .transition(.opacity)
+                .zIndex(100)
+            }
         }
         .preferredColorScheme(.dark)
         .environment(\.haTheme, theme)
         .task {
             await store.bootstrap(profiles: serverProfiles, modelContext: modelContext)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            store.lockAppIfPasscodeConfigured()
         }
         .onOpenURL { url in
             store.handleIncomingURL(url, existingProfiles: serverProfiles, modelContext: modelContext)

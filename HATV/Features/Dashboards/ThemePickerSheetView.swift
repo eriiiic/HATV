@@ -437,6 +437,10 @@ struct ThemePickerSheetView: View {
             [Color(red: 0.10, green: 0.10, blue: 0.24), .haMediaPurple]
         case .frostedGraphite:
             [Color(red: 0.15, green: 0.16, blue: 0.18), Color(red: 0.24, green: 0.26, blue: 0.30)]
+        case .sunsetHorizon:
+            [Color(red: 0.26, green: 0.10, blue: 0.18), Color(red: 0.88, green: 0.42, blue: 0.24)]
+        case .forestMist:
+            [Color(red: 0.05, green: 0.15, blue: 0.11), Color(red: 0.18, green: 0.46, blue: 0.34)]
         }
 
         return Circle()
