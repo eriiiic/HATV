@@ -75,13 +75,16 @@ struct AssistTabView: View {
                                     message: "Control lights, check sensors, or trigger automations using your Home Assistant Assist pipeline."
                                 )
 
-                                HStack(spacing: 12) {
-                                    ForEach(suggestedPrompts, id: \.self) { suggestion in
-                                        Button(suggestion) {
-                                            Task { await store.sendAssistPrompt(suggestion) }
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 12) {
+                                        ForEach(suggestedPrompts, id: \.self) { suggestion in
+                                            Button(suggestion) {
+                                                Task { await store.sendAssistPrompt(suggestion) }
+                                            }
+                                            .buttonStyle(HAPillButtonStyle())
                                         }
-                                        .buttonStyle(HAPillButtonStyle())
                                     }
+                                    .padding(.vertical, 4)
                                 }
                                 .focusSection()
                             }

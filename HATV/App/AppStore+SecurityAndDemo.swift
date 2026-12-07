@@ -20,20 +20,39 @@ extension AppStore {
         }
     }
 
+    private static let appPasscodeKeychainAccount = "hatv.security.appPasscode.global"
+
+    func loadSavedAppPasscodePIN() -> String? {
+        if let kcPin = try? credentialStore.loadToken(for: Self.appPasscodeKeychainAccount),
+           kcPin.count == 4, kcPin.allSatisfy(\.isNumber) {
+            return kcPin
+        }
+        // Seamless one-time migration from legacy UserDefaults storage into Keychain
+        if let legacy = defaults.string(forKey: Self.appPasscodeKeychainAccount),
+           legacy.count == 4, legacy.allSatisfy(\.isNumber) {
+            try? credentialStore.save(token: legacy, for: Self.appPasscodeKeychainAccount)
+            defaults.removeObject(forKey: Self.appPasscodeKeychainAccount)
+            return legacy
+        }
+        return nil
+    }
+
     func setAppPasscodePIN(_ pin: String?) {
         let trimmed = pin?.trimmingCharacters(in: .whitespacesAndNewlines)
         let valid = (trimmed?.count == 4 && trimmed?.allSatisfy(\.isNumber) == true) ? trimmed : nil
         appPasscodePIN = valid
+        defaults.removeObject(forKey: Self.appPasscodeKeychainAccount)
         if let valid {
-            defaults.set(valid, forKey: "hatv.security.appPasscode.global")
+            try? credentialStore.save(token: valid, for: Self.appPasscodeKeychainAccount)
         } else {
-            defaults.removeObject(forKey: "hatv.security.appPasscode.global")
+            try? credentialStore.deleteToken(for: Self.appPasscodeKeychainAccount)
             isAppLocked = false
         }
     }
 
     func lockAppIfPasscodeConfigured() {
         if let pin = appPasscodePIN, pin.count == 4 {
+            activeOverlay = nil
             isAppLocked = true
         }
     }
@@ -73,6 +92,24 @@ extension AppStore {
                     return "Opening garages and gates is disabled in Settings → Security."
                 }
             }
+            // Guard generic `homeassistant.toggle` / `turn_on` / `turn_off` calls targeting sensitive domains
+            if d == "homeassistant" && (s == "toggle" || s == "turn_on" || s == "turn_off") {
+                for eid in entityIDs {
+                    guard let snap = entities[eid] else { continue }
+                    if snap.domain == .lock {
+                        return "Unlocking doors is disabled in Settings → Security."
+                    }
+                    if snap.domain == .alarmControlPanel {
+                        return "Disarming alarms is disabled in Settings → Security."
+                    }
+                    if snap.domain == .cover {
+                        let dc = snap.deviceClass?.lowercased() ?? ""
+                        if dc == "garage" || dc == "gate" || dc == "door" {
+                            return "Opening garages and gates is disabled in Settings → Security."
+                        }
+                    }
+                }
+            }
         }
         return nil
     }
@@ -110,14 +147,35 @@ extension AppStore {
         phase = .onboarding
     }
 
+    /// Simulates Home Assistant Assist locally when running in Sample Home Demo Mode.
+    func handleDemoAssistPrompt(_ rawText: String) -> String {
+        let lower = rawText.lowercased()
+        if lower.contains("light") {
+            let turnOff = lower.contains("off")
+            let lights = entities.values.filter { $0.domain == .light }.map(\.entityID)
+            handleDemoServiceCall(domain: "light", service: turnOff ? "turn_off" : "turn_on", entityIDs: lights, data: [:])
+            return turnOff ? "Turned off all Sample Home lights." : "Turned on the Sample Home lights."
+        }
+        if lower.contains("temperature") || lower.contains("climate") || lower.contains("thermostat") {
+            let temp = entities["climate.living_room"]?.attributes["current_temperature"]?.doubleValue ?? 21.4
+            return "The Living Room thermostat is currently at \(temp.formatted(.number.precision(.fractionLength(1))))°C."
+        }
+        if lower.contains("timer") {
+            let rem = entities["timer.pasta_dinner"]?.timerFormattedRemaining() ?? "idle"
+            return "Pasta Dinner timer status: \(rem)."
+        }
+        return "Sample Home Assist heard “\(rawText)”. Connect your Home Assistant server in Settings → Servers & Pairing for live Assist pipelines."
+    }
+
     /// Simulates Home Assistant service calls locally when running in Sample Home Demo Mode.
     func handleDemoServiceCall(domain: String, service: String, entityIDs: [String], data: HAJSONObject) {
         for eid in entityIDs {
             guard let snap = entities[eid] else { continue }
             var newState = snap.state
             var newAttrs = snap.attributes
+            let effectiveDomain = (domain.lowercased() == "homeassistant") ? snap.domain.rawValue.lowercased() : domain.lowercased()
 
-            switch domain.lowercased() {
+            switch effectiveDomain {
             case "light", "switch", "fan", "input_boolean":
                 switch service.lowercased() {
                 case "turn_on":
@@ -136,7 +194,11 @@ extension AppStore {
                     break
                 }
             case "lock":
-                newState = service.lowercased() == "unlock" ? "unlocked" : "locked"
+                if service.lowercased() == "toggle" {
+                    newState = snap.state == "locked" ? "unlocked" : "locked"
+                } else {
+                    newState = service.lowercased() == "unlock" ? "unlocked" : "locked"
+                }
             case "cover":
                 switch service.lowercased() {
                 case "open_cover":
@@ -161,7 +223,7 @@ extension AppStore {
                 }
             case "media_player":
                 switch service.lowercased() {
-                case "media_play_pause":
+                case "media_play_pause", "toggle":
                     newState = snap.state == "playing" ? "paused" : "playing"
                 case "volume_set":
                     if let vol = data["volume_level"]?.doubleValue {

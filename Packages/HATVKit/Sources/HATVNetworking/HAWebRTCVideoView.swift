@@ -115,10 +115,8 @@ private final class HAWebRTCStreamController: NSObject {
     private var hasRemoteDescription = false
     private var onStateChange: (@MainActor (HAWebRTCPlaybackState) -> Void)?
 
-    deinit {
-        MainActor.assumeIsolated {
-            stop()
-        }
+    isolated deinit {
+        stop()
     }
 
     func attachVideoView(_ view: LKRTCMTLVideoView) {

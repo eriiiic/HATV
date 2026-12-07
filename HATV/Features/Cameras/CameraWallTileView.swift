@@ -22,7 +22,7 @@ struct CameraWallTileView: View {
                         LiveCameraSnapshotView(
                             entityID: camera.entityID,
                             store: store,
-                            refreshInterval: 4.0,
+                            refreshInterval: store.cameraSnapshotInterval,
                             contentMode: .fill
                         )
 

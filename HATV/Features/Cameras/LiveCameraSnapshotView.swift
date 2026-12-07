@@ -86,10 +86,14 @@ struct LiveCameraSnapshotView: View {
     private func loadFrame(for targetEntityID: String) async {
         if let data = await store.fetchCameraSnapshotData(for: targetEntityID),
            !Task.isCancelled,
-           targetEntityID == entityID,
-           let decoded = UIImage(data: data) {
-            displayedImage = decoded
-            loadedEntityID = targetEntityID
+           targetEntityID == entityID {
+            let decoded = await Task.detached(priority: .userInitiated) {
+                UIImage(data: data)?.preparingForDisplay() ?? UIImage(data: data)
+            }.value
+            if !Task.isCancelled, targetEntityID == entityID, let decoded {
+                displayedImage = decoded
+                loadedEntityID = targetEntityID
+            }
         }
         if targetEntityID == entityID {
             isLoadingFirstFrame = false

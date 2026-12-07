@@ -152,16 +152,6 @@ struct BubbleCardView: View {
                         .accessibilityLabel("Increase \(resolvedTitle)")
                     }
                     .padding(.horizontal, 4)
-                    .onMoveCommand { direction in
-                        switch direction {
-                        case .left, .down:
-                            adjustSlider(for: entity, delta: -0.1)
-                        case .right, .up:
-                            adjustSlider(for: entity, delta: 0.1)
-                        @unknown default:
-                            break
-                        }
-                    }
                 }
             }
         }

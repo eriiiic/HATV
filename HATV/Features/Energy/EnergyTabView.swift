@@ -12,6 +12,7 @@ import SwiftUI
 /// - Solar Production, Gas & Water Consumption, Live Power Consumers ("Drawing Right Now"),
 ///   Individual Devices Energy Ranking, and Sources Breakdown Table.
 struct EnergyTabView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var store: AppStore
 
     private struct BucketBar: Identifiable {
@@ -415,8 +416,9 @@ struct EnergyTabView: View {
                 }
 
                 ZStack {
-                    // Animated directional flow conduits behind nodes
-                    TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+                    // Animated directional flow conduits behind nodes (paused when Reduce Motion is enabled or all flows are zero)
+                    let hasActiveFlow = gridIn > 0.01 || gridOut > 0.01 || solar > 0.01 || batteryOut > 0.01 || batteryIn > 0.01
+                    TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion || !hasActiveFlow)) { timeline in
                         let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.0) / 2.0
                         Canvas { context, size in
                             let cx = size.width / 2

@@ -83,6 +83,7 @@ struct SettingsTabView: View {
     @State private var isAddingServerManually = false
     @State private var isPairingViaQR = false
     @State private var isSettingPasscode = false
+    @State private var pendingPINVerification: (() -> Void)?
     @State private var editingProfile: ServerProfile?
 
     private var sidebarSections: [(title: String, items: [SettingsCategory])] {
@@ -294,6 +295,32 @@ struct SettingsTabView: View {
                     },
                     onCancel: {
                         isSettingPasscode = false
+                    }
+                )
+                .preferredColorScheme(.dark)
+                .environment(\.haTheme, theme)
+            }
+            .fullScreenCover(
+                isPresented: Binding(
+                    get: { pendingPINVerification != nil },
+                    set: { if !$0 { pendingPINVerification = nil } }
+                )
+            ) {
+                PasscodeLockOverlayView(
+                    title: "Verify Current Passcode",
+                    subtitle: "Enter your current 4-digit passcode to modify Security settings.",
+                    allowCancel: true,
+                    onSubmit: { pin in
+                        if pin == store.appPasscodePIN {
+                            let action = pendingPINVerification
+                            pendingPINVerification = nil
+                            action?()
+                            return nil
+                        }
+                        return "Incorrect passcode. Please try again."
+                    },
+                    onCancel: {
+                        pendingPINVerification = nil
                     }
                 )
                 .preferredColorScheme(.dark)
@@ -773,6 +800,14 @@ struct SettingsTabView: View {
 
     // MARK: - 2B. Security & Guest-Room Mode
 
+    private func requirePINIfConfigured(_ action: @escaping () -> Void) {
+        if store.appPasscodePIN != nil {
+            pendingPINVerification = action
+        } else {
+            action()
+        }
+    }
+
     private var securityDetail: some View {
         VStack(alignment: .leading, spacing: 22) {
             HATVSettingsGroup(title: "Access & Guest-Room Protection") {
@@ -783,8 +818,10 @@ struct SettingsTabView: View {
                     tint: store.securityAllowUnlocking ? .haWarning : .haSuccess
                 ) {
                     Button(store.securityAllowUnlocking ? "Allowed" : "Protected (Off)") {
-                        store.setSecurityAllowUnlocking(!store.securityAllowUnlocking)
-                        showBanner(store.securityAllowUnlocking ? "Unlocking & disarming enabled." : "Unlocking & disarming protected.")
+                        requirePINIfConfigured {
+                            store.setSecurityAllowUnlocking(!store.securityAllowUnlocking)
+                            showBanner(store.securityAllowUnlocking ? "Unlocking & disarming enabled." : "Unlocking & disarming protected.")
+                        }
                     }
                     .buttonStyle(HAPillButtonStyle(isSelected: store.securityAllowUnlocking, tint: .haWarning))
                 }
@@ -798,8 +835,10 @@ struct SettingsTabView: View {
                     tint: store.securityViewOnlyMode ? .haWarning : .haPrimary
                 ) {
                     Button(store.securityViewOnlyMode ? "View-Only Active" : "Full Control") {
-                        store.setSecurityViewOnlyMode(!store.securityViewOnlyMode)
-                        showBanner(store.securityViewOnlyMode ? "View-Only Mode enabled." : "Full device control restored.")
+                        requirePINIfConfigured {
+                            store.setSecurityViewOnlyMode(!store.securityViewOnlyMode)
+                            showBanner(store.securityViewOnlyMode ? "View-Only Mode enabled." : "Full device control restored.")
+                        }
                     }
                     .buttonStyle(HAPillButtonStyle(isSelected: store.securityViewOnlyMode, tint: .haWarning))
                 }
@@ -809,14 +848,16 @@ struct SettingsTabView: View {
                 HATVSettingsRow(
                     title: "Require Passcode on Launch & Wake",
                     subtitle: store.appPasscodePIN != nil
-                        ? "Passcode is active. The Siri Remote keypad appears whenever HATV returns to the foreground."
+                        ? "Passcode is stored securely in Apple TV Keychain and appears whenever HATV returns to the foreground."
                         : "Set a 4-digit PIN to restrict Home Assistant access on this Apple TV.",
                     symbolName: "key.horizontal.fill",
                     tint: .haPrimary
                 ) {
                     HStack(spacing: 10) {
                         Button(store.appPasscodePIN == nil ? "Set Passcode" : "Change Passcode") {
-                            isSettingPasscode = true
+                            requirePINIfConfigured {
+                                isSettingPasscode = true
+                            }
                         }
                         .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
 
@@ -827,8 +868,10 @@ struct SettingsTabView: View {
                             .buttonStyle(HAPillButtonStyle(tint: .haWarning))
 
                             Button("Remove") {
-                                store.setAppPasscodePIN(nil)
-                                showBanner("App Passcode removed.")
+                                requirePINIfConfigured {
+                                    store.setAppPasscodePIN(nil)
+                                    showBanner("App Passcode removed.")
+                                }
                             }
                             .buttonStyle(HAPillButtonStyle(tint: .haError))
                         }

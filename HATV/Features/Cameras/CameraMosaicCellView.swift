@@ -165,14 +165,28 @@ struct CameraMosaicCellView: View {
         }
         .onAppear {
             if preferLiveHLS {
-                store.cameraCoordinator.acquire(token: coordinatorToken, priority: .mosaic)
+                store.cameraCoordinator.acquire(
+                    token: coordinatorToken,
+                    priority: (isFocused || isSpotlight) ? .mosaicFocused : .mosaic
+                )
             }
         }
         .onChange(of: preferLiveHLS) { _, live in
             if live {
-                store.cameraCoordinator.acquire(token: coordinatorToken, priority: .mosaic)
+                store.cameraCoordinator.acquire(
+                    token: coordinatorToken,
+                    priority: (isFocused || isSpotlight) ? .mosaicFocused : .mosaic
+                )
             } else {
                 store.cameraCoordinator.release(token: coordinatorToken)
+            }
+        }
+        .onChange(of: isFocused) { _, focused in
+            if preferLiveHLS {
+                store.cameraCoordinator.acquire(
+                    token: coordinatorToken,
+                    priority: (focused || isSpotlight) ? .mosaicFocused : .mosaic
+                )
             }
         }
         .task(id: "\(cameraID)#\(effectiveLive)#\(store.cameraPreferWebRTC)#\(webrtcState == .failed)") {
@@ -185,7 +199,10 @@ struct CameraMosaicCellView: View {
         .onChange(of: cameraID) { oldID, _ in
             store.cameraCoordinator.release(token: "mosaic-\(oldID)")
             if preferLiveHLS {
-                store.cameraCoordinator.acquire(token: coordinatorToken, priority: .mosaic)
+                store.cameraCoordinator.acquire(
+                    token: coordinatorToken,
+                    priority: (isFocused || isSpotlight) ? .mosaicFocused : .mosaic
+                )
             }
             webrtcState = .connecting
         }

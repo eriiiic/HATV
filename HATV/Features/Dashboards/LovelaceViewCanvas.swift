@@ -110,7 +110,7 @@ struct LovelaceViewCanvas: View {
 
     @ViewBuilder
     private var masonryCanvas: some View {
-        let visibleCards = viewConfig.cards.filter { $0.isVisible(using: store.entity(for:)) }
+        let visibleCards = viewConfig.cards.filter { $0.isVisible(using: store.entity(for:), currentUserID: store.currentUserID) }
         let effectiveMaxColumns = store.currentDashboardColumnOverride ?? viewConfig.maxColumns
         let columnCount = max(1, min(effectiveMaxColumns, max(1, visibleCards.count)))
         let columns = LovelaceLayoutEngine.distributeMasonryColumns(cards: visibleCards, columnCount: columnCount)
@@ -140,7 +140,7 @@ struct LovelaceViewCanvas: View {
 
     @ViewBuilder
     private var panelCanvas: some View {
-        let visibleCards = viewConfig.cards.filter { $0.isVisible(using: store.entity(for:)) }
+        let visibleCards = viewConfig.cards.filter { $0.isVisible(using: store.entity(for:), currentUserID: store.currentUserID) }
         if let first = visibleCards.first {
             LovelaceCardRouterView(card: first, store: store)
                 .frame(maxWidth: .infinity)
@@ -152,7 +152,7 @@ struct LovelaceViewCanvas: View {
 
     @ViewBuilder
     private var sidebarCanvas: some View {
-        let visibleCards = viewConfig.cards.filter { $0.isVisible(using: store.entity(for:)) }
+        let visibleCards = viewConfig.cards.filter { $0.isVisible(using: store.entity(for:), currentUserID: store.currentUserID) }
         let mainCards = visibleCards.filter { !$0.isSidebarCard }
         let sideCards = visibleCards.filter(\.isSidebarCard)
 

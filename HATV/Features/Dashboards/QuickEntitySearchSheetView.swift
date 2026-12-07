@@ -160,9 +160,9 @@ struct QuickEntitySearchSheetView: View {
                 isSearchFocused = true
             }
         }
-        .onExitCommand {
+        .modifier(ConditionalOverlayExitModifier(isEnabled: !isEmbeddedInTab) {
             store.activeOverlay = nil
-        }
+        })
     }
 
     private func matchesCategory(_ entity: HAEntitySnapshot) -> Bool {
@@ -194,4 +194,17 @@ struct QuickEntitySearchSheetView: View {
 
 #Preview {
     QuickEntitySearchSheetView(store: AppStore())
+}
+
+private struct ConditionalOverlayExitModifier: ViewModifier {
+    let isEnabled: Bool
+    let onExit: () -> Void
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.onExitCommand(perform: onExit)
+        } else {
+            content
+        }
+    }
 }

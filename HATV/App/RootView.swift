@@ -81,10 +81,11 @@ struct RootView: View {
                         }
                     }
                     .tabViewStyle(.sidebarAdaptable)
+                    .disabled(store.isAppLocked)
                 }
             }
 
-            if let pipAlert = store.activeCameraPiP, store.activeOverlay == nil {
+            if let pipAlert = store.activeCameraPiP, store.activeOverlay == nil, !store.isAppLocked {
                 VStack {
                     Spacer()
                     HStack {
@@ -118,6 +119,7 @@ struct RootView: View {
             store.lockAppIfPasscodeConfigured()
         }
         .onOpenURL { url in
+            guard !store.isAppLocked else { return }
             store.handleIncomingURL(url, existingProfiles: serverProfiles, modelContext: modelContext)
         }
         .onChange(of: store.activeOverlay, initial: true) { _, newOverlay in
@@ -128,12 +130,13 @@ struct RootView: View {
                 UIApplication.shared.isIdleTimerDisabled = false
             }
         }
-        .task(id: "\(store.phase == .ready)#\(store.selectedTab)#\(store.selectedViewIndex)#\(store.activeOverlay?.id ?? "none")#\(store.ambientIdleTimeoutMinutes)") {
+        .task(id: "\(store.phase == .ready)#\(store.selectedTab)#\(store.selectedViewIndex)#\(store.activeOverlay?.id ?? "none")#\(store.ambientIdleTimeoutMinutes)#\(store.lastInteractionRevision)#\(store.isAppLocked)") {
             guard store.phase == .ready,
+                  !store.isAppLocked,
                   store.activeOverlay == nil,
                   store.ambientIdleTimeoutMinutes > 0 else { return }
             try? await Task.sleep(for: .seconds(store.ambientIdleTimeoutMinutes * 60))
-            guard !Task.isCancelled, store.activeOverlay == nil else { return }
+            guard !Task.isCancelled, store.activeOverlay == nil, !store.isAppLocked else { return }
             store.activeOverlay = .ambientDisplay
         }
         .onDisappear {

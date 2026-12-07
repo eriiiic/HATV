@@ -274,8 +274,8 @@ public final class LocalPairingServer {
                     let (data, response) = try await URLSession.shared.data(for: req)
                     guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
                           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                          let accessToken = json["access_token"] as? String,
-                          !accessToken.isEmpty else {
+                          let oauthToken = json["access_token"] as? String,
+                          !oauthToken.isEmpty else {
                         Self.sendHTML(
                             Self.resultHTML(title: "Token Exchange Failed", message: "Home Assistant did not return an access token. You can still pair using the manual Long-Lived Access Token form.", success: false),
                             status: "502 Bad Gateway",
@@ -284,11 +284,18 @@ public final class LocalPairingServer {
                         return
                     }
 
+                    // Exchange the 30-minute OAuth access token for a 10-year Home Assistant Long-Lived Access Token
+                    // over WebSocket so the Apple TV stays authenticated indefinitely.
+                    let finalToken = await Self.mintLongLivedAccessToken(
+                        baseURL: baseURL,
+                        shortLivedToken: oauthToken
+                    ) ?? oauthToken
+
                     let credentials = PairedCredentials(
                         serverName: serverName,
                         baseURL: baseURL,
                         remoteURL: remoteURL,
-                        accessToken: accessToken
+                        accessToken: finalToken
                     )
 
                     Self.sendHTML(
@@ -707,5 +714,62 @@ public final class LocalPairingServer {
         <body><div class="card"><h1>\(safeTitle)</h1><p>\(safeMessage)</p></div></body>
         </html>
         """
+    }
+
+    /// Exchanges a short-lived Home Assistant OAuth `access_token` (30-minute lifespan) for a
+    /// 10-year Long-Lived Access Token over `<ha>/api/websocket` (`auth/long_lived_access_token`).
+    nonisolated private static func mintLongLivedAccessToken(baseURL: URL, shortLivedToken: String) async -> String? {
+        guard var comps = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { return nil }
+        comps.scheme = (comps.scheme?.lowercased() == "https") ? "wss" : "ws"
+        comps.path = "/api/websocket"
+        guard let wsURL = comps.url else { return nil }
+
+        let task = URLSession.shared.webSocketTask(with: wsURL)
+        task.resume()
+        defer { task.cancel(with: .goingAway, reason: nil) }
+
+        func receiveJSON() async -> [String: Any]? {
+            guard let msg = try? await task.receive() else { return nil }
+            let data: Data?
+            switch msg {
+            case .string(let s): data = s.data(using: .utf8)
+            case .data(let d): data = d
+            @unknown default: data = nil
+            }
+            guard let data else { return nil }
+            return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        }
+
+        func sendJSON(_ payload: [String: Any]) async -> Bool {
+            guard let data = try? JSONSerialization.data(withJSONObject: payload),
+                  let text = String(data: data, encoding: .utf8) else { return false }
+            return (try? await task.send(.string(text))) != nil
+        }
+
+        // 1. Expect auth_required
+        guard let hello = await receiveJSON(),
+              (hello["type"] as? String) == "auth_required" else { return nil }
+
+        // 2. Authenticate with short-lived OAuth token
+        guard await sendJSON(["type": "auth", "access_token": shortLivedToken]),
+              let authResp = await receiveJSON(),
+              (authResp["type"] as? String) == "auth_ok" else { return nil }
+
+        // 3. Mint a 10-year Long-Lived Access Token
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        guard await sendJSON([
+            "id": 1,
+            "type": "auth/long_lived_access_token",
+            "client_name": "HASS TV Companion (Apple TV \(stamp.prefix(10)))",
+            "lifespan": 3650,
+        ]),
+              let result = await receiveJSON(),
+              (result["success"] as? Bool) == true,
+              let longLived = result["result"] as? String,
+              !longLived.isEmpty else {
+            return nil
+        }
+
+        return longLived
     }
 }

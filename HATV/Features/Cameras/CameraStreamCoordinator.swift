@@ -10,8 +10,9 @@ final class CameraStreamCoordinator {
     enum Priority: Int, Comparable {
         case card = 0
         case mosaic = 1
-        case pip = 2
-        case fullscreen = 3
+        case mosaicFocused = 2
+        case pip = 3
+        case fullscreen = 4
 
         static func < (lhs: Priority, rhs: Priority) -> Bool {
             lhs.rawValue < rhs.rawValue

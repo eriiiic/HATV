@@ -146,6 +146,7 @@ final class AppStore {
     var isAppLocked: Bool = false
     var isDemoMode: Bool = false
     var lastEntitiesUpdatedAt: Date?
+    var lastInteractionRevision: Int = 0
     var lovelaceConfig: LovelaceDashboardConfig?
     var selectedViewIndex: Int = 0
     var subviewIndexStack: [Int] = []
@@ -239,7 +240,7 @@ final class AppStore {
     }
 
     @ObservationIgnored let session: HAKitSessionClient
-    @ObservationIgnored private let credentialStore: CredentialStore
+    @ObservationIgnored let credentialStore: CredentialStore
     @ObservationIgnored let defaults = UserDefaults.standard
     @ObservationIgnored let imageCache: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
@@ -284,7 +285,7 @@ final class AppStore {
             self.textScalePreset = initialScale
             HATypography.setScalePreset(initialScale)
         }
-        if let storedPIN = defaults.string(forKey: "hatv.security.appPasscode.global"), storedPIN.count == 4 {
+        if let storedPIN = self.loadSavedAppPasscodePIN() {
             self.appPasscodePIN = storedPIN
             self.isAppLocked = true
         }
@@ -484,7 +485,9 @@ final class AppStore {
     }
 
     func cachedAuthenticatedImage(for rawSource: String) -> UIImage? {
-        imageCache.object(forKey: rawSource as NSString)
+        let key = rawSource.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return nil }
+        return imageCache.object(forKey: key as NSString)
     }
 
     /// Resolves and downloads any Home Assistant wallpaper, `media-source://...` upload, `/api/image/serve/...`,
@@ -503,10 +506,13 @@ final class AppStore {
 
         let task = Task<UIImage?, Never> { [weak self] in
             guard let self else { return nil }
-            guard let data = await self.loadImageData(for: rawSource),
-                  let uiImage = UIImage(data: data) else {
+            guard let data = await self.loadImageData(for: rawSource) else {
                 return nil
             }
+            let uiImage = await Task.detached(priority: .userInitiated) {
+                UIImage(data: data)?.preparingForDisplay() ?? UIImage(data: data)
+            }.value
+            guard let uiImage else { return nil }
             let pixelCost = max(1, Int(uiImage.size.width * uiImage.scale * uiImage.size.height * uiImage.scale * 4))
             self.imageCache.setObject(uiImage, forKey: rawSource as NSString, cost: pixelCost)
             return uiImage
@@ -1678,6 +1684,7 @@ final class AppStore {
         deviceIDs: [String] = [],
         data: HAJSONObject = [:]
     ) async {
+        lastInteractionRevision &+= 1
         if let blockedReason = securityBlockReason(domain: domain, service: service, entityIDs: entityIDs) {
             alertMessage = blockedReason
             return
@@ -2148,8 +2155,7 @@ final class AppStore {
         assistTTSEnabled = enabled
         defaults.set(enabled, forKey: "hatv.assist.tts.enabled")
         if !enabled {
-            ttsPlayer?.pause()
-            ttsPlayer = nil
+            stopAssistTTSPlayback()
         }
     }
 
@@ -2157,9 +2163,16 @@ final class AppStore {
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isRunningAssist else { return }
 
+        lastInteractionRevision &+= 1
         assistMessages.append(HAAssistMessage(role: .user, text: text))
         isRunningAssist = true
         defer { isRunningAssist = false }
+
+        if isDemoMode {
+            let reply = handleDemoAssistPrompt(text)
+            assistMessages.append(HAAssistMessage(role: .assistant, text: reply))
+            return
+        }
 
         do {
             let result = try await session.runAssistText(
