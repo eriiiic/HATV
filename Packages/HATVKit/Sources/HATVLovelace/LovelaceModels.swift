@@ -1132,8 +1132,8 @@ public struct LovelaceCardConfig: Identifiable, Equatable, Sendable {
 
     /// `double_tap_action` parsed from raw config (used by `custom:button-card`, `custom:bubble-card`, and core cards).
     public var doubleTapAction: LovelaceAction? {
-        guard let rawAction = raw["double_tap_action"] else { return nil }
-        return LovelaceAction.parse(from: rawAction)
+        guard let rawAction = raw["double_tap_action"]?.objectValue else { return nil }
+        return LovelaceAction(raw: rawAction, defaultEntityID: entityID)
     }
 
     /// Bubble Card `button_type: slider` or `show_slider: true`
@@ -1146,7 +1146,7 @@ public struct LovelaceCardConfig: Identifiable, Equatable, Sendable {
     /// Bubble Card `sub_button` items parsed from `raw["sub_button"]`.
     public var bubbleSubButtons: [LovelaceBubbleSubButton] {
         guard let arr = raw["sub_button"]?.arrayValue else { return [] }
-        return arr.enumerated().compactMap { idx, val in
+        return arr.enumerated().compactMap { idx, val -> LovelaceBubbleSubButton? in
             guard let obj = val.objectValue else { return nil }
             let entity = obj["entity"]?.stringValue ?? self.entityID
             let name = obj["name"]?.stringValue
@@ -1154,7 +1154,7 @@ public struct LovelaceCardConfig: Identifiable, Equatable, Sendable {
             let showState = obj["show_state"]?.boolValue ?? false
             let showName = obj["show_name"]?.boolValue ?? (name != nil && icon == nil)
             let showIcon = obj["show_icon"]?.boolValue ?? true
-            let tap = obj["tap_action"].flatMap(LovelaceAction.parse(from:))
+            let tap = obj["tap_action"]?.objectValue.flatMap { LovelaceAction(raw: $0, defaultEntityID: entity) }
             return LovelaceBubbleSubButton(
                 id: "\(id)-sub-\(idx)",
                 entityID: entity,
