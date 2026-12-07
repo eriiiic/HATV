@@ -1,6 +1,7 @@
 import Foundation
 import HATVLovelace
 import HATVModels
+import HATVNetworking
 
 extension AppStore {
     // MARK: - Security & Guest-Room Mode
@@ -80,7 +81,7 @@ extension AppStore {
 
     func enterDemoMode() {
         isDemoMode = true
-        connectionStatus = .connected
+        connectionStatus = .connected(version: "2026.12.0")
         instanceConfig = SampleHomeProvider.makeInstanceConfig()
         floors = SampleHomeProvider.makeFloors()
         labels = SampleHomeProvider.makeLabels()
