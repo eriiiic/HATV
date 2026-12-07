@@ -3,13 +3,18 @@ import HATVIconic
 import HATVModels
 import SwiftUI
 
-/// Full-bleed Apple TV Living-Room Ambient / Wall-Display Mode ("Kiosk Screensaver").
-/// Displays a giant clock & date, live outdoor weather, people home avatars, active home alerts,
-/// Now Playing media, optional favorite camera preview, and instant Siri Remote return.
+/// Cinema-grade Apple TV Living-Room OLED Ambient / Wall-Display Mode.
+/// Accessible directly from the main Apple TV menu (`Ambient` tab) AND as a zero-chrome full-bleed overlay.
+/// Features OLED pixel-shift burn-in protection, Pure Black vs Wallpaper toggle, giant ultra-light clock,
+/// live outdoor weather + 5-day mini forecast, indoor temperature, live active timers, Now Playing media,
+/// people home avatars, and optional live camera preview.
 struct AmbientDisplayView: View {
     @Environment(\.haTheme) private var theme
     @Bindable var store: AppStore
-    @FocusState private var isReturnFocused: Bool
+    var isEmbeddedInTab: Bool = false
+
+    @State private var oledPureBlack: Bool = false
+    @FocusState private var isPrimaryActionFocused: Bool
 
     private var primaryWeather: HAEntitySnapshot? {
         store.entities.values
@@ -18,8 +23,28 @@ struct AmbientDisplayView: View {
             .first
     }
 
+    private var indoorTemperatureLabel: String? {
+        if let climate = store.entities.values.first(where: { $0.domain == .climate && $0.currentTemperature != nil }),
+           let temp = climate.currentTemperature {
+            return "\(temp.formatted(.number.precision(.fractionLength(0...1))))° Indoor"
+        }
+        if let sensor = store.entities.values.first(where: {
+            $0.domain == .sensor && $0.deviceClass == "temperature" && !$0.isUnavailable && $0.numericState != nil
+        }), let temp = sensor.numericState {
+            let unit = sensor.unitOfMeasurement ?? "°"
+            return "\(temp.formatted(.number.precision(.fractionLength(0...1))))\(unit) Indoor"
+        }
+        return nil
+    }
+
     private var activeMediaPlayer: HAEntitySnapshot? {
         store.entities.values.first { $0.domain == .mediaPlayer && $0.state.lowercased() == "playing" }
+    }
+
+    private var activeTimers: [HAEntitySnapshot] {
+        store.entities.values
+            .filter { $0.domain == .timer && $0.state.lowercased() == "active" }
+            .sorted { $0.friendlyName.localizedCaseInsensitiveCompare($1.friendlyName) == .orderedAscending }
     }
 
     private var homePersons: [HAEntitySnapshot] {
@@ -47,43 +72,56 @@ struct AmbientDisplayView: View {
 
     var body: some View {
         ZStack {
-            HATVAppBackgroundView(store: store)
+            if oledPureBlack {
+                Color.black
+                    .ignoresSafeArea()
+            } else {
+                HATVAppBackgroundView(store: store)
 
-            // Cinema readability vignette
-            LinearGradient(
-                colors: [
-                    Color.black.opacity(0.45),
-                    Color.black.opacity(0.15),
-                    Color.black.opacity(0.62),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
+                // Cinema readability vignette
+                LinearGradient(
+                    colors: [
+                        Color.black.opacity(0.42),
+                        Color.black.opacity(0.14),
+                        Color.black.opacity(0.68),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea()
+            }
 
-            VStack(alignment: .leading, spacing: 28) {
-                // Top Row: Location + Home Status Pills + People Home
+            VStack(alignment: .leading, spacing: 26) {
+                // Top Bar: Home Location + OLED Pixel-Shift Badge + Live Status Pills + People Home
                 HStack(alignment: .center, spacing: 14) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(store.instanceConfig?.locationName ?? "Home Assistant")
                             .font(HATypography.sectionTitle)
-                            .foregroundStyle(Color.white.opacity(0.92))
-                        Text("Ambient Display")
-                            .font(HATypography.caption)
-                            .foregroundStyle(Color.white.opacity(0.60))
+                            .foregroundStyle(Color.white.opacity(0.94))
+                        HStack(spacing: 8) {
+                            Circle()
+                                .fill(Color.haSuccess)
+                                .frame(width: 7, height: 7)
+                            Text(oledPureBlack ? "OLED Pure Black · Pixel-Shift Active" : "OLED Ambient · Pixel-Shift Active")
+                                .font(HATypography.caption)
+                                .foregroundStyle(Color.white.opacity(0.62))
+                        }
                     }
 
                     Spacer()
 
                     HStack(spacing: 10) {
+                        if let indoor = indoorTemperatureLabel {
+                            HATVStatusPill(title: indoor, symbolName: "thermometer.medium", tint: .haPrimary)
+                        }
                         HATVStatusPill(
-                            title: "\(store.lightsOnCount) Lights",
+                            title: "\(store.lightsOnCount) Light\(store.lightsOnCount == 1 ? "" : "s")",
                             symbolName: "lightbulb.fill",
                             tint: store.lightsOnCount > 0 ? .haActiveAmber : .secondary
                         )
                         if store.activeClimateCount > 0 {
                             HATVStatusPill(
-                                title: "\(store.activeClimateCount) Heating",
+                                title: "\(store.activeClimateCount) Climate",
                                 symbolName: "flame.fill",
                                 tint: .haClimateHeat
                             )
@@ -109,7 +147,7 @@ struct AmbientDisplayView: View {
                                                 .foregroundStyle(Color.white)
                                         }
                                 }
-                                .frame(width: 44, height: 44)
+                                .frame(width: 42, height: 42)
                                 .clipShape(Circle())
                                 .overlay {
                                     Circle().strokeBorder(Color.haSuccess, lineWidth: 2)
@@ -118,12 +156,13 @@ struct AmbientDisplayView: View {
                         }
                     }
                 }
+                .padding(.top, isEmbeddedInTab ? 18 : 0)
 
                 Spacer()
 
-                // Center Hero: Giant Clock + Outdoor Weather + Optional Live Camera Preview
-                HStack(alignment: .bottom, spacing: 36) {
-                    VStack(alignment: .leading, spacing: 10) {
+                // Center Hero: Giant OLED Pixel-Shifted Clock + Weather + 5-Day Forecast + Optional Camera
+                HStack(alignment: .bottom, spacing: 40) {
+                    VStack(alignment: .leading, spacing: 14) {
                         TimelineView(.everyMinute) { context in
                             let minuteBucket = Int(context.date.timeIntervalSince1970 / 120) % 8
                             let offsets: [CGSize] = [
@@ -137,81 +176,145 @@ struct AmbientDisplayView: View {
                                 CGSize(width: 0, height: -7),
                             ]
                             let shift = offsets[minuteBucket]
-                            VStack(alignment: .leading, spacing: 6) {
+                            VStack(alignment: .leading, spacing: 4) {
                                 Text(context.date, format: .dateTime.hour().minute())
-                                    .font(.system(size: 132, weight: .bold, design: .rounded).monospacedDigit())
-                                    .foregroundStyle(Color.white.opacity(0.92))
-                                    .shadow(color: .black.opacity(0.35), radius: 16, y: 4)
+                                    .font(.system(size: 148, weight: .light, design: .rounded).monospacedDigit())
+                                    .foregroundStyle(Color.white.opacity(oledPureBlack ? 0.88 : 0.96))
+                                    .shadow(color: .black.opacity(0.38), radius: 20, y: 6)
 
                                 Text(context.date, format: .dateTime.weekday(.wide).day().month(.wide))
-                                    .font(.system(size: 34, weight: .medium))
-                                    .foregroundStyle(Color.white.opacity(0.82))
+                                    .font(.system(size: 32, weight: .medium))
+                                    .foregroundStyle(Color.white.opacity(0.78))
                             }
                             .offset(shift)
                             .animation(.easeInOut(duration: 2.0), value: minuteBucket)
                         }
 
-                        if let weather = primaryWeather {
-                            let todaySlot = store.weatherForecast(for: weather.entityID, preferredType: "daily").first
-                            HStack(spacing: 16) {
-                                Image(systemName: HAIconResolver.weatherSymbolName(for: weather.state))
-                                    .font(.system(size: 46, weight: .semibold))
-                                    .symbolRenderingMode(.multicolor)
+                        // Live Active Countdown Timers Strip
+                        if !activeTimers.isEmpty {
+                            TimelineView(.periodic(from: .now, by: 1)) { context in
+                                HStack(spacing: 10) {
+                                    ForEach(activeTimers.prefix(3)) { timer in
+                                        let rem = timer.timerFormattedRemaining(at: context.date) ?? timer.formattedState
+                                        HATVStatusPill(
+                                            title: "\(timer.friendlyName) · \(rem)",
+                                            symbolName: "timer",
+                                            tint: .haActiveAmber
+                                        )
+                                    }
+                                }
+                            }
+                        }
 
-                                if let temp = weather.weatherTemperature {
-                                    Text("\(temp.formatted(.number.precision(.fractionLength(0...1))))\(weather.temperatureUnit)")
-                                        .font(.system(size: 48, weight: .bold, design: .rounded))
-                                        .foregroundStyle(Color.white)
+                        // Weather + 5-Day Mini Forecast
+                        if let weather = primaryWeather {
+                            let dailySlots = store.weatherForecast(for: weather.entityID, preferredType: "daily")
+                            let todaySlot = dailySlots.first
+
+                            VStack(alignment: .leading, spacing: 14) {
+                                HStack(spacing: 18) {
+                                    Image(systemName: HAIconResolver.weatherSymbolName(for: weather.state))
+                                        .font(.system(size: 48, weight: .semibold))
+                                        .symbolRenderingMode(.multicolor)
+
+                                    if let temp = weather.weatherTemperature {
+                                        Text("\(temp.formatted(.number.precision(.fractionLength(0...1))))\(weather.temperatureUnit)")
+                                            .font(.system(size: 50, weight: .semibold, design: .rounded).monospacedDigit())
+                                            .foregroundStyle(Color.white)
+                                    }
+
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(weather.secondaryStatus ?? HAEntitySnapshot.humanizedWeatherCondition(weather.state))
+                                            .font(HATypography.cardTitle)
+                                            .foregroundStyle(Color.white.opacity(0.92))
+                                        HStack(spacing: 12) {
+                                            if let hi = todaySlot?.temperature {
+                                                Text("H: \(Int(hi.rounded()))°")
+                                                    .font(HATypography.captionBold)
+                                                    .foregroundStyle(Color.haActiveAmber)
+                                            }
+                                            if let lo = todaySlot?.lowTemperature {
+                                                Text("L: \(Int(lo.rounded()))°")
+                                                    .font(HATypography.captionBold)
+                                                    .foregroundStyle(Color.haInfo)
+                                            }
+                                            if let hum = weather.humidity {
+                                                Text("Humidity \(hum)%")
+                                                    .font(HATypography.caption)
+                                                    .foregroundStyle(Color.white.opacity(0.68))
+                                            }
+                                        }
+                                    }
                                 }
 
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(weather.secondaryStatus ?? HAEntitySnapshot.humanizedWeatherCondition(weather.state))
-                                        .font(HATypography.cardTitle)
-                                        .foregroundStyle(Color.white.opacity(0.92))
+                                if dailySlots.count > 1 {
                                     HStack(spacing: 10) {
-                                        if let hi = todaySlot?.temperature {
-                                            Text("H: \(Int(hi.rounded()))°")
-                                                .font(HATypography.captionBold)
-                                                .foregroundStyle(Color.haActiveAmber)
-                                        }
-                                        if let lo = todaySlot?.lowTemperature {
-                                            Text("L: \(Int(lo.rounded()))°")
-                                                .font(HATypography.captionBold)
-                                                .foregroundStyle(Color.haInfo)
-                                        }
-                                        if let hum = weather.humidity {
-                                            Text("Humidity \(hum)%")
-                                                .font(HATypography.caption)
-                                                .foregroundStyle(Color.white.opacity(0.70))
+                                        ForEach(dailySlots.prefix(5)) { slot in
+                                            VStack(spacing: 4) {
+                                                Text(slot.datetime.formatted(.dateTime.weekday(.abbreviated)))
+                                                    .font(HATypography.overline)
+                                                    .foregroundStyle(Color.white.opacity(0.65))
+                                                Image(systemName: HAIconResolver.weatherSymbolName(for: slot.condition ?? weather.state))
+                                                    .font(.system(size: 18, weight: .semibold))
+                                                    .symbolRenderingMode(.multicolor)
+                                                if let t = slot.temperature {
+                                                    Text("\(Int(t.rounded()))°")
+                                                        .font(HATypography.captionBold.monospacedDigit())
+                                                        .foregroundStyle(Color.white.opacity(0.92))
+                                                }
+                                            }
+                                            .frame(width: 78)
+                                            .padding(.vertical, 8)
+                                            .background(Color.white.opacity(oledPureBlack ? 0.05 : 0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                         }
                                     }
                                 }
                             }
-                            .padding(.top, 8)
+                            .padding(.top, 4)
                             .task(id: weather.entityID) {
                                 await store.loadWeatherForecastIfNeeded(for: weather.entityID, type: "daily")
                             }
                         }
 
+                        // Now Playing Media Pill with Album Art
                         if let media = activeMediaPlayer {
-                            HStack(spacing: 12) {
-                                Image(systemName: "music.note")
-                                    .font(.system(size: 18, weight: .semibold))
-                                    .foregroundStyle(Color.haMediaPurple)
-                                Text(media.mediaTitle ?? media.friendlyName)
-                                    .font(HATypography.bodyMedium)
-                                    .foregroundStyle(Color.white)
-                                    .lineLimit(1)
-                                if let artist = media.mediaArtist, !artist.isEmpty {
-                                    Text("· \(artist)")
-                                        .font(HATypography.body)
-                                        .foregroundStyle(Color.white.opacity(0.72))
-                                        .lineLimit(1)
+                            Button {
+                                Task { await store.callService(domain: "media_player", service: "media_play_pause", entityIDs: [media.entityID]) }
+                            } label: {
+                                HStack(spacing: 12) {
+                                    if let pic = media.entityPicturePath, !pic.isEmpty {
+                                        HAAuthenticatedImageView(source: pic, store: store) {
+                                            Image(systemName: "music.note")
+                                                .foregroundStyle(Color.haPrimary)
+                                        }
+                                        .frame(width: 36, height: 36)
+                                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    } else {
+                                        Image(systemName: "music.note")
+                                            .font(.system(size: 18, weight: .semibold))
+                                            .foregroundStyle(Color.haPrimary)
+                                    }
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(media.mediaTitle ?? media.friendlyName)
+                                            .font(HATypography.captionBold)
+                                            .foregroundStyle(Color.white)
+                                            .lineLimit(1)
+                                        if let artist = media.mediaArtist ?? media.appName, !artist.isEmpty {
+                                            Text(artist)
+                                                .font(HATypography.overline)
+                                                .foregroundStyle(Color.white.opacity(0.70))
+                                                .lineLimit(1)
+                                        }
+                                    }
+                                    Image(systemName: "pause.fill")
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundStyle(Color.haPrimary)
+                                        .padding(.leading, 4)
                                 }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
                             }
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                            .background(Color.black.opacity(0.45), in: Capsule())
+                            .buttonStyle(HAFocusableSurfaceButtonStyle(accent: .haPrimary, cornerRadius: 16, fillOpacity: 0.08))
                         }
                     }
 
@@ -230,7 +333,7 @@ struct AmbientDisplayView: View {
                                     store: store,
                                     refreshInterval: store.cameraSnapshotInterval
                                 )
-                                .frame(width: 440, height: 248)
+                                .frame(width: 460, height: 258)
                                 .overlay(alignment: .bottomLeading) {
                                     HStack {
                                         Circle().fill(Color.haSuccess).frame(width: 8, height: 8)
@@ -239,11 +342,14 @@ struct AmbientDisplayView: View {
                                             .foregroundStyle(Color.white)
                                             .lineLimit(1)
                                         Spacer()
+                                        Text("Tap for Live")
+                                            .font(HATypography.overline)
+                                            .foregroundStyle(Color.white.opacity(0.75))
                                     }
                                     .padding(12)
                                     .background(
                                         LinearGradient(
-                                            colors: [.clear, Color.black.opacity(0.80)],
+                                            colors: [.clear, Color.black.opacity(0.84)],
                                             startPoint: .top,
                                             endPoint: .bottom
                                         )
@@ -256,41 +362,84 @@ struct AmbientDisplayView: View {
                     }
                 }
 
-                // Bottom Action Bar
+                // Bottom Controls Bar
                 HStack(spacing: 12) {
-                    Button {
-                        store.activeOverlay = nil
-                    } label: {
-                        Label("Return to Dashboard", systemImage: "rectangle.3.group.fill")
+                    if isEmbeddedInTab {
+                        Button {
+                            store.activeOverlay = .ambientDisplay
+                        } label: {
+                            Label("Full Screen (Hide Menu)", systemImage: "arrow.up.left.and.arrow.down.right")
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: true, tint: theme.primaryAccent))
+                        .focused($isPrimaryActionFocused)
+                    } else {
+                        Button {
+                            store.activeOverlay = nil
+                        } label: {
+                            Label("Exit Ambient", systemImage: "rectangle.3.group.fill")
+                        }
+                        .buttonStyle(HAPillButtonStyle(isSelected: true, tint: theme.primaryAccent))
+                        .focused($isPrimaryActionFocused)
                     }
-                    .buttonStyle(HAPillButtonStyle(isSelected: true, tint: theme.primaryAccent))
-                    .focused($isReturnFocused)
+
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.3)) {
+                            oledPureBlack.toggle()
+                        }
+                    } label: {
+                        Label(oledPureBlack ? "OLED Black: On" : "OLED Pure Black", systemImage: oledPureBlack ? "moon.fill" : "moon")
+                    }
+                    .buttonStyle(HAPillButtonStyle(isSelected: oledPureBlack, tint: .haPrimary))
+
+                    Button {
+                        store.setAmbientShowCameras(!store.ambientShowCameras)
+                    } label: {
+                        Label(store.ambientShowCameras ? "Camera: On" : "Camera: Off", systemImage: "video.fill")
+                    }
+                    .buttonStyle(HAPillButtonStyle(isSelected: store.ambientShowCameras, tint: .haAccent))
 
                     if !store.visibleCameras.isEmpty {
                         Button {
                             store.presentMosaic(cameraList: store.visibleCameras.map(\.entityID))
                         } label: {
-                            Label("Cameras Mosaic", systemImage: "square.grid.2x2.fill")
+                            Label("Mosaic", systemImage: "square.grid.2x2.fill")
                         }
                         .buttonStyle(HAPillButtonStyle())
                     }
 
                     Spacer()
 
-                    Text("Press Menu to exit Ambient Mode")
-                        .font(HATypography.caption)
-                        .foregroundStyle(Color.white.opacity(0.55))
+                    if !isEmbeddedInTab {
+                        Text("Press Menu to exit")
+                            .font(HATypography.caption)
+                            .foregroundStyle(Color.white.opacity(0.55))
+                    }
                 }
                 .focusSection()
             }
             .padding(.horizontal, 72)
-            .padding(.vertical, 52)
+            .padding(.vertical, 48)
         }
         .task {
-            isReturnFocused = true
+            if !isEmbeddedInTab {
+                isPrimaryActionFocused = true
+            }
         }
-        .onExitCommand {
+        .modifier(AmbientExitModifier(isEnabled: !isEmbeddedInTab) {
             store.activeOverlay = nil
+        })
+    }
+}
+
+private struct AmbientExitModifier: ViewModifier {
+    let isEnabled: Bool
+    let onExit: () -> Void
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.onExitCommand(perform: onExit)
+        } else {
+            content
         }
     }
 }

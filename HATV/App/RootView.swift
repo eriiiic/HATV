@@ -64,6 +64,10 @@ struct RootView: View {
                             EnergyTabView(store: store)
                         }
 
+                        Tab(AppTab.ambient.title, systemImage: AppTab.ambient.symbolName, value: .ambient) {
+                            AmbientDisplayView(store: store, isEmbeddedInTab: true)
+                        }
+
                         Tab(AppTab.assist.title, systemImage: AppTab.assist.symbolName, value: .assist) {
                             AssistTabView(store: store)
                         }
@@ -127,12 +131,18 @@ struct RootView: View {
             case .camera, .mosaic, .ambientDisplay:
                 UIApplication.shared.isIdleTimerDisabled = true
             default:
-                UIApplication.shared.isIdleTimerDisabled = false
+                UIApplication.shared.isIdleTimerDisabled = (store.selectedTab == .ambient)
+            }
+        }
+        .onChange(of: store.selectedTab) { _, newTab in
+            if store.activeOverlay == nil {
+                UIApplication.shared.isIdleTimerDisabled = (newTab == .ambient)
             }
         }
         .task(id: "\(store.phase == .ready)#\(store.selectedTab)#\(store.selectedViewIndex)#\(store.activeOverlay?.id ?? "none")#\(store.ambientIdleTimeoutMinutes)#\(store.lastInteractionRevision)#\(store.isAppLocked)") {
             guard store.phase == .ready,
                   !store.isAppLocked,
+                  store.selectedTab != .ambient,
                   store.activeOverlay == nil,
                   store.ambientIdleTimeoutMinutes > 0 else { return }
             try? await Task.sleep(for: .seconds(store.ambientIdleTimeoutMinutes * 60))
