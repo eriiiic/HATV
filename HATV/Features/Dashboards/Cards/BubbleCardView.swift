@@ -45,6 +45,7 @@ struct BubbleCardView: View {
         .padding(.vertical, 6)
     }
 
+    @ViewBuilder
     private var bubbleButtonOrSliderView: some View {
         let resolvedTitle = card.title.flatMap { store.displayTemplateText($0) }
             ?? card.title
