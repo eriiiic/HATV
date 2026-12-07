@@ -6,7 +6,7 @@ import SwiftUI
 /// Renders Home Assistant `markdown` cards (with block headings, bullets, Markdown tables, safe HTML tag cleaning,
 /// and live Jinja2 template evaluation) and `webpage` / `iframe` cards cleanly for Apple TV.
 struct MarkdownCardView: View {
-    private static let htmlTagRegex = try? NSRegularExpression(
+    nonisolated private static let htmlTagRegex = try? NSRegularExpression(
         pattern: #"</?[a-zA-Z][a-zA-Z0-9-]*(?:\s+[^<>]*)?>"#,
         options: []
     )
@@ -76,18 +76,18 @@ struct MarkdownCardView: View {
         .haFocusableReadingSurface()
     }
 
-    private struct MarkdownImageRow: Identifiable {
+    private struct MarkdownImageRow: Identifiable, Sendable {
         let id: String
         let imageURL: String
         let caption: String
     }
 
-    private static let htmlImgRegex = try? NSRegularExpression(
+    nonisolated private static let htmlImgRegex = try? NSRegularExpression(
         pattern: #"<img\b[^>]*\bsrc\s*=\s*['"]([^'"]+)['"][^>]*>"#,
         options: .caseInsensitive
     )
 
-    private static func extractHTMLImageRows(from rawHTML: String) -> [MarkdownImageRow] {
+    nonisolated private static func extractHTMLImageRows(from rawHTML: String) -> [MarkdownImageRow] {
         guard rawHTML.localizedCaseInsensitiveContains("<img") else { return [] }
         let chunks = rawHTML.components(separatedBy: "</tr>")
         var rows: [MarkdownImageRow] = []
@@ -229,7 +229,7 @@ struct MarkdownCardView: View {
     }
 
     /// Strips actual HTML tags (`<b>`, `</div>`, `<ha-icon icon="...">`) without corrupting math comparisons (`< 0°C` / `> 50%`).
-    static func stripBasicHTML(_ input: String) -> String {
+    nonisolated static func stripBasicHTML(_ input: String) -> String {
         var cleaned = input
             .replacingOccurrences(of: "<br>", with: "\n", options: .caseInsensitive)
             .replacingOccurrences(of: "<br/>", with: "\n", options: .caseInsensitive)

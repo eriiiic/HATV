@@ -457,7 +457,8 @@ public final class LocalPairingServer {
                     NI_NUMERICHOST
                 )
                 guard rc == 0 else { continue }
-                let address = String(cString: hostname)
+                let utf8Bytes = hostname.prefix(while: { $0 != 0 }).map { UInt8(bitPattern: $0) }
+                let address = String(decoding: utf8Bytes, as: UTF8.self)
                 guard !address.isEmpty,
                       address != "127.0.0.1",
                       !address.hasPrefix("169.254.") else {
