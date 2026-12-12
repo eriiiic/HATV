@@ -873,7 +873,7 @@ public struct HATVPanelSurfaceModifier: ViewModifier {
                 ZStack {
                     shape.fill(.regularMaterial)
                     // Darken so secondary text stays readable over bright wallpapers.
-                    shape.fill(Color.black.opacity(0.35))
+                    shape.fill(Color.black.opacity(0.45))
                     shape.fill(tint ?? Color.clear)
                 }
             }
@@ -884,8 +884,7 @@ public extension View {
     /// Page subtitles and captions drawn straight on the wallpaper: near-white with a soft shadow,
     /// so they stay readable on bright images where `.secondary` grey fades out.
     func haWallpaperCaption() -> some View {
-        foregroundStyle(Color.white.opacity(0.88))
-            .shadow(color: .black.opacity(0.6), radius: 4, x: 0, y: 1)
+        modifier(HATVWallpaperCaptionModifier())
     }
 
     /// Material + tint panel background for views that contain glass controls. See `HATVPanelSurfaceModifier`.
@@ -1138,6 +1137,20 @@ public struct HATVSectionHeader: View {
         .shadow(color: .black.opacity(0.55), radius: 5, x: 0, y: 1)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Near-white caption with a shadow; on a bright wallpaper it also gets the dark capsule backdrop.
+public struct HATVWallpaperCaptionModifier: ViewModifier {
+    @Environment(\.haTheme) private var theme
+
+    public init() {}
+
+    public func body(content: Content) -> some View {
+        content
+            .foregroundStyle(Color.white.opacity(theme.brightWallpaper ? 1 : 0.88))
+            .shadow(color: .black.opacity(0.6), radius: 4, x: 0, y: 1)
+            .modifier(HATVWallpaperBackdrop(isActive: theme.brightWallpaper))
     }
 }
 

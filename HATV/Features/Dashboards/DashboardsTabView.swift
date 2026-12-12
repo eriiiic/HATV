@@ -78,8 +78,8 @@ struct DashboardsTabView: View {
     /// Width kept free on the left of the first row for the system tab pill (measured on Apple TV 4K at 1080p:
     /// the pill ends ~300pt from the screen edge; content starts at 80pt safe area + 60pt padding).
     static let systemTabPillReserve: CGFloat = 180
-    /// Top inset that centres the 58pt top bar on the system tab pill (centre ~79pt from the screen top).
-    static let topRowInset: CGFloat = 50
+    /// Top inset that centres the 58pt top bar on the system tab pill (measured on device: pill centre y≈80).
+    static let topRowInset: CGFloat = 33
 
     // MARK: - 1. Authentic Home Assistant `hui-root` Top App Bar
 
