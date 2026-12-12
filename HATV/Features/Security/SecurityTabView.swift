@@ -118,7 +118,8 @@ struct SecurityTabView: View {
 
                 Text(summaryParts.isEmpty ? "Security Command Center" : summaryParts.joined(separator: " · "))
                     .font(HATypography.callout)
-                    .foregroundStyle(Color.white.opacity(0.78))
+                    .foregroundStyle(Color.white.opacity(0.92))
+                    .shadow(color: .black.opacity(0.5), radius: 3, x: 0, y: 1)
                     .lineLimit(1)
             }
 
@@ -785,8 +786,11 @@ struct SecurityTabView: View {
                     .shadow(color: .black.opacity(0.6), radius: 4, x: 0, y: 1)
                 Text(subtitle)
                     .font(HATypography.caption)
-                    .haWallpaperCaption()
+                    .foregroundStyle(Color.white.opacity(0.9))
+                    .shadow(color: .black.opacity(0.6), radius: 4, x: 0, y: 1)
             }
         }
+        // One dark backdrop for the whole header on bright wallpapers.
+        .modifier(HATVWallpaperBackdrop(isActive: theme.brightWallpaper))
     }
 }
