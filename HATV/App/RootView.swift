@@ -27,7 +27,8 @@ struct RootView: View {
             serverTheme: store.effectiveServerTheme,
             textScale: store.textScalePreset,
             cardGlassOpacityOverride: store.cardGlassOpacityOverride,
-            wallpaperDimming: store.wallpaperDimming
+            wallpaperDimming: store.wallpaperDimming,
+            lightCards: store.usesLightCards
         )
         ZStack {
             HATVAppBackgroundView(store: store)
@@ -553,6 +554,9 @@ struct HATVAppBackgroundView: View {
             wallpaperOpacity: store.effectiveBackgroundOpacity
         ) {
             HAAuthenticatedImageView(source: bgSource, store: store)
+        }
+        .task(id: "\(bgSource ?? "")|\(store.connectionStatus.isConnected)") {
+            await store.updateWallpaperLuminance(for: bgSource)
         }
     }
 }

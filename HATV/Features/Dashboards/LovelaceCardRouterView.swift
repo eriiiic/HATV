@@ -19,7 +19,8 @@ struct LovelaceCardRouterView: View {
                 serverTheme: $0,
                 textScale: parentTheme.textScale,
                 cardGlassOpacityOverride: parentTheme.cardGlassOpacityOverride,
-                wallpaperDimming: parentTheme.wallpaperDimming
+                wallpaperDimming: parentTheme.wallpaperDimming,
+                lightCards: parentTheme.lightCards
             )
         } ?? parentTheme
 

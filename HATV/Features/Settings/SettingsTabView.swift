@@ -511,6 +511,28 @@ struct SettingsTabView: View {
                 Divider().overlay(Color.white.opacity(0.08))
 
                 HATVSettingsRow(
+                    title: "Card Style",
+                    subtitle: store.cardAppearance == .auto
+                        ? "Auto: light cards on a bright wallpaper, dark cards otherwise. Now \(store.usesLightCards ? "light" : "dark")."
+                        : "Dark or light cards on every dashboard.",
+                    symbolName: "rectangle.on.rectangle",
+                    tint: .haAccent
+                ) {
+                    HStack(spacing: 8) {
+                        ForEach(HATVCardAppearance.allCases) { appearance in
+                            Button(appearance.title) {
+                                store.setCardAppearance(appearance)
+                                showBanner("Card style set to \(appearance.title).")
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: store.cardAppearance == appearance, tint: .haAccent))
+                            .fixedSize()
+                        }
+                    }
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                HATVSettingsRow(
                     title: "Card Liquid Glass Transparency",
                     subtitle: "How much of the wallpaper shows through cards.",
                     symbolName: "sparkles.rectangle.stack",

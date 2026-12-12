@@ -322,7 +322,7 @@ private struct HABadgeCapsuleButtonStyle: ButtonStyle {
                 .overlay {
                     Capsule()
                         .strokeBorder(
-                            isFocused ? tint : Color.white.opacity(max(theme.cardBorderOpacity, 0.14)),
+                            isFocused ? tint : theme.cardBorderBaseColor.opacity(max(theme.cardBorderOpacity, 0.14)),
                             lineWidth: isFocused ? 2 : 1
                         )
                 }
@@ -333,6 +333,7 @@ private struct HABadgeCapsuleButtonStyle: ButtonStyle {
                 )
                 .scaleEffect(reduceMotion ? 1.0 : (configuration.isPressed ? 0.96 : (isFocused ? 1.04 : 1.0)))
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isFocused)
+                .environment(\.colorScheme, theme.cardColorScheme)
         }
     }
 }

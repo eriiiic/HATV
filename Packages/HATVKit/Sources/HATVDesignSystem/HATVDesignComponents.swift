@@ -444,8 +444,8 @@ public struct HACardSurface<Content: View>: View {
                 shape.strokeBorder(
                     LinearGradient(
                         colors: [
-                            tint?.opacity(0.45) ?? Color.white.opacity(max(theme.cardBorderOpacity, 0.20)),
-                            tint?.opacity(0.16) ?? Color.white.opacity(theme.cardBorderOpacity * 0.45),
+                            tint?.opacity(0.45) ?? theme.cardBorderBaseColor.opacity(max(theme.cardBorderOpacity, 0.20)),
+                            tint?.opacity(0.16) ?? theme.cardBorderBaseColor.opacity(theme.cardBorderOpacity * 0.45),
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
@@ -454,6 +454,7 @@ public struct HACardSurface<Content: View>: View {
                 )
             }
             .shadow(color: .black.opacity(0.24), radius: 12, y: 6)
+            .environment(\.colorScheme, theme.cardColorScheme)
     }
 }
 
@@ -559,8 +560,8 @@ public struct HAFocusableSurfaceButtonStyle: ButtonStyle {
                             : AnyShapeStyle(
                                 LinearGradient(
                                     colors: [
-                                        Color.white.opacity(max(theme.cardBorderOpacity, 0.18)),
-                                        Color.white.opacity(theme.cardBorderOpacity * 0.45),
+                                        theme.cardBorderBaseColor.opacity(max(theme.cardBorderOpacity, 0.18)),
+                                        theme.cardBorderBaseColor.opacity(theme.cardBorderOpacity * 0.45),
                                     ],
                                     startPoint: .topLeading,
                                     endPoint: .bottomTrailing
@@ -577,6 +578,7 @@ public struct HAFocusableSurfaceButtonStyle: ButtonStyle {
                 .scaleEffect(scale)
                 .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.78), value: isFocused)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: configuration.isPressed)
+                .environment(\.colorScheme, theme.cardColorScheme)
         }
     }
 }
@@ -1113,6 +1115,8 @@ public struct HATVSectionHeader: View {
             }
         }
         .padding(.horizontal, 2)
+        // Headers sit straight on the wallpaper; a soft shadow keeps them readable on bright images.
+        .shadow(color: .black.opacity(0.55), radius: 5, x: 0, y: 1)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
@@ -1146,8 +1150,9 @@ public struct HATVStatusPill: View {
         .padding(.vertical, 7)
         .background(theme.cardSurfaceColor.opacity(theme.cardFillOpacity), in: Capsule())
         .overlay {
-            Capsule().strokeBorder(Color.white.opacity(theme.cardBorderOpacity), lineWidth: 1)
+            Capsule().strokeBorder(theme.cardBorderBaseColor.opacity(theme.cardBorderOpacity), lineWidth: 1)
         }
+        .environment(\.colorScheme, theme.cardColorScheme)
         .accessibilityElement(children: .combine)
     }
 }

@@ -164,6 +164,10 @@ final class AppStore {
     var isLoadingBackgroundGallery: Bool = false
     var cardGlassOpacityOverride: Double?
     var wallpaperDimming: Double = 0.14
+    /// Card style preference (Settings › Appearance). Persisted per server.
+    var cardAppearance: HATVCardAppearance = .dark
+    /// Average brightness of the visible wallpaper (after dimming), measured when it loads; nil without a wallpaper.
+    var wallpaperLuminance: Double?
     var cameraDefaultLiveMode: Bool = true
     var cameraPreferWebRTC: Bool = true
     var cameraSnapshotInterval: Double = 4.0
@@ -1150,6 +1154,7 @@ final class AppStore {
             "hatv.theme.discoveredWallpapers.",
             "hatv.theme.glassOpacity.",
             "hatv.theme.dimming.",
+            "hatv.theme.cardAppearance.",
             "hatv.camera.defaultLive.",
             "hatv.camera.snapInterval.",
             "hatv.camera.highRes1080p.",
@@ -1236,6 +1241,8 @@ final class AppStore {
         } else {
             wallpaperDimming = 0.14
         }
+        cardAppearance = defaults.string(forKey: "hatv.theme.cardAppearance.\(serverID)")
+            .flatMap(HATVCardAppearance.init(rawValue:)) ?? .dark
         if defaults.object(forKey: "hatv.camera.defaultLive.\(serverID)") != nil {
             cameraDefaultLiveMode = defaults.bool(forKey: "hatv.camera.defaultLive.\(serverID)")
         } else {
