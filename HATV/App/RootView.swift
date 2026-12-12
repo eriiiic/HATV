@@ -13,6 +13,12 @@ struct RootView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \ServerProfile.createdAt) private var serverProfiles: [ServerProfile]
     @State private var store = AppStore()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Slide-in spring for floating alert overlays; disabled entirely under Reduce Motion.
+    private var overlayAnimation: Animation? {
+        reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85)
+    }
 
     var body: some View {
         let theme = HAThemeConfiguration(
@@ -95,27 +101,29 @@ struct RootView: View {
                 }
             }
 
-            if let securityAlert = store.activeSecurityAlert, store.activeOverlay == nil, !store.isAppLocked {
-                VStack {
+            // The animated containers stay mounted so insertion *and* removal animate (an `.animation`
+            // inside the `if` is destroyed with the view). Glass slides in/out; it is never opacity-faded.
+            VStack {
+                if let securityAlert = store.activeSecurityAlert, store.activeOverlay == nil, !store.isAppLocked {
                     GlobalSecurityAlertBannerView(alert: securityAlert, store: store)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                    Spacer()
+                        .transition(.move(edge: .top))
                 }
-                .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.activeSecurityAlert?.id)
-                .zIndex(90)
+                Spacer(minLength: 0)
             }
+            .animation(overlayAnimation, value: store.activeSecurityAlert?.id)
+            .zIndex(90)
 
-            if let pipAlert = store.activeCameraPiP, store.activeOverlay == nil, !store.isAppLocked {
-                VStack {
-                    Spacer()
-                    HStack {
-                        Spacer()
+            VStack {
+                Spacer(minLength: 0)
+                HStack {
+                    Spacer(minLength: 0)
+                    if let pipAlert = store.activeCameraPiP, store.activeOverlay == nil, !store.isAppLocked {
                         CameraPiPOverlayView(alert: pipAlert, store: store)
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                            .transition(.move(edge: .trailing))
                     }
                 }
-                .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.activeCameraPiP?.id)
             }
+            .animation(overlayAnimation, value: store.activeCameraPiP?.id)
             if store.isAppLocked, store.phase == .ready {
                 PasscodeLockOverlayView(
                     title: "App Locked",
@@ -306,7 +314,8 @@ private struct GlobalSecurityAlertBannerView: View {
         .padding(.horizontal, 26)
         .padding(.vertical, 18)
         .frame(maxWidth: 1180)
-        .glassEffect(.regular.tint(Color.haError.opacity(0.75)), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        // Hosts glass buttons, so the banner itself is a material panel (no glass-on-glass).
+        .haPanelSurface(cornerRadius: 24, tint: Color.haError.opacity(0.75))
         .overlay {
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .strokeBorder(Color.haError, lineWidth: 2)

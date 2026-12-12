@@ -10,6 +10,7 @@ struct PasscodeLockOverlayView: View {
     let onSubmit: (String) -> String?
     let onCancel: (() -> Void)?
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var enteredDigits: String = ""
     @State private var errorMessage: String?
 
@@ -52,8 +53,8 @@ struct PasscodeLockOverlayView: View {
                                     Circle()
                                         .strokeBorder(filled ? Color.haPrimary : Color.white.opacity(0.30), lineWidth: 2)
                                 }
-                                .scaleEffect(filled ? 1.12 : 1.0)
-                                .animation(.spring(response: 0.2, dampingFraction: 0.7), value: filled)
+                                .scaleEffect(filled && !reduceMotion ? 1.12 : 1.0)
+                                .animation(reduceMotion ? nil : .spring(response: 0.2, dampingFraction: 0.7), value: filled)
                         }
                     }
                     .padding(.vertical, 6)

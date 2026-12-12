@@ -10,6 +10,7 @@ import SwiftUI
 /// people home avatars, and optional live camera preview.
 struct AmbientDisplayView: View {
     @Environment(\.haTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var store: AppStore
     var isEmbeddedInTab: Bool = false
 
@@ -128,7 +129,8 @@ struct AmbientDisplayView: View {
                                 }
                             }
                             .offset(shift)
-                            .animation(.easeInOut(duration: 2.0), value: minuteBucket)
+                            // Burn-in pixel shift still happens under Reduce Motion, it just snaps instead of drifting.
+                            .animation(reduceMotion ? nil : .easeInOut(duration: 2.0), value: minuteBucket)
                         }
 
                         // Live Active Countdown Timers Strip
@@ -317,7 +319,7 @@ struct AmbientDisplayView: View {
             guard !isEmbeddedInTab, showControls else { return }
             try? await Task.sleep(for: .seconds(5))
             guard !Task.isCancelled else { return }
-            withAnimation(.easeInOut(duration: 0.4)) {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.4)) {
                 showControls = false
             }
             isHiddenWakeFocused = true
@@ -413,7 +415,7 @@ struct AmbientDisplayView: View {
 
                         Button {
                             hudActivityRevision += 1
-                            withAnimation(.easeInOut(duration: 0.3)) {
+                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) {
                                 store.setAmbientPureBlack(!oledPureBlack)
                             }
                         } label: {
@@ -468,7 +470,7 @@ struct AmbientDisplayView: View {
     }
 
     private func wakeControls() {
-        withAnimation(.easeInOut(duration: 0.25)) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
             showControls = true
             hudActivityRevision += 1
         }
