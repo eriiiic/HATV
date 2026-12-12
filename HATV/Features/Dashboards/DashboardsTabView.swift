@@ -3,6 +3,7 @@ import HATVIconic
 import HATVLovelace
 import HATVModels
 import HATVNetworking
+import SwiftData
 import SwiftUI
 
 /// Primary Dashboards tab matching the official Home Assistant iPhone & Android Companion apps (`hui-root`):
@@ -11,6 +12,8 @@ import SwiftUI
 /// - **TV View (Optional)**: Curated Apple TV smart-home summary when explicitly toggled.
 struct DashboardsTabView: View {
     @Environment(\.haTheme) private var theme
+    @Environment(\.modelContext) private var modelContext
+    @Query(sort: \ServerProfile.createdAt) private var serverProfiles: [ServerProfile]
     @Bindable var store: AppStore
 
     var body: some View {
@@ -179,6 +182,22 @@ struct DashboardsTabView: View {
                                 Task { await store.reloadMetadataAndClearCaches() }
                             } label: {
                                 Label("Reload Dashboards", systemImage: "arrow.triangle.2.circlepath")
+                            }
+
+                            if serverProfiles.count > 1, !store.isDemoMode {
+                                Section("Switch Home") {
+                                    ForEach(serverProfiles) { profile in
+                                        let isCurrent = profile.id == store.activeServer?.id
+                                        Button {
+                                            guard !isCurrent else { return }
+                                            Task {
+                                                await store.activateServer(profile, in: serverProfiles, modelContext: modelContext)
+                                            }
+                                        } label: {
+                                            Label(profile.name, systemImage: isCurrent ? "checkmark.circle.fill" : "house")
+                                        }
+                                    }
+                                }
                             }
                         } label: {
                             Image(systemName: "ellipsis")
@@ -558,4 +577,5 @@ private struct SubviewBackExitModifier: ViewModifier {
         HATVAmbientBackground()
         DashboardsTabView(store: AppStore())
     }
+    .modelContainer(for: ServerProfile.self, inMemory: true)
 }
