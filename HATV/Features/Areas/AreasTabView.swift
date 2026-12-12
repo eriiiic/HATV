@@ -39,7 +39,7 @@ struct AreasTabView: View {
                             .font(HATypography.pageTitle)
                         Text("\(filteredAreas.count) configured rooms")
                             .font(HATypography.caption)
-                            .foregroundStyle(Color.secondary)
+                            .haWallpaperCaption()
                     }
                     .padding(.top, 8)
 

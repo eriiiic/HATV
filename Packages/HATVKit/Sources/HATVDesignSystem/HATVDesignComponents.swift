@@ -612,6 +612,7 @@ public struct HAPillButtonStyle: ButtonStyle {
         @Environment(\.isFocused) private var isFocused
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @Environment(\.haTheme) private var theme
+        @Environment(\.colorScheme) private var colorScheme
         let configuration: Configuration
         let isSelected: Bool
         let tint: Color?
@@ -633,10 +634,11 @@ public struct HAPillButtonStyle: ButtonStyle {
                 .background {
                     ZStack {
                         shape.fill(.ultraThinMaterial.opacity(0.65))
+                        // On Light cards a white focus fill would hide the white label, so focus uses the tint.
                         shape.fill(
                             isFocused
-                                ? (isSelected ? resolvedTint.opacity(0.82) : Color.white.opacity(0.22))
-                                : (isSelected ? resolvedTint.opacity(0.22) : Color.white.opacity(0.08))
+                                ? (isSelected || colorScheme == .light ? resolvedTint.opacity(0.82) : Color.white.opacity(0.22))
+                                : (isSelected ? resolvedTint.opacity(0.22) : Color.primary.opacity(0.08))
                         )
                     }
                 }
@@ -644,7 +646,7 @@ public struct HAPillButtonStyle: ButtonStyle {
                     shape.strokeBorder(
                         isFocused
                             ? Color.white.opacity(0.92)
-                            : (isSelected ? resolvedTint.opacity(0.55) : Color.white.opacity(0.14)),
+                            : (isSelected ? resolvedTint.opacity(0.55) : Color.primary.opacity(0.14)),
                         lineWidth: isFocused ? 2 : 1
                     )
                 }
@@ -869,6 +871,8 @@ public struct HATVPanelSurfaceModifier: ViewModifier {
             .background {
                 ZStack {
                     shape.fill(.regularMaterial)
+                    // Darken so secondary text stays readable over bright wallpapers.
+                    shape.fill(Color.black.opacity(0.35))
                     shape.fill(tint ?? Color.clear)
                 }
             }
@@ -876,6 +880,13 @@ public struct HATVPanelSurfaceModifier: ViewModifier {
 }
 
 public extension View {
+    /// Page subtitles and captions drawn straight on the wallpaper: near-white with a soft shadow,
+    /// so they stay readable on bright images where `.secondary` grey fades out.
+    func haWallpaperCaption() -> some View {
+        foregroundStyle(Color.white.opacity(0.88))
+            .shadow(color: .black.opacity(0.6), radius: 4, x: 0, y: 1)
+    }
+
     /// Material + tint panel background for views that contain glass controls. See `HATVPanelSurfaceModifier`.
     func haPanelSurface(cornerRadius: CGFloat, tint: Color? = nil) -> some View {
         modifier(HATVPanelSurfaceModifier(cornerRadius: cornerRadius, tint: tint))

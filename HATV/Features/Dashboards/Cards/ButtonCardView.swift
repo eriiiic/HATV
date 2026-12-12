@@ -333,8 +333,10 @@ struct ButtonCardView: View {
                             .font(HATypography.caption)
                             .fontWeight(.semibold)
                             .foregroundStyle(nameColor)
-                            .lineLimit(1)
+                            // Two lines break between words ("Hors / ligne") instead of truncating "Hors li…".
+                            .lineLimit(2)
                             .minimumScaleFactor(0.7)
+                            .multilineTextAlignment(.leading)
                     }
                 }
                 .padding(.horizontal, 12)
