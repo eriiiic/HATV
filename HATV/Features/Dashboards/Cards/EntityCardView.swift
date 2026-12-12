@@ -122,6 +122,7 @@ struct EntityCardView: View {
                 } label: {
                     Label("More Info", systemImage: "info.circle")
                 }
+                FavoriteToggleMenuButton(entityID: entityID, store: store)
             }
         }
         .onPlayPauseCommand {

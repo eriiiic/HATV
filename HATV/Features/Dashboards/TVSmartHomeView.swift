@@ -18,9 +18,13 @@ struct TVSmartHomeView: View {
     ]
 
     var body: some View {
-        let scenes = store.entities.values
+        let alphabeticalScenes = store.entities.values
             .filter { ($0.domain == .scene || $0.domain == .script) && store.isPrimaryVisibleEntity($0.entityID) }
             .sorted { $0.friendlyName.localizedCaseInsensitiveCompare($1.friendlyName) == .orderedAscending }
+        let scenes = Array(store.tvLayoutOrdered(alphabeticalScenes, list: .scenes, id: { $0.entityID }).prefix(12))
+        let sceneIDs = scenes.map(\.entityID)
+        let rooms = store.tvLayoutOrdered(store.areas, list: .areas, id: { $0.areaID })
+        let roomIDs = rooms.map(\.areaID)
         let climates = store.entities.values
             .filter { $0.domain == .climate && !$0.isUnavailable && store.isPrimaryVisibleEntity($0.entityID) }
             .sorted { $0.friendlyName.localizedCaseInsensitiveCompare($1.friendlyName) == .orderedAscending }
@@ -172,13 +176,17 @@ struct TVSmartHomeView: View {
                     HATVSectionHeader(title: "Scenes & Actions", subtitle: "\(scenes.count)", symbolName: "sparkles")
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
-                            ForEach(scenes.prefix(12)) { scene in
+                            ForEach(scenes) { scene in
                                 Button {
                                     Task { await store.performPrimaryAction(for: scene) }
                                 } label: {
                                     Label(scene.friendlyName, systemImage: HAIconResolver.symbolName(for: scene))
                                 }
                                 .buttonStyle(HAPillButtonStyle(tint: .haMediaPurple))
+                                .contextMenu {
+                                    FavoriteToggleMenuButton(entityID: scene.entityID, store: store)
+                                    arrangeButtons(id: scene.entityID, visibleIDs: sceneIDs, list: .scenes, axisIsHorizontal: true)
+                                }
                             }
                         }
                         .padding(.vertical, 4)
@@ -205,11 +213,11 @@ struct TVSmartHomeView: View {
             }
 
             // 6. Rooms Grid
-            if !store.areas.isEmpty {
+            if !rooms.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
-                    HATVSectionHeader(title: "Rooms", subtitle: "\(store.areas.count)", symbolName: "house.fill")
+                    HATVSectionHeader(title: "Rooms", subtitle: "\(rooms.count)", symbolName: "house.fill")
                     LazyVGrid(columns: tileColumns, spacing: 12) {
-                        ForEach(store.areas) { area in
+                        ForEach(rooms) { area in
                             Button {
                                 store.selectedAreaID = area.areaID
                                 store.selectedTab = .areas
@@ -217,13 +225,46 @@ struct TVSmartHomeView: View {
                                 RoomTileView(area: area, entities: store.entities(in: area))
                             }
                             .buttonStyle(HAFocusableSurfaceButtonStyle(accent: .haAccent))
+                            .contextMenu {
+                                arrangeButtons(id: area.areaID, visibleIDs: roomIDs, list: .areas, axisIsHorizontal: false)
+                            }
                         }
                     }
                 }
                 .focusSection()
-            } else if activeDevices.isEmpty && climates.isEmpty {
+            } else if store.areas.isEmpty && activeDevices.isEmpty && climates.isEmpty {
                 allDomainsFallback
             }
+
+            // Long-press a room or scene to move or hide it; this brings hidden ones back.
+            if !store.tvLayoutHiddenIDs.isEmpty {
+                Button {
+                    store.showAllHiddenInTVLayout()
+                } label: {
+                    Label("Show \(store.tvLayoutHiddenIDs.count) Hidden Rooms and Scenes", systemImage: "eye")
+                }
+                .buttonStyle(HAPillButtonStyle())
+                .focusSection()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func arrangeButtons(id: String, visibleIDs: [String], list: AppStore.TVLayoutList, axisIsHorizontal: Bool) -> some View {
+        Button {
+            store.moveInTVLayout(id, visibleIDs: visibleIDs, list: list, by: -1)
+        } label: {
+            Label(axisIsHorizontal ? "Move Left" : "Move Earlier", systemImage: axisIsHorizontal ? "arrow.left" : "arrow.up")
+        }
+        Button {
+            store.moveInTVLayout(id, visibleIDs: visibleIDs, list: list, by: 1)
+        } label: {
+            Label(axisIsHorizontal ? "Move Right" : "Move Later", systemImage: axisIsHorizontal ? "arrow.right" : "arrow.down")
+        }
+        Button(role: .destructive) {
+            store.hideInTVLayout(id)
+        } label: {
+            Label("Hide from TV Layout", systemImage: "eye.slash")
         }
     }
 

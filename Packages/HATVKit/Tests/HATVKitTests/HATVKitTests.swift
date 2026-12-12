@@ -209,6 +209,28 @@ struct HATVKitTests {
         #expect(fields["token"] == "abc.def.ghi")
     }
 
+    @Test("mobile_app registration asks for the WebSocket push channel and sensors carry their type")
+    func mobileAppPayloads() {
+        let registration = HAMobileAppRegistration(
+            deviceID: "abc",
+            appID: "app.delattre.me.HATV",
+            appName: "HATV",
+            appVersion: "3.0",
+            deviceName: "Living Room",
+            osVersion: "26.0"
+        )
+        let payload = registration.payload
+        #expect(payload["device_id"] as? String == "abc")
+        #expect(payload["os_name"] as? String == "tvOS")
+        #expect(payload["supports_encryption"] as? Bool == false)
+        #expect((payload["app_data"] as? [String: Bool])?["push_websocket_channel"] == true)
+
+        let sensor = HAMobileAppSensor(uniqueID: "hatv_dashboard", name: "Dashboard", icon: "mdi:view-dashboard", state: "Home")
+        #expect(sensor.registerPayload["type"] as? String == "sensor")
+        #expect(sensor.updatePayload["state"] as? String == "Home")
+        #expect(sensor.updatePayload["name"] == nil)
+    }
+
     @Test("HATVDeepLink round-trips URLs cleanly")
     func deepLinkRoundTrip() {
         let links: [HATVDeepLink] = [
@@ -219,10 +241,14 @@ struct HATVKitTests {
             .assist,
             .camera(entityID: "camera.front_door"),
             .area(areaID: "living_room"),
+            .runScene(entityID: "scene.movie_time"),
+            .runScene(entityID: "script.goodnight"),
         ]
         for link in links {
             #expect(HATVDeepLink(url: link.url) == link)
         }
+        // Only scenes and scripts may be run from a URL.
+        #expect(HATVDeepLink(url: URL(string: "hatv://scene?entity_id=lock.front_door")!) == nil)
     }
 
     @Test("Lovelace background extractor and complete Mushroom/Native card catalog resolve accurately")

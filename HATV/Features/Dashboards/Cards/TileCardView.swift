@@ -415,6 +415,7 @@ struct TileCardView: View {
                 } label: {
                     Label("More Info", systemImage: "person.fill")
                 }
+                FavoriteToggleMenuButton(entityID: entityID, store: store)
             }
         }
     }
@@ -540,6 +541,7 @@ struct TileCardView: View {
             } label: {
                 Label("More Info", systemImage: "info.circle")
             }
+            FavoriteToggleMenuButton(entityID: entityID, store: store)
         }
     }
 }

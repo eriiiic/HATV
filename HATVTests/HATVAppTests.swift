@@ -350,4 +350,47 @@ struct HATVAppTests {
         store.entities = [:]
         #expect(!store.showsEnergyTab)
     }
+
+    @Test("Favorites keep the user's order, reorder, and toggle off")
+    func favoriteEntitiesOrderAndToggle() {
+        let store = AppStore()
+        store.toggleFavoriteEntity("scene.movie")
+        store.toggleFavoriteEntity("light.lamp")
+        store.toggleFavoriteEntity("script.goodnight")
+        #expect(store.favoriteEntityIDs == ["scene.movie", "light.lamp", "script.goodnight"])
+        #expect(store.favoriteSceneEntityIDs == ["scene.movie", "script.goodnight"])
+
+        store.moveFavoriteEntity("light.lamp", by: -1)
+        #expect(store.favoriteEntityIDs.first == "light.lamp")
+        store.moveFavoriteEntity("light.lamp", by: -1)
+        #expect(store.favoriteEntityIDs.first == "light.lamp")
+
+        store.toggleFavoriteEntity("light.lamp")
+        #expect(!store.isFavoriteEntity("light.lamp"))
+        #expect(store.favoriteEntityIDs == ["scene.movie", "script.goodnight"])
+    }
+
+    @Test("TV Layout keeps the user's room order, puts new rooms last, and hides rooms")
+    func tvLayoutOrderingAndHiding() {
+        let store = AppStore()
+        let areas = [
+            HAArea(areaID: "kitchen", name: "Kitchen"),
+            HAArea(areaID: "living", name: "Living Room"),
+            HAArea(areaID: "office", name: "Office"),
+        ]
+        var shown = store.tvLayoutOrdered(areas, list: .areas, id: { $0.areaID }).map(\.areaID)
+        #expect(shown == ["kitchen", "living", "office"])
+
+        store.moveInTVLayout("office", visibleIDs: shown, list: .areas, by: -1)
+        shown = store.tvLayoutOrdered(areas, list: .areas, id: { $0.areaID }).map(\.areaID)
+        #expect(shown == ["kitchen", "office", "living"])
+
+        let withNewRoom = areas + [HAArea(areaID: "garage", name: "Garage")]
+        #expect(store.tvLayoutOrdered(withNewRoom, list: .areas, id: { $0.areaID }).map(\.areaID).last == "garage")
+
+        store.hideInTVLayout("kitchen")
+        #expect(store.tvLayoutOrdered(areas, list: .areas, id: { $0.areaID }).map(\.areaID) == ["office", "living"])
+        store.showAllHiddenInTVLayout()
+        #expect(store.tvLayoutHiddenIDs.isEmpty)
+    }
 }

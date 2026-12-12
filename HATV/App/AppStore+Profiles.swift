@@ -34,6 +34,7 @@ enum HATVPlayPauseShortcut: String, CaseIterable, Identifiable, Sendable {
     case quickSearch
     case ambientDisplay
     case notifications
+    case assist
     case off
 
     var id: String { rawValue }
@@ -43,6 +44,7 @@ enum HATVPlayPauseShortcut: String, CaseIterable, Identifiable, Sendable {
         case .quickSearch: "Quick Search"
         case .ambientDisplay: "Ambient Display"
         case .notifications: "Notifications"
+        case .assist: "Assist"
         case .off: "Off"
         }
     }
@@ -150,6 +152,9 @@ extension AppStore {
             activeOverlay = .ambientDisplay
         case .notifications:
             activeOverlay = .notifications
+        case .assist:
+            activeOverlay = nil
+            selectedTab = .assist
         case .off:
             break
         }

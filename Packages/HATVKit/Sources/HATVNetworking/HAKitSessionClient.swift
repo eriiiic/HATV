@@ -713,6 +713,80 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         )
     }
 
+    // MARK: - Mobile App Device Registration (`mobile_app` integration)
+
+    /// Registers this Apple TV as a `mobile_app` device and returns its webhook ID.
+    /// See https://developers.home-assistant.io/docs/api/native-app-integration/setup
+    public func registerMobileAppDevice(_ registration: HAMobileAppRegistration) async throws -> String {
+        let json = try await postJSON(path: "/api/mobile_app/registrations", body: registration.payload)
+        guard let webhookID = json["webhook_id"] as? String, !webhookID.isEmpty else {
+            throw HAKitSessionError.invalidResponse
+        }
+        return webhookID
+    }
+
+    /// Sends one webhook command (`register_sensor`, `update_sensor_states`, `update_registration`…).
+    /// Webhooks need no auth header; the webhook ID is the secret.
+    public func sendMobileAppWebhook(webhookID: String, type: String, data: Any) async throws {
+        _ = try await postJSON(
+            path: "/api/webhook/\(webhookID)",
+            body: ["type": type, "data": data],
+            authorized: false
+        )
+    }
+
+    /// Opens Home Assistant's local push channel so `notify.mobile_app_*` messages reach the TV while
+    /// the app is connected. HAKit re-subscribes on reconnect. Returns a cancel closure.
+    public func subscribeMobileAppPushChannel(
+        webhookID: String,
+        onNotification: @escaping @Sendable (HAMobileAppNotification) -> Void
+    ) -> (@Sendable () -> Void)? {
+        guard let connection else { return nil }
+        let request = HARequest(
+            type: .webSocket("mobile_app/push_notification_channel"),
+            data: ["webhook_id": webhookID, "support_confirm": false]
+        )
+        let token = connection.subscribe(
+            to: request,
+            initiated: { _ in },
+            handler: { _, data in
+                guard case .dictionary(let dict) = data else { return }
+                let message = (dict["message"] as? String) ?? ""
+                guard !message.isEmpty else { return }
+                onNotification(HAMobileAppNotification(title: dict["title"] as? String, message: message))
+            }
+        )
+        return { token.cancel() }
+    }
+
+    private func postJSON(path: String, body: [String: Any], authorized: Bool = true) async throws -> [String: Any] {
+        guard let baseURL, let token = currentToken else {
+            throw HAKitSessionError.notConnected
+        }
+        var request = URLRequest(url: HAURLNormalizer.resolve(path: path, relativeTo: baseURL))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 15
+        if authorized {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw HAKitSessionError.invalidResponse
+        }
+        if http.statusCode == 401 || http.statusCode == 403 {
+            throw HAKitSessionError.authenticationRejected
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw HAKitSessionError.serverError("Home Assistant returned HTTP \(http.statusCode).")
+        }
+        if data.isEmpty { return [:] }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+    }
+
     public func isSameOriginAsServer(_ url: URL) -> Bool {
         guard let baseURL,
               let targetScheme = url.scheme?.lowercased(),

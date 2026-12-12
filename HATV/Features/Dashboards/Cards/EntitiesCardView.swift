@@ -313,6 +313,9 @@ struct EntitiesCardView: View {
                 } label: {
                     Label("More Info & Graph", systemImage: "chart.xyaxis.line")
                 }
+                if !row.entityID.isEmpty {
+                    FavoriteToggleMenuButton(entityID: row.entityID, store: store)
+                }
             }
             .onPlayPauseCommand {
                 Task { await store.executeHoldAction(row.holdAction, fallbackEntityID: row.entityID) }
