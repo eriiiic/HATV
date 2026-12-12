@@ -745,8 +745,9 @@ public struct HATVGlassControlButtonStyle: ButtonStyle {
                 .padding(.horizontal, 22)
                 .frame(minHeight: minHeight)
                 .contentShape(Capsule())
+                // Focus always gets the tinted glass: white text on clear glass vanished over bright wallpapers.
                 .glassEffect(
-                    isSelected
+                    isSelected || isFocused
                         ? .regular.tint(resolvedTint).interactive()
                         : .regular.interactive(),
                     in: Capsule()
@@ -800,7 +801,7 @@ public struct HATVGlassIconButtonStyle: ButtonStyle {
                 .frame(width: size, height: size)
                 .contentShape(Circle())
                 .glassEffect(
-                    isSelected
+                    isSelected || isFocused
                         ? .regular.tint(resolvedTint).interactive()
                         : .regular.interactive(),
                     in: Circle()
@@ -1083,25 +1084,31 @@ public struct HATVSettingsRow<Control: View>: View {
 
 /// Home Assistant section header matching `hui-heading-card`.
 public struct HATVSectionHeader: View {
+    @Environment(\.haTheme) private var theme
     private let title: String
     private let subtitle: String?
     private let symbolName: String?
     private let isSubtitleStyle: Bool
+    private let onWallpaper: Bool
 
+    /// `onWallpaper`: the header sits straight on the wallpaper (not inside a card or sheet), so it
+    /// gets a dark backdrop when the wallpaper is bright.
     public init(
         title: String,
         subtitle: String? = nil,
         symbolName: String? = nil,
-        isSubtitleStyle: Bool = false
+        isSubtitleStyle: Bool = false,
+        onWallpaper: Bool = false
     ) {
         self.title = title
         self.subtitle = subtitle
         self.symbolName = symbolName
         self.isSubtitleStyle = isSubtitleStyle
+        self.onWallpaper = onWallpaper
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .center, spacing: 0) {
             HStack(alignment: .center, spacing: 10) {
                 if let symbolName {
                     Image(systemName: symbolName)
@@ -1121,15 +1128,36 @@ public struct HATVSectionHeader: View {
                         .foregroundStyle(Color.secondary)
                         .lineLimit(1)
                 }
-
-                Spacer(minLength: 0)
             }
+            .modifier(HATVWallpaperBackdrop(isActive: onWallpaper && theme.brightWallpaper))
+
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 2)
         // Headers sit straight on the wallpaper; a soft shadow keeps them readable on bright images.
         .shadow(color: .black.opacity(0.55), radius: 5, x: 0, y: 1)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A dark capsule behind text drawn on a bright wallpaper, so white titles stay legible on beige or sky images.
+public struct HATVWallpaperBackdrop: ViewModifier {
+    let isActive: Bool
+
+    public init(isActive: Bool) {
+        self.isActive = isActive
+    }
+
+    public func body(content: Content) -> some View {
+        if isActive {
+            content
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(Color.black.opacity(0.42), in: Capsule())
+        } else {
+            content
+        }
     }
 }
 

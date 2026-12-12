@@ -21,11 +21,13 @@ struct DashboardsTabView: View {
         NavigationStack {
             ScrollViewReader { scrollProxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 14) {
                         Color.clear
                             .frame(height: 0)
                             .id("dashboard-scroll-top")
 
+                        // The top bar shares the first row with the system tab pill ("‹ Dashboards"),
+                        // starting just right of it, instead of taking a row of its own below it.
                         Group {
                             if store.dashboardRenderStyle == .tvCurated {
                                 tvCuratedTopBar
@@ -33,6 +35,7 @@ struct DashboardsTabView: View {
                                 haLovelaceTopBar
                             }
                         }
+                        .padding(.leading, Self.systemTabPillReserve)
                         // Swiping down from the top bar did not reach the cards on a real dashboard.
                         // Move focus explicitly to the first favourite or view badge below.
                         .onMoveCommand { direction in
@@ -52,8 +55,10 @@ struct DashboardsTabView: View {
                         .environment(\.dashboardEntryFocus, $dashboardEntryFocused)
                     }
                     .padding(.horizontal, HATVMetrics.screenHorizontalPadding)
-                    .padding(.vertical, 24)
+                    .padding(.top, Self.topRowInset)
+                    .padding(.bottom, 24)
                 }
+                .ignoresSafeArea(.container, edges: .top)
                 .onChange(of: store.activeViewIndex) { _, _ in
                     scrollProxy.scrollTo("dashboard-scroll-top", anchor: .top)
                 }
@@ -69,6 +74,12 @@ struct DashboardsTabView: View {
             })
         }
     }
+
+    /// Width kept free on the left of the first row for the system tab pill (measured on Apple TV 4K at 1080p:
+    /// the pill ends ~300pt from the screen edge; content starts at 80pt safe area + 60pt padding).
+    static let systemTabPillReserve: CGFloat = 180
+    /// Top inset that centres the 58pt top bar on the system tab pill (centre ~79pt from the screen top).
+    static let topRowInset: CGFloat = 50
 
     // MARK: - 1. Authentic Home Assistant `hui-root` Top App Bar
 

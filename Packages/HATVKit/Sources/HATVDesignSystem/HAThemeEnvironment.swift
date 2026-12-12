@@ -13,6 +13,8 @@ public struct HAThemeConfiguration: Equatable, Sendable {
     public let wallpaperDimming: Double
     /// Resolved card style (Settings › Appearance › Card Style). Light cards get dark text.
     public let lightCards: Bool
+    /// The visible wallpaper is bright: text drawn straight on it gets a dark backdrop.
+    public let brightWallpaper: Bool
 
     public init(
         backgroundPreset: HATVBackgroundPreset = .haDefault,
@@ -21,7 +23,8 @@ public struct HAThemeConfiguration: Equatable, Sendable {
         textScale: HATVTextScalePreset = .standard,
         cardGlassOpacityOverride: Double? = nil,
         wallpaperDimming: Double = 0.14,
-        lightCards: Bool = false
+        lightCards: Bool = false,
+        brightWallpaper: Bool = false
     ) {
         self.backgroundPreset = backgroundPreset
         self.colorPreset = colorPreset
@@ -30,6 +33,7 @@ public struct HAThemeConfiguration: Equatable, Sendable {
         self.cardGlassOpacityOverride = cardGlassOpacityOverride
         self.wallpaperDimming = wallpaperDimming
         self.lightCards = lightCards
+        self.brightWallpaper = brightWallpaper
     }
 
     /// Color scheme for content drawn on a card, so `.primary` / `.secondary` text stays readable.

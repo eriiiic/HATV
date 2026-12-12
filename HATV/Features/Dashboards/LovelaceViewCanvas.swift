@@ -34,7 +34,8 @@ struct LovelaceViewCanvas: View {
                 LovelaceBadgeStripView(
                     badges: viewConfig.badges,
                     store: store,
-                    entryFocus: favoritesTakeEntryFocus ? nil : entryFocus
+                    entryFocus: favoritesTakeEntryFocus ? nil : entryFocus,
+                    singleRow: true
                 )
                 .focusSection()
             }
@@ -96,7 +97,7 @@ struct LovelaceViewCanvas: View {
 
         let inner = VStack(alignment: .leading, spacing: HATVMetrics.gridSpacing) {
             if let title = section.title, !title.isEmpty {
-                HATVSectionHeader(title: title)
+                HATVSectionHeader(title: title, onWallpaper: !section.hasBackground)
             }
             if !section.badges.isEmpty {
                 LovelaceBadgeStripView(badges: section.badges, store: store, alignment: .leading)

@@ -80,7 +80,8 @@ struct AreasTabView: View {
                                 HATVSectionHeader(
                                     title: section.title,
                                     subtitle: "\(section.areas.count) rooms",
-                                    symbolName: section.symbol
+                                    symbolName: section.symbol,
+                                    onWallpaper: true
                                 )
 
                                 LazyVGrid(columns: columns, spacing: HATVMetrics.gridSpacing) {

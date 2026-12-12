@@ -301,6 +301,12 @@ extension AppStore {
         return cardAppearance.usesLightCards(wallpaperLuminance: visible)
     }
 
+    /// The visible (dimmed) wallpaper is bright enough that text drawn on it needs a backdrop.
+    var hasBrightWallpaper: Bool {
+        guard let lum = wallpaperLuminance else { return false }
+        return lum * (1 - wallpaperDimming) >= 0.45
+    }
+
     /// Measures the wallpaper's average brightness for the Auto card style.
     func updateWallpaperLuminance(for source: String?) async {
         guard let source, !source.isEmpty else {

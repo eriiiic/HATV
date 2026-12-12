@@ -107,7 +107,8 @@ struct TVSmartHomeView: View {
                         HATVSectionHeader(
                             title: "Live Cameras",
                             subtitle: "\(store.visibleCameras.count)",
-                            symbolName: "video.fill"
+                            symbolName: "video.fill",
+                            onWallpaper: true
                         )
                         Spacer()
                         Button {
@@ -159,7 +160,8 @@ struct TVSmartHomeView: View {
                     HATVSectionHeader(
                         title: "Thermostats & Climate",
                         subtitle: "\(climates.count)",
-                        symbolName: "thermometer.medium"
+                        symbolName: "thermometer.medium",
+                        onWallpaper: true
                     )
                     LazyVGrid(columns: climateColumns, spacing: 16) {
                         ForEach(climates.prefix(8)) { climate in
@@ -173,7 +175,7 @@ struct TVSmartHomeView: View {
             // 4. Quick Scenes & Automations
             if !scenes.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
-                    HATVSectionHeader(title: "Scenes & Actions", subtitle: "\(scenes.count)", symbolName: "sparkles")
+                    HATVSectionHeader(title: "Scenes & Actions", subtitle: "\(scenes.count)", symbolName: "sparkles", onWallpaper: true)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
                             ForEach(scenes) { scene in
@@ -198,7 +200,7 @@ struct TVSmartHomeView: View {
             // 5. Currently Active Devices
             if !activeDevices.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
-                    HATVSectionHeader(title: "Active Right Now", subtitle: "\(activeDevices.count)", symbolName: "bolt.fill")
+                    HATVSectionHeader(title: "Active Right Now", subtitle: "\(activeDevices.count)", symbolName: "bolt.fill", onWallpaper: true)
                     LazyVGrid(columns: tileColumns, spacing: 12) {
                         ForEach(activeDevices.prefix(16)) { entity in
                             HATVEntityTile(
@@ -215,7 +217,7 @@ struct TVSmartHomeView: View {
             // 6. Rooms Grid
             if !rooms.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
-                    HATVSectionHeader(title: "Rooms", subtitle: "\(rooms.count)", symbolName: "house.fill")
+                    HATVSectionHeader(title: "Rooms", subtitle: "\(rooms.count)", symbolName: "house.fill", onWallpaper: true)
                     LazyVGrid(columns: tileColumns, spacing: 12) {
                         ForEach(rooms) { area in
                             Button {
@@ -284,7 +286,8 @@ struct TVSmartHomeView: View {
                     HATVSectionHeader(
                         title: domain.displayGroupTitle,
                         subtitle: "\(items.count)",
-                        symbolName: HAIconResolver.domainSymbolName(domain: domain, isActive: true)
+                        symbolName: HAIconResolver.domainSymbolName(domain: domain, isActive: true),
+                        onWallpaper: true
                     )
                     LazyVGrid(columns: tileColumns, spacing: 12) {
                         ForEach(items) { entity in

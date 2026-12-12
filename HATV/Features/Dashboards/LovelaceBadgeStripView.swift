@@ -14,10 +14,23 @@ struct LovelaceBadgeStripView: View {
     var alignment: HorizontalAlignment = .center
     /// Set only on the view's main badge strip: its first badge receives focus from the top bar.
     var entryFocus: FocusState<Bool>.Binding?
+    /// One row that scrolls sideways when the badges don't fit, instead of wrapping onto more rows.
+    var singleRow: Bool = false
 
     var body: some View {
         let expanded = expandBadges(badges)
-        if !expanded.isEmpty {
+        if !expanded.isEmpty, singleRow {
+            ViewThatFits(in: .horizontal) {
+                badgeRow(expanded)
+                    .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment, vertical: .center))
+                ScrollView(.horizontal, showsIndicators: false) {
+                    badgeRow(expanded)
+                        .padding(.horizontal, 4)
+                }
+                .scrollClipDisabled()
+            }
+            .padding(.vertical, 2)
+        } else if !expanded.isEmpty {
             HAFlowLayout(alignment: alignment, horizontalSpacing: 8, verticalSpacing: 8) {
                 ForEach(expanded) { badge in
                     badgeItem(badge)
@@ -26,6 +39,15 @@ struct LovelaceBadgeStripView: View {
             }
             .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment, vertical: .center))
             .padding(.vertical, 2)
+        }
+    }
+
+    private func badgeRow(_ expanded: [LovelaceBadgeConfig]) -> some View {
+        HStack(spacing: 8) {
+            ForEach(expanded) { badge in
+                badgeItem(badge)
+                    .modifier(OptionalFocusedModifier(binding: badge.id == expanded.first?.id ? entryFocus : nil))
+            }
         }
     }
 
@@ -115,7 +137,8 @@ struct LovelaceBadgeStripView: View {
                         if let topLabel = texts.label, !topLabel.isEmpty {
                             Text(topLabel)
                                 .font(HATypography.caption)
-                                .foregroundStyle(Color.secondary)
+                                // .secondary was too faint on the badge capsule over a bright wallpaper.
+                                .foregroundStyle(Color.primary.opacity(0.72))
                                 .lineLimit(1)
                         }
                         if let mainContent = texts.content, !mainContent.isEmpty {
