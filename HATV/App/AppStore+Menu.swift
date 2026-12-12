@@ -1,4 +1,5 @@
 import Foundation
+import HATVModels
 
 extension AppStore {
     // MARK: - Main Menu Visibility
