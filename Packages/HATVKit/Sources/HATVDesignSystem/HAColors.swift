@@ -1,41 +1,54 @@
 import HATVModels
 import SwiftUI
+import UIKit
 
 /// Home Assistant semantic & domain state colors aligned with `home-assistant/iOS` `HADesignSystem`
 /// and adapted for tvOS 26 10-foot contrast over Liquid Glass.
 public extension ShapeStyle where Self == Color {
     /// Home Assistant signature brand primary (`#009AC7`).
-    static var haPrimary: Color { Color(red: 0.0, green: 154.0 / 255.0, blue: 199.0 / 255.0) }
+    static var haPrimary: Color { .haAdaptive(dark: Color(red: 0.0, green: 154.0 / 255.0, blue: 199.0 / 255.0), light: Color(red: 0.0 / 255.0, green: 110.0 / 255.0, blue: 143.0 / 255.0)) }
 
     /// Home Assistant bright cyan accent (`#18BCF2`).
-    static var haAccent: Color { Color(red: 24.0 / 255.0, green: 188.0 / 255.0, blue: 242.0 / 255.0) }
+    static var haAccent: Color { .haAdaptive(dark: Color(red: 24.0 / 255.0, green: 188.0 / 255.0, blue: 242.0 / 255.0), light: Color(red: 10.0 / 255.0, green: 116.0 / 255.0, blue: 163.0 / 255.0)) }
 
     /// Home Assistant `--info-color` (`#039BE5`).
-    static var haInfo: Color { Color(red: 3.0 / 255.0, green: 155.0 / 255.0, blue: 229.0 / 255.0) }
+    static var haInfo: Color { .haAdaptive(dark: Color(red: 3.0 / 255.0, green: 155.0 / 255.0, blue: 229.0 / 255.0), light: Color(red: 2.0 / 255.0, green: 106.0 / 255.0, blue: 168.0 / 255.0)) }
 
     /// Home Assistant `--warning-color` (`#FFA600`).
-    static var haWarning: Color { Color(red: 1.0, green: 166.0 / 255.0, blue: 0.0) }
+    static var haWarning: Color { .haAdaptive(dark: Color(red: 1.0, green: 166.0 / 255.0, blue: 0.0), light: Color(red: 154.0 / 255.0, green: 88.0 / 255.0, blue: 0.0 / 255.0)) }
 
     /// Home Assistant `--error-color` (`#DB4437`).
-    static var haError: Color { Color(red: 219.0 / 255.0, green: 68.0 / 255.0, blue: 55.0 / 255.0) }
+    static var haError: Color { .haAdaptive(dark: Color(red: 219.0 / 255.0, green: 68.0 / 255.0, blue: 55.0 / 255.0), light: Color(red: 183.0 / 255.0, green: 36.0 / 255.0, blue: 36.0 / 255.0)) }
 
     /// Home Assistant `--success-color` (`#43A047`).
-    static var haSuccess: Color { Color(red: 67.0 / 255.0, green: 160.0 / 255.0, blue: 71.0 / 255.0) }
+    static var haSuccess: Color { .haAdaptive(dark: Color(red: 67.0 / 255.0, green: 160.0 / 255.0, blue: 71.0 / 255.0), light: Color(red: 46.0 / 255.0, green: 125.0 / 255.0, blue: 50.0 / 255.0)) }
 
     /// Home Assistant amber active state (`#FFC107` / warm light yellow).
-    static var haActiveAmber: Color { Color(red: 1.0, green: 193.0 / 255.0, blue: 7.0 / 255.0) }
+    static var haActiveAmber: Color { .haAdaptive(dark: Color(red: 1.0, green: 193.0 / 255.0, blue: 7.0 / 255.0), light: Color(red: 143.0 / 255.0, green: 94.0 / 255.0, blue: 0.0 / 255.0)) }
 
     /// Home Assistant climate heat orange (`#FF8100`).
-    static var haClimateHeat: Color { Color(red: 1.0, green: 129.0 / 255.0, blue: 0.0) }
+    static var haClimateHeat: Color { .haAdaptive(dark: Color(red: 1.0, green: 129.0 / 255.0, blue: 0.0), light: Color(red: 173.0 / 255.0, green: 72.0 / 255.0, blue: 0.0 / 255.0)) }
 
     /// Home Assistant climate cool blue (`#2B9AF9`).
-    static var haClimateCool: Color { Color(red: 43.0 / 255.0, green: 154.0 / 255.0, blue: 249.0 / 255.0) }
+    static var haClimateCool: Color { .haAdaptive(dark: Color(red: 43.0 / 255.0, green: 154.0 / 255.0, blue: 249.0 / 255.0), light: Color(red: 21.0 / 255.0, green: 95.0 / 255.0, blue: 184.0 / 255.0)) }
 
     /// Home Assistant media purple (`#673AB7`).
-    static var haMediaPurple: Color { Color(red: 138.0 / 255.0, green: 92.0 / 255.0, blue: 246.0 / 255.0) }
+    static var haMediaPurple: Color { .haAdaptive(dark: Color(red: 138.0 / 255.0, green: 92.0 / 255.0, blue: 246.0 / 255.0), light: Color(red: 99.0 / 255.0, green: 55.0 / 255.0, blue: 201.0 / 255.0)) }
 
     /// Home Assistant inactive neutral icon tint.
     static var haInactive: Color { Color.secondary }
+}
+
+public extension Color {
+    /// A color that resolves against the environment's color scheme: the darker `light` variant keeps
+    /// amber, orange and green text readable on Light cards (Settings › Appearance › Card Style).
+    static func haAdaptive(dark: Color, light: Color) -> Color {
+        let darkUI = UIColor(dark)
+        let lightUI = UIColor(light)
+        return Color(uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .light ? lightUI : darkUI
+        })
+    }
 }
 
 public enum HAEntityColor {
@@ -46,7 +59,13 @@ public enum HAEntityColor {
         }
 
         if entity.domain == .light, entity.isActive, let rgb = entity.rgbColor {
-            return Color(red: rgb.r, green: rgb.g, blue: rgb.b)
+            // Bulb colors are often pale (warm white); on Light cards use a deeper shade of the same hue.
+            let lum = 0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b
+            let factor = lum > 0.35 ? 0.35 / lum : 1.0
+            return .haAdaptive(
+                dark: Color(red: rgb.r, green: rgb.g, blue: rgb.b),
+                light: Color(red: rgb.r * factor, green: rgb.g * factor, blue: rgb.b * factor)
+            )
         }
 
         guard entity.isActive else {

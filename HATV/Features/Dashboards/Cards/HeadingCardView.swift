@@ -44,7 +44,8 @@ struct HeadingCardView: View {
                     title: title,
                     subtitle: subtitle,
                     symbolName: card.icon.flatMap { HAIconResolver.symbolName(forRawIcon: $0) },
-                    isSubtitleStyle: isSubtitle
+                    isSubtitleStyle: isSubtitle,
+                    onWallpaper: true
                 )
             }
 

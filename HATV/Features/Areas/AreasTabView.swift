@@ -39,7 +39,7 @@ struct AreasTabView: View {
                             .font(HATypography.pageTitle)
                         Text("\(filteredAreas.count) configured rooms")
                             .font(HATypography.caption)
-                            .foregroundStyle(Color.secondary)
+                            .haWallpaperCaption()
                     }
                     .padding(.top, 8)
 
@@ -80,7 +80,8 @@ struct AreasTabView: View {
                                 HATVSectionHeader(
                                     title: section.title,
                                     subtitle: "\(section.areas.count) rooms",
-                                    symbolName: section.symbol
+                                    symbolName: section.symbol,
+                                    onWallpaper: true
                                 )
 
                                 LazyVGrid(columns: columns, spacing: HATVMetrics.gridSpacing) {

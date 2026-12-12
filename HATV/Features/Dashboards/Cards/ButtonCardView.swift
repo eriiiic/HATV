@@ -333,8 +333,10 @@ struct ButtonCardView: View {
                             .font(HATypography.caption)
                             .fontWeight(.semibold)
                             .foregroundStyle(nameColor)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
+                            // Two lines break between words ("Hors / ligne") instead of truncating "Hors li…".
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.85)
+                            .multilineTextAlignment(.leading)
                     }
                 }
                 .padding(.horizontal, 12)
@@ -629,7 +631,7 @@ struct ButtonCardView: View {
         if lower.contains("var(--primary-color)") { return theme.primaryAccent }
         if lower.contains("var(--accent-color)") { return .haAccent }
         if lower.contains("var(--secondary-background-color)") || lower.contains("var(--ha-card-background)") {
-            return Color.white.opacity(0.08)
+            return Color.primary.opacity(0.08)
         }
         if lower == "transparent" || lower == "none" { return nil }
         return HAEntityColor.resolveLovelaceColor(trimmed, fallbackEntity: fallbackEntity)

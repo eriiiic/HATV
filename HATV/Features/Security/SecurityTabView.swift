@@ -113,7 +113,7 @@ struct SecurityTabView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(headline)
                     .font(.system(size: 34, weight: .bold))
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(Color.primary)
                     .lineLimit(1)
 
                 Text(summaryParts.isEmpty ? "Security Command Center" : summaryParts.joined(separator: " · "))
@@ -359,7 +359,7 @@ struct SecurityTabView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(entity.friendlyName)
                         .font(HATypography.cardTitle)
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(Color.primary)
                         .lineLimit(1)
                     Text([store.areaName(for: entity.entityID), entity.formattedState].compactMap { $0 }.joined(separator: " · "))
                         .font(HATypography.caption)
@@ -371,7 +371,7 @@ struct SecurityTabView: View {
 
                 Text(isLock ? (isUnlockedOrOpen ? "Lock" : "Unlock") : (isUnlockedOrOpen ? "Close" : "Open"))
                     .font(HATypography.toolbarBadge)
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(Color.primary)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                     .background(accent.opacity(0.32), in: Capsule())
@@ -441,7 +441,7 @@ struct SecurityTabView: View {
                             .foregroundStyle(Color.haSuccess)
                         Text("All \(snapshot.lifeSafetySensors.count) Life-Safety Sensors Clear")
                             .font(HATypography.cardTitle)
-                            .foregroundStyle(Color.white)
+                            .foregroundStyle(Color.primary)
                         Spacer()
                         Text("Smoke · CO · Gas · Leak")
                             .font(HATypography.caption)
@@ -516,7 +516,7 @@ struct SecurityTabView: View {
                             .foregroundStyle(Color.haSuccess)
                         Text("All \(snapshot.perimeterOpenings.count) Doors & Windows Closed · No Motion Detected")
                             .font(HATypography.cardTitle)
-                            .foregroundStyle(Color.white)
+                            .foregroundStyle(Color.primary)
                         Spacer()
                     }
                 }
@@ -545,7 +545,7 @@ struct SecurityTabView: View {
         } label: {
             HStack(spacing: 14) {
                 Circle()
-                    .fill(isAlert ? accent.opacity(0.26) : Color.white.opacity(0.08))
+                    .fill(isAlert ? accent.opacity(0.26) : Color.primary.opacity(0.08))
                     .frame(width: 46, height: 46)
                     .overlay {
                         Image(systemName: HAIconResolver.symbolName(for: sensor))
@@ -556,7 +556,7 @@ struct SecurityTabView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(Self.readableName(sensor.friendlyName))
                         .font(HATypography.tilePrimary)
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(Color.primary)
                         .lineLimit(2)
                         .minimumScaleFactor(0.8)
                     Text([store.areaName(for: sensor.entityID), sensor.formattedState].compactMap { $0 }.joined(separator: " · "))
@@ -570,13 +570,15 @@ struct SecurityTabView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
         }
-        .buttonStyle(HAFocusableSurfaceButtonStyle(accent: isAlert ? accent : .haPrimary, cornerRadius: 18, fillOpacity: isAlert ? 0.16 : 0.05))
+        // Clear tiles use the normal card fill so text stays readable on Light cards and bright wallpapers.
+        .buttonStyle(HAFocusableSurfaceButtonStyle(accent: isAlert ? accent : .haPrimary, cornerRadius: 18))
     }
 
     /// Turns entity-style names ("Door_Ch_Bleue_contact") into words ("Door Ch Bleue contact").
     static func readableName(_ name: String) -> String {
-        guard name.contains("_"), !name.contains(" ") else { return name }
-        return name.replacingOccurrences(of: "_", with: " ")
+        name.replacingOccurrences(of: "_", with: " ")
+            .split(separator: " ", omittingEmptySubsequences: true)
+            .joined(separator: " ")
     }
 
     // MARK: - Section 4: Live Security Cameras
@@ -719,7 +721,7 @@ struct SecurityTabView: View {
                                         .frame(width: 8, height: 8)
                                     Text(entry.name)
                                         .font(HATypography.callout)
-                                        .foregroundStyle(Color.white)
+                                        .foregroundStyle(Color.primary)
                                         .lineLimit(1)
                                     Text(entry.detail)
                                         .font(HATypography.caption)
@@ -780,9 +782,10 @@ struct SecurityTabView: View {
                 Text(title)
                     .font(HATypography.sectionTitle)
                     .foregroundStyle(Color.white)
+                    .shadow(color: .black.opacity(0.6), radius: 4, x: 0, y: 1)
                 Text(subtitle)
                     .font(HATypography.caption)
-                    .foregroundStyle(Color.secondary)
+                    .haWallpaperCaption()
             }
         }
     }

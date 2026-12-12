@@ -106,7 +106,8 @@ struct AreaDetailView: View {
                             HATVSectionHeader(
                                 title: "Cameras",
                                 subtitle: "\(cameras.count)",
-                                symbolName: "video.fill"
+                                symbolName: "video.fill",
+                                onWallpaper: true
                             )
 
                             LazyVGrid(columns: cameraColumns, spacing: 16) {
@@ -137,7 +138,8 @@ struct AreaDetailView: View {
                             HATVSectionHeader(
                                 title: "Climate & Thermostats",
                                 subtitle: "\(climates.count)",
-                                symbolName: "thermometer.medium"
+                                symbolName: "thermometer.medium",
+                                onWallpaper: true
                             )
 
                             LazyVGrid(columns: climateColumns, spacing: 16) {
@@ -154,7 +156,8 @@ struct AreaDetailView: View {
                             HATVSectionHeader(
                                 title: group.title,
                                 subtitle: "\(group.entities.count)",
-                                symbolName: group.symbol
+                                symbolName: group.symbol,
+                                onWallpaper: true
                             )
 
                             LazyVGrid(columns: columns, spacing: HATVMetrics.gridSpacing) {

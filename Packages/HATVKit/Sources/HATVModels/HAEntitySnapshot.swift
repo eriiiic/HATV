@@ -94,6 +94,16 @@ public struct HAEntitySnapshot: Identifiable, Equatable, Hashable, Sendable {
     }
 
     public var formattedState: String {
+        // Scenes and buttons are stateless: HA stores the last-run time (or "unknown" if never run),
+        // so show the action instead of a timestamp or "Scening".
+        switch domain {
+        case .scene:
+            return state.lowercased() == "unavailable" ? "Unavailable" : "Activate"
+        case .button, .inputButton:
+            return state.lowercased() == "unavailable" ? "Unavailable" : "Press"
+        default:
+            break
+        }
         if isUnavailable {
             return state.capitalized
         }

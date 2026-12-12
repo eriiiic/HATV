@@ -25,7 +25,7 @@ struct AssistTabView: View {
                             .font(HATypography.pageTitle)
                         Text("The question field is already selected: hold the Siri Remote mic button and speak.")
                             .font(HATypography.caption)
-                            .foregroundStyle(.secondary)
+                            .haWallpaperCaption()
                     }
 
                     Spacer()

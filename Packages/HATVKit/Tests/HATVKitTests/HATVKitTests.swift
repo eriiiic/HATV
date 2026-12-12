@@ -582,6 +582,12 @@ struct HATVKitTests {
         #expect(HAKitSessionClient.stringifyTemplateResult(NSNumber(value: 1)) == "1")
         #expect(HAKitSessionClient.stringifyTemplateResult(NSNumber(value: false)) == "false")
         #expect(HAKitSessionClient.stringifyTemplateResult(kCFBooleanTrue as Any) == "true")
+
+        // Scenes and buttons show their action, never "Scening" or a last-run timestamp.
+        #expect(HAEntitySnapshot(entityID: "scene.movie", state: "scening").formattedState == "Activate")
+        #expect(HAEntitySnapshot(entityID: "scene.movie", state: "2026-12-12T08:00:00+00:00").formattedState == "Activate")
+        #expect(HAEntitySnapshot(entityID: "scene.movie", state: "unknown").formattedState == "Activate")
+        #expect(HAEntitySnapshot(entityID: "button.restart", state: "unknown").formattedState == "Press")
     }
 
     @Test("Expanded HA domains, dual-setpoint climate, Lovelace confirmations/targets, entity-filter conditions, token-safe icons, text scale, and Top Shelf Equatable")

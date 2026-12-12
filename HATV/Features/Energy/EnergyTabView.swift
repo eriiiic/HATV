@@ -115,7 +115,7 @@ struct EnergyTabView: View {
                                 .font(HATypography.pageTitle)
                             Text(periodSubtitle(hours: hours))
                                 .font(HATypography.caption)
-                                .foregroundStyle(.secondary)
+                                .haWallpaperCaption()
                         }
 
                         if store.isLoadingEnergy {

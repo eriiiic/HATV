@@ -51,7 +51,7 @@ struct CamerasTabView: View {
                                 .font(HATypography.pageTitle)
                             Text(headerSubtitle(visibleCount: cameras.count))
                                 .font(HATypography.caption)
-                                .foregroundStyle(.secondary)
+                                .haWallpaperCaption()
                         }
 
                         Spacer()

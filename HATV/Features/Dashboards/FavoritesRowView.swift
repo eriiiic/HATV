@@ -8,6 +8,7 @@ import SwiftUI
 /// a menu to reorder, open More Info, or remove it.
 struct FavoritesRowView: View {
     @Bindable var store: AppStore
+    @Environment(\.dashboardEntryFocus) private var entryFocus
 
     var body: some View {
         if !store.favoriteEntityIDs.isEmpty {
@@ -20,6 +21,9 @@ struct FavoritesRowView: View {
                     HStack(spacing: 14) {
                         ForEach(store.favoriteEntityIDs, id: \.self) { entityID in
                             FavoriteEntityButton(entityID: entityID, store: store)
+                                .modifier(OptionalFocusedModifier(
+                                    binding: entityID == store.favoriteEntityIDs.first ? entryFocus : nil
+                                ))
                         }
                     }
                     .padding(.vertical, 8)

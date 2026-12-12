@@ -15,18 +15,19 @@ struct DashboardsTabView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \ServerProfile.createdAt) private var serverProfiles: [ServerProfile]
     @Bindable var store: AppStore
-    @Namespace private var dashboardFocusScope
-    @Environment(\.resetFocus) private var resetFocus
+    @FocusState private var dashboardEntryFocused: Bool
 
     var body: some View {
         NavigationStack {
             ScrollViewReader { scrollProxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 14) {
                         Color.clear
                             .frame(height: 0)
                             .id("dashboard-scroll-top")
 
+                        // The top bar shares the first row with the system tab pill ("‹ Dashboards"),
+                        // starting just right of it, instead of taking a row of its own below it.
                         Group {
                             if store.dashboardRenderStyle == .tvCurated {
                                 tvCuratedTopBar
@@ -34,11 +35,12 @@ struct DashboardsTabView: View {
                                 haLovelaceTopBar
                             }
                         }
-                        // Swiping down from the top bar did not reach the cards on device. Send it
-                        // explicitly to the content below, which is the scope's preferred focus.
+                        .padding(.leading, Self.systemTabPillReserve)
+                        // Swiping down from the top bar did not reach the cards on a real dashboard.
+                        // Move focus explicitly to the first favourite or view badge below.
                         .onMoveCommand { direction in
                             if direction == .down {
-                                resetFocus(in: dashboardFocusScope)
+                                dashboardEntryFocused = true
                             }
                         }
 
@@ -50,12 +52,13 @@ struct DashboardsTabView: View {
                             activeDashboardBody
                         }
                         .focusSection()
-                        .prefersDefaultFocus(true, in: dashboardFocusScope)
+                        .environment(\.dashboardEntryFocus, $dashboardEntryFocused)
                     }
-                    .focusScope(dashboardFocusScope)
                     .padding(.horizontal, HATVMetrics.screenHorizontalPadding)
-                    .padding(.vertical, 24)
+                    .padding(.top, Self.topRowInset)
+                    .padding(.bottom, 24)
                 }
+                .ignoresSafeArea(.container, edges: .top)
                 .onChange(of: store.activeViewIndex) { _, _ in
                     scrollProxy.scrollTo("dashboard-scroll-top", anchor: .top)
                 }
@@ -71,6 +74,12 @@ struct DashboardsTabView: View {
             })
         }
     }
+
+    /// Width kept free on the left of the first row for the system tab pill (measured on Apple TV 4K at 1080p:
+    /// the pill ends ~300pt from the screen edge; content starts at 80pt safe area + 60pt padding).
+    static let systemTabPillReserve: CGFloat = 180
+    /// Top inset that centres the 58pt top bar on the system tab pill (centre ~79pt from the screen top).
+    static let topRowInset: CGFloat = 50
 
     // MARK: - 1. Authentic Home Assistant `hui-root` Top App Bar
 

@@ -28,7 +28,8 @@ struct RootView: View {
             textScale: store.textScalePreset,
             cardGlassOpacityOverride: store.cardGlassOpacityOverride,
             wallpaperDimming: store.wallpaperDimming,
-            lightCards: store.usesLightCards
+            lightCards: store.usesLightCards,
+            brightWallpaper: store.hasBrightWallpaper
         )
         ZStack {
             HATVAppBackgroundView(store: store)

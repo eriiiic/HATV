@@ -612,6 +612,7 @@ public struct HAPillButtonStyle: ButtonStyle {
         @Environment(\.isFocused) private var isFocused
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @Environment(\.haTheme) private var theme
+        @Environment(\.colorScheme) private var colorScheme
         let configuration: Configuration
         let isSelected: Bool
         let tint: Color?
@@ -633,10 +634,11 @@ public struct HAPillButtonStyle: ButtonStyle {
                 .background {
                     ZStack {
                         shape.fill(.ultraThinMaterial.opacity(0.65))
+                        // On Light cards a white focus fill would hide the white label, so focus uses the tint.
                         shape.fill(
                             isFocused
-                                ? (isSelected ? resolvedTint.opacity(0.82) : Color.white.opacity(0.22))
-                                : (isSelected ? resolvedTint.opacity(0.22) : Color.white.opacity(0.08))
+                                ? (isSelected || colorScheme == .light ? resolvedTint.opacity(0.82) : Color.white.opacity(0.22))
+                                : (isSelected ? resolvedTint.opacity(0.22) : Color.primary.opacity(0.08))
                         )
                     }
                 }
@@ -644,7 +646,7 @@ public struct HAPillButtonStyle: ButtonStyle {
                     shape.strokeBorder(
                         isFocused
                             ? Color.white.opacity(0.92)
-                            : (isSelected ? resolvedTint.opacity(0.55) : Color.white.opacity(0.14)),
+                            : (isSelected ? resolvedTint.opacity(0.55) : Color.primary.opacity(0.14)),
                         lineWidth: isFocused ? 2 : 1
                     )
                 }
@@ -743,8 +745,9 @@ public struct HATVGlassControlButtonStyle: ButtonStyle {
                 .padding(.horizontal, 22)
                 .frame(minHeight: minHeight)
                 .contentShape(Capsule())
+                // Focus always gets the tinted glass: white text on clear glass vanished over bright wallpapers.
                 .glassEffect(
-                    isSelected
+                    isSelected || isFocused
                         ? .regular.tint(resolvedTint).interactive()
                         : .regular.interactive(),
                     in: Capsule()
@@ -798,7 +801,7 @@ public struct HATVGlassIconButtonStyle: ButtonStyle {
                 .frame(width: size, height: size)
                 .contentShape(Circle())
                 .glassEffect(
-                    isSelected
+                    isSelected || isFocused
                         ? .regular.tint(resolvedTint).interactive()
                         : .regular.interactive(),
                     in: Circle()
@@ -869,6 +872,8 @@ public struct HATVPanelSurfaceModifier: ViewModifier {
             .background {
                 ZStack {
                     shape.fill(.regularMaterial)
+                    // Darken so secondary text stays readable over bright wallpapers.
+                    shape.fill(Color.black.opacity(0.35))
                     shape.fill(tint ?? Color.clear)
                 }
             }
@@ -876,6 +881,13 @@ public struct HATVPanelSurfaceModifier: ViewModifier {
 }
 
 public extension View {
+    /// Page subtitles and captions drawn straight on the wallpaper: near-white with a soft shadow,
+    /// so they stay readable on bright images where `.secondary` grey fades out.
+    func haWallpaperCaption() -> some View {
+        foregroundStyle(Color.white.opacity(0.88))
+            .shadow(color: .black.opacity(0.6), radius: 4, x: 0, y: 1)
+    }
+
     /// Material + tint panel background for views that contain glass controls. See `HATVPanelSurfaceModifier`.
     func haPanelSurface(cornerRadius: CGFloat, tint: Color? = nil) -> some View {
         modifier(HATVPanelSurfaceModifier(cornerRadius: cornerRadius, tint: tint))
@@ -1072,25 +1084,31 @@ public struct HATVSettingsRow<Control: View>: View {
 
 /// Home Assistant section header matching `hui-heading-card`.
 public struct HATVSectionHeader: View {
+    @Environment(\.haTheme) private var theme
     private let title: String
     private let subtitle: String?
     private let symbolName: String?
     private let isSubtitleStyle: Bool
+    private let onWallpaper: Bool
 
+    /// `onWallpaper`: the header sits straight on the wallpaper (not inside a card or sheet), so it
+    /// gets a dark backdrop when the wallpaper is bright.
     public init(
         title: String,
         subtitle: String? = nil,
         symbolName: String? = nil,
-        isSubtitleStyle: Bool = false
+        isSubtitleStyle: Bool = false,
+        onWallpaper: Bool = false
     ) {
         self.title = title
         self.subtitle = subtitle
         self.symbolName = symbolName
         self.isSubtitleStyle = isSubtitleStyle
+        self.onWallpaper = onWallpaper
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .center, spacing: 0) {
             HStack(alignment: .center, spacing: 10) {
                 if let symbolName {
                     Image(systemName: symbolName)
@@ -1110,15 +1128,36 @@ public struct HATVSectionHeader: View {
                         .foregroundStyle(Color.secondary)
                         .lineLimit(1)
                 }
-
-                Spacer(minLength: 0)
             }
+            .modifier(HATVWallpaperBackdrop(isActive: onWallpaper && theme.brightWallpaper))
+
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 2)
         // Headers sit straight on the wallpaper; a soft shadow keeps them readable on bright images.
         .shadow(color: .black.opacity(0.55), radius: 5, x: 0, y: 1)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A dark capsule behind text drawn on a bright wallpaper, so white titles stay legible on beige or sky images.
+public struct HATVWallpaperBackdrop: ViewModifier {
+    let isActive: Bool
+
+    public init(isActive: Bool) {
+        self.isActive = isActive
+    }
+
+    public func body(content: Content) -> some View {
+        if isActive {
+            content
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(Color.black.opacity(0.42), in: Capsule())
+        } else {
+            content
+        }
     }
 }
 
