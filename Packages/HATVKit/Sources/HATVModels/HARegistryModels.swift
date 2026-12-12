@@ -9,6 +9,8 @@ public struct HAInstanceConfig: Codable, Equatable, Sendable {
     public let elevation: Double?
     public let language: String?
     public let unitSystem: HAUnitSystem?
+    /// ISO 4217 code from Settings › General (e.g. "EUR"), used for energy costs.
+    public let currency: String?
 
     enum CodingKeys: String, CodingKey {
         case locationName = "location_name"
@@ -19,6 +21,7 @@ public struct HAInstanceConfig: Codable, Equatable, Sendable {
         case elevation
         case language
         case unitSystem = "unit_system"
+        case currency
     }
 
     public init(
@@ -29,7 +32,8 @@ public struct HAInstanceConfig: Codable, Equatable, Sendable {
         longitude: Double? = nil,
         elevation: Double? = nil,
         language: String? = nil,
-        unitSystem: HAUnitSystem? = nil
+        unitSystem: HAUnitSystem? = nil,
+        currency: String? = nil
     ) {
         self.locationName = locationName
         self.version = version
@@ -39,6 +43,7 @@ public struct HAInstanceConfig: Codable, Equatable, Sendable {
         self.elevation = elevation
         self.language = language
         self.unitSystem = unitSystem
+        self.currency = currency
     }
 }
 
