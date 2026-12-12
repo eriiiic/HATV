@@ -424,15 +424,26 @@ struct SettingsTabView: View {
                             }
                             .buttonStyle(HAPillButtonStyle(isSelected: store.activeViewingProfile == profile, tint: .haPrimary))
                         }
-
-                        Button {
-                            store.bindCurrentDashboardToActiveProfile()
-                            showBanner("\(store.activeViewingProfile.title) now opens \(store.displayTitle(for: store.selectedDashboard)).")
-                        } label: {
-                            Label("Use Current Dashboard", systemImage: "pin.fill")
-                        }
-                        .buttonStyle(HAPillButtonStyle())
                     }
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                // Own row: next to four profile pills the button label wrapped onto four lines.
+                HATVSettingsRow(
+                    title: "Dashboard for \(store.activeViewingProfile.title)",
+                    subtitle: "Make this profile open \(store.displayTitle(for: store.selectedDashboard)).",
+                    symbolName: "pin.fill",
+                    tint: .haPrimary
+                ) {
+                    Button {
+                        store.bindCurrentDashboardToActiveProfile()
+                        showBanner("\(store.activeViewingProfile.title) now opens \(store.displayTitle(for: store.selectedDashboard)).")
+                    } label: {
+                        Label("Use Current Dashboard", systemImage: "pin.fill")
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(HAPillButtonStyle())
                 }
 
                 Divider().overlay(Color.white.opacity(0.08))
