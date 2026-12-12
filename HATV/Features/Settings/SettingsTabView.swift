@@ -1245,6 +1245,43 @@ struct SettingsTabView: View {
                 demoModeBannerGroup
             }
 
+            if !store.isDemoMode, store.activeServer != nil {
+                HATVSettingsGroup(title: "This Apple TV in Home Assistant") {
+                    HATVSettingsRow(
+                        title: store.isRegisteredAsMobileApp ? "Added as a Device" : "Add as a Device",
+                        subtitle: store.isRegisteredAsMobileApp
+                            ? "Automations can call notify.mobile_app for this TV. Sensors report the current screen and dashboard."
+                            : "Lets automations send notifications to this TV, and shows which screen it's on.",
+                        symbolName: "appletv.fill",
+                        tint: store.isRegisteredAsMobileApp ? .haSuccess : .secondary
+                    ) {
+                        if store.isRegisteredAsMobileApp {
+                            Button(role: .destructive) {
+                                store.requestConfirmation(
+                                    title: "Stop Using This Apple TV as a Device?",
+                                    message: "Notifications stop reaching this TV. To remove the device itself, delete it in Home Assistant › Settings › Devices.",
+                                    confirmTitle: "Stop Using",
+                                    isDestructive: true
+                                ) {
+                                    store.forgetHomeAssistantDeviceRegistration()
+                                }
+                            } label: {
+                                Label("Stop Using", systemImage: "xmark.circle")
+                            }
+                            .buttonStyle(HAPillButtonStyle())
+                        } else {
+                            Button {
+                                Task { await store.registerAsHomeAssistantDevice() }
+                            } label: {
+                                Label(store.isRegisteringMobileApp ? "Adding…" : "Add Apple TV", systemImage: "plus.circle.fill")
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
+                            .disabled(store.isRegisteringMobileApp || !store.connectionStatus.isConnected)
+                        }
+                    }
+                }
+            }
+
             HATVSettingsGroup(title: "Add Home Assistant Server") {
                 HATVSettingsRow(
                     title: "Connect a New Server",

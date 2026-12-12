@@ -105,6 +105,14 @@ final class AppStore {
 
     var securityDashboardConfig = HATVSecurityDashboardConfig()
     var activeSecurityAlert: SecurityAlertBanner?
+    /// Latest notification Home Assistant sent to this Apple TV (`notify.mobile_app_*`), shown as a banner.
+    var activeDeviceNotification: HAMobileAppNotification?
+    /// Webhook ID once this Apple TV is registered as a Home Assistant device for the active server.
+    var mobileAppWebhookID: String?
+    var isRegisteringMobileApp = false
+    @ObservationIgnored var mobileAppPushCancel: (@Sendable () -> Void)?
+    @ObservationIgnored var mobileAppSensorTask: Task<Void, Never>?
+    @ObservationIgnored var lastReportedMobileAppSensors: [String: String] = [:]
     var pendingPINServiceAction: PendingPINServiceAction?
 
     var phase: Phase = .launching
@@ -1038,6 +1046,7 @@ final class AppStore {
         modelContext: ModelContext
     ) async {
         self.modelContext = modelContext
+        stopMobileAppPushChannel()
         for item in allProfiles {
             item.isActive = (item.id == profile.id)
         }
@@ -1129,6 +1138,7 @@ final class AppStore {
             "hatv.tvlayout.areaOrder.",
             "hatv.tvlayout.sceneOrder.",
             "hatv.tvlayout.hidden.",
+            "hatv.mobileapp.webhook.",
             "hatv.cameras.mosaic.",
             "hatv.dashboard.style.",
             "hatv.dashboard.selected.",
@@ -1176,6 +1186,7 @@ final class AppStore {
         tvLayoutAreaOrder = defaults.stringArray(forKey: "hatv.tvlayout.areaOrder.\(serverID)") ?? []
         tvLayoutSceneOrder = defaults.stringArray(forKey: "hatv.tvlayout.sceneOrder.\(serverID)") ?? []
         tvLayoutHiddenIDs = Set(defaults.stringArray(forKey: "hatv.tvlayout.hidden.\(serverID)") ?? [])
+        mobileAppWebhookID = defaults.string(forKey: AppStore.mobileAppWebhookKeyPrefix + serverID)
         if let mosaicRaw = defaults.string(forKey: "hatv.cameras.mosaic.\(serverID)") {
             preferredMosaicLayout = CameraMosaicLayout(rawValue: mosaicRaw)
         } else {
@@ -1318,6 +1329,7 @@ final class AppStore {
         connectionStatus = newStatus
 
         if newStatus.isConnected {
+            startMobileAppPushChannelIfRegistered()
             if !hasLoadedInitialMetadata {
                 hasLoadedInitialMetadata = true
                 Task {

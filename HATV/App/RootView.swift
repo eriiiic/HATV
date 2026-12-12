@@ -127,6 +127,19 @@ struct RootView: View {
                 .zIndex(80)
             }
 
+            // Notifications sent from Home Assistant automations to this Apple TV. Not focusable, so
+            // it never interrupts what the remote is doing; it hides itself after 10 seconds.
+            VStack {
+                if let note = store.activeDeviceNotification, !store.isAppLocked, store.activeSecurityAlert == nil {
+                    DeviceNotificationBannerView(notification: note)
+                        .transition(.move(edge: .top))
+                }
+                Spacer(minLength: 0)
+            }
+            .allowsHitTesting(false)
+            .animation(overlayAnimation, value: store.activeDeviceNotification?.id)
+            .zIndex(85)
+
             // The animated containers stay mounted so insertion *and* removal animate (an `.animation`
             // inside the `if` is destroyed with the view). Glass slides in/out; it is never opacity-faded.
             VStack {
@@ -191,6 +204,7 @@ struct RootView: View {
             store.handleIncomingURL(url, existingProfiles: serverProfiles, modelContext: modelContext)
         }
         .onChange(of: store.activeOverlay, initial: true) { _, newOverlay in
+            store.scheduleMobileAppSensorUpdate()
             switch newOverlay {
             case .camera, .mosaic, .ambientDisplay:
                 UIApplication.shared.isIdleTimerDisabled = true
@@ -198,7 +212,11 @@ struct RootView: View {
                 UIApplication.shared.isIdleTimerDisabled = (store.selectedTab == .ambient)
             }
         }
+        .onChange(of: store.selectedDashboard.id) { _, _ in
+            store.scheduleMobileAppSensorUpdate()
+        }
         .onChange(of: store.selectedTab) { _, newTab in
+            store.scheduleMobileAppSensorUpdate()
             if store.activeOverlay == nil {
                 UIApplication.shared.isIdleTimerDisabled = (newTab == .ambient)
             }
@@ -349,6 +367,38 @@ private struct GlobalSecurityAlertBannerView: View {
         .shadow(color: .black.opacity(0.55), radius: 24, y: 12)
         .padding(.top, 36)
         .focusSection()
+    }
+}
+
+private struct DeviceNotificationBannerView: View {
+    let notification: HAMobileAppNotification
+
+    var body: some View {
+        HStack(spacing: 18) {
+            Image(systemName: "bell.badge.fill")
+                .font(.system(size: 30, weight: .semibold))
+                .foregroundStyle(Color.haActiveAmber)
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                if let title = notification.title, !title.isEmpty {
+                    Text(title)
+                        .font(HATypography.sectionTitle)
+                }
+                Text(notification.message)
+                    .font(HATypography.callout)
+                    .foregroundStyle(notification.title == nil ? Color.primary : Color.secondary)
+                    .lineLimit(3)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 26)
+        .padding(.vertical, 18)
+        .frame(maxWidth: 1000)
+        .haPanelSurface(cornerRadius: 24, tint: Color.black.opacity(0.35))
+        .shadow(color: .black.opacity(0.45), radius: 20, y: 10)
+        .padding(.top, 36)
+        .accessibilityElement(children: .combine)
     }
 }
 
