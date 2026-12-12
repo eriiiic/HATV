@@ -82,85 +82,88 @@ struct CameraMosaicView: View {
     }
 
     private var mosaicToolbar: some View {
-        HStack(spacing: 16) {
-            HATVGlassBar(cornerRadius: 28, paddingHorizontal: 22, paddingVertical: 14) {
-                HStack(spacing: 10) {
-                    Image(systemName: layout.symbolName)
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(Color.haAccent)
-                    Text("Camera Mosaic")
-                        .font(HATypography.sectionTitle)
-                    if pageCount > 1 {
-                        Text("· Page \(currentPage + 1)/\(pageCount)")
-                            .font(HATypography.callout)
-                            .foregroundStyle(Color.secondary)
+        // One container for the whole toolbar: the title pill and the buttons share a glass sampling region.
+        GlassEffectContainer(spacing: 12) {
+            HStack(spacing: 16) {
+                HATVGlassBar(cornerRadius: 28, paddingHorizontal: 22, paddingVertical: 14) {
+                    HStack(spacing: 10) {
+                        Image(systemName: layout.symbolName)
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(Color.haAccent)
+                        Text("Camera Mosaic")
+                            .font(HATypography.sectionTitle)
+                        if pageCount > 1 {
+                            Text("· Page \(currentPage + 1)/\(pageCount)")
+                                .font(HATypography.callout)
+                                .foregroundStyle(Color.secondary)
+                        }
                     }
                 }
-            }
 
-            Spacer()
+                Spacer()
 
-            GlassEffectContainer(spacing: 12) {
-                HStack(spacing: 12) {
-                    Menu {
-                        ForEach(CameraMosaicLayout.allCases, id: \.self) { candidate in
-                            Button {
-                                layout = candidate
-                                currentPage = 0
-                                store.setPreferredMosaicLayout(candidate)
-                            } label: {
-                                Label(
-                                    layout == candidate ? "\(candidate.title) ✓" : candidate.title,
-                                    systemImage: candidate.symbolName
-                                )
-                            }
-                        }
-                    } label: {
-                        Label("Layout: \(layout.title)", systemImage: layout.symbolName)
-                    }
-                    .buttonStyle(HATVGlassControlButtonStyle(isSelected: true, tint: .haPrimary, minHeight: 60))
-
-                    Button {
-                        audioFollowsFocus.toggle()
-                    } label: {
-                        Label(
-                            audioFollowsFocus ? "Audio On" : "Muted",
-                            systemImage: audioFollowsFocus ? "speaker.wave.2.fill" : "speaker.slash.fill"
-                        )
-                    }
-                    .buttonStyle(HATVGlassControlButtonStyle(isSelected: audioFollowsFocus, tint: .haAccent, minHeight: 60))
-
-                    if pageCount > 1 {
+                Group {
+                    HStack(spacing: 12) {
                         Menu {
-                            Button {
-                                currentPage = (currentPage - 1 + pageCount) % pageCount
-                            } label: {
-                                Label("Previous Page", systemImage: "chevron.left")
-                            }
-                            Button {
-                                currentPage = (currentPage + 1) % pageCount
-                            } label: {
-                                Label("Next Page", systemImage: "chevron.right")
-                            }
-                            Divider()
-                            Button {
-                                isAutoCyclingPages.toggle()
-                            } label: {
-                                Label(isAutoCyclingPages ? "Stop Auto-Cycle" : "Auto-Cycle Pages", systemImage: "repeat")
+                            ForEach(CameraMosaicLayout.allCases, id: \.self) { candidate in
+                                Button {
+                                    layout = candidate
+                                    currentPage = 0
+                                    store.setPreferredMosaicLayout(candidate)
+                                } label: {
+                                    Label(
+                                        layout == candidate ? "\(candidate.title) ✓" : candidate.title,
+                                        systemImage: candidate.symbolName
+                                    )
+                                }
                             }
                         } label: {
-                            Label("Pages", systemImage: isAutoCyclingPages ? "repeat" : "rectangle.stack")
+                            Label("Layout: \(layout.title)", systemImage: layout.symbolName)
                         }
-                        .buttonStyle(HATVGlassControlButtonStyle(isSelected: isAutoCyclingPages, tint: .haPrimary, minHeight: 60))
-                    }
+                        .buttonStyle(HATVGlassControlButtonStyle(isSelected: true, tint: .haPrimary, minHeight: 60))
 
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
+                        Button {
+                            audioFollowsFocus.toggle()
+                        } label: {
+                            Label(
+                                audioFollowsFocus ? "Audio On" : "Muted",
+                                systemImage: audioFollowsFocus ? "speaker.wave.2.fill" : "speaker.slash.fill"
+                            )
+                        }
+                        .buttonStyle(HATVGlassControlButtonStyle(isSelected: audioFollowsFocus, tint: .haAccent, minHeight: 60))
+
+                        if pageCount > 1 {
+                            Menu {
+                                Button {
+                                    currentPage = (currentPage - 1 + pageCount) % pageCount
+                                } label: {
+                                    Label("Previous Page", systemImage: "chevron.left")
+                                }
+                                Button {
+                                    currentPage = (currentPage + 1) % pageCount
+                                } label: {
+                                    Label("Next Page", systemImage: "chevron.right")
+                                }
+                                Divider()
+                                Button {
+                                    isAutoCyclingPages.toggle()
+                                } label: {
+                                    Label(isAutoCyclingPages ? "Stop Auto-Cycle" : "Auto-Cycle Pages", systemImage: "repeat")
+                                }
+                            } label: {
+                                Label("Pages", systemImage: isAutoCyclingPages ? "repeat" : "rectangle.stack")
+                            }
+                            .buttonStyle(HATVGlassControlButtonStyle(isSelected: isAutoCyclingPages, tint: .haPrimary, minHeight: 60))
+                        }
+
+                        Button {
+                            dismiss()
+                        } label: {
+                            Image(systemName: "xmark")
+                        }
+                        .buttonStyle(HATVGlassIconButtonStyle(size: 60))
+                        .accessibilityLabel("Close Mosaic")
                     }
-                    .buttonStyle(HATVGlassIconButtonStyle(size: 60))
-                    .accessibilityLabel("Close Mosaic")
                 }
             }
         }

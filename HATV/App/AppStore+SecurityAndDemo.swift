@@ -146,13 +146,13 @@ extension AppStore {
         if d == "alarm_control_panel" && s == "alarm_disarm" { return true }
         if d == "cover" && (s == "open_cover" || s == "toggle" || s == "set_cover_position") {
             return entityIDs.contains { eid in
-                let dc = entities[eid]?.deviceClass?.lowercased() ?? ""
+                let dc = entity(for: eid)?.deviceClass?.lowercased() ?? ""
                 return dc == "garage" || dc == "gate" || dc == "door"
             }
         }
         if d == "homeassistant" && (s == "toggle" || s == "turn_on" || s == "turn_off") {
             for eid in entityIDs {
-                guard let snap = entities[eid] else { continue }
+                guard let snap = entity(for: eid) else { continue }
                 if snap.domain == .lock || snap.domain == .alarmControlPanel { return true }
                 if snap.domain == .cover {
                     let dc = snap.deviceClass?.lowercased() ?? ""
@@ -304,8 +304,10 @@ extension AppStore {
         instanceConfig = SampleHomeProvider.makeInstanceConfig()
         floors = SampleHomeProvider.makeFloors()
         labels = SampleHomeProvider.makeLabels()
-        areas = SampleHomeProvider.makeAreas()
-        entityRegistry = SampleHomeProvider.makeEntityRegistry()
+        performRegistryUpdates {
+            areas = SampleHomeProvider.makeAreas()
+            entityRegistry = SampleHomeProvider.makeEntityRegistry()
+        }
         entities = SampleHomeProvider.makeEntities()
         entitiesRevision &+= 1
         lastEntitiesUpdatedAt = .now
@@ -339,11 +341,11 @@ extension AppStore {
             return turnOff ? "Turned off all Sample Home lights." : "Turned on the Sample Home lights."
         }
         if lower.contains("temperature") || lower.contains("climate") || lower.contains("thermostat") {
-            let temp = entities["climate.living_room"]?.attributes["current_temperature"]?.doubleValue ?? 21.4
+            let temp = entity(for: "climate.living_room")?.attributes["current_temperature"]?.doubleValue ?? 21.4
             return "The Living Room thermostat is currently at \(temp.formatted(.number.precision(.fractionLength(1))))°C."
         }
         if lower.contains("timer") {
-            let rem = entities["timer.pasta_dinner"]?.timerFormattedRemaining() ?? "idle"
+            let rem = entity(for: "timer.pasta_dinner")?.timerFormattedRemaining() ?? "idle"
             return "Pasta Dinner timer status: \(rem)."
         }
         return "Sample Home Assist heard “\(rawText)”. Connect your Home Assistant server in Settings → Servers & Pairing for live Assist pipelines."
@@ -352,7 +354,7 @@ extension AppStore {
     /// Simulates Home Assistant service calls locally when running in Sample Home Demo Mode.
     func handleDemoServiceCall(domain: String, service: String, entityIDs: [String], data: HAJSONObject) {
         for eid in entityIDs {
-            guard let snap = entities[eid] else { continue }
+            guard let snap = entity(for: eid) else { continue }
             var newState = snap.state
             var newAttrs = snap.attributes
             let effectiveDomain = (domain.lowercased() == "homeassistant") ? snap.domain.rawValue.lowercased() : domain.lowercased()

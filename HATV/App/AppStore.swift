@@ -115,22 +115,27 @@ final class AppStore {
     var instanceConfig: HAInstanceConfig?
 
     // Live Home Assistant state & registries
-    var entities: [String: HAEntitySnapshot] = [:]
+    /// Full live state map. Views that need *all* entities (search, filters, auto-entities) read this and
+    /// re-render on any change; views that need specific entities should call `entity(for:)`, which only
+    /// re-renders them when those entities change.
+    var entities: [String: HAEntitySnapshot] = [:] {
+        didSet { syncEntityObservationBoxes() }
+    }
     var entitiesRevision: Int = 1
     var areas: [HAArea] = [] {
         didSet {
             entitiesRevision &+= 1
-            rebuildRegistryIndexes()
+            rebuildRegistryIndexesUnlessBatching()
         }
     }
     var floors: [HAFloor] = []
     var labels: [HALabel] = []
     var currentUserID: String?
     var devices: [HADevice] = [] {
-        didSet { rebuildRegistryIndexes() }
+        didSet { rebuildRegistryIndexesUnlessBatching() }
     }
     var entityRegistry: [String: HAEntityRegistryEntry] = [:] {
-        didSet { rebuildRegistryIndexes() }
+        didSet { rebuildRegistryIndexesUnlessBatching() }
     }
 
     // Dashboards, Lovelace, Server Themes, Typography & Subviews
@@ -289,6 +294,12 @@ final class AppStore {
     @ObservationIgnored private var ttsEndObserver: Any?
 
     // Precomputed O(1) registry lookup indexes rebuilt when areas/devices/entityRegistry change
+    /// Untracked mirror of `entities`, so `entity(for:)` can read without subscribing to the whole map.
+    @ObservationIgnored private var untrackedEntities: [String: HAEntitySnapshot] = [:]
+    /// One observable box per entity a view has looked up; only boxes whose entity changed notify.
+    @ObservationIgnored private var entityBoxes: [String: EntityObservationBox] = [:]
+    /// Set while several registries are assigned together, so the indexes are rebuilt once at the end.
+    @ObservationIgnored private var isBatchingRegistryUpdates = false
     @ObservationIgnored private var areaByID: [String: HAArea] = [:]
     @ObservationIgnored private var deviceByID: [String: HADevice] = [:]
     @ObservationIgnored private var resolvedAreaIDByEntityID: [String: String] = [:]
@@ -484,12 +495,12 @@ final class AppStore {
         let lower = raw.lowercased()
         if lower.hasPrefix("media-source://image/") {
             let entityID = String(raw.dropFirst("media-source://image/".count))
-            if let pic = entities[entityID]?.entityPicturePath, !pic.isEmpty {
+            if let pic = entity(for: entityID)?.entityPicturePath, !pic.isEmpty {
                 return pic
             }
         } else if lower.hasPrefix("media-source://camera/") {
             let entityID = String(raw.dropFirst("media-source://camera/".count))
-            if let pic = entities[entityID]?.entityPicturePath, !pic.isEmpty {
+            if let pic = entity(for: entityID)?.entityPicturePath, !pic.isEmpty {
                 return pic
             }
         }
@@ -581,8 +592,44 @@ final class AppStore {
         return nil
     }
 
+    /// Per-entity observed lookup: a view calling this re-renders only when *this* entity changes,
+    /// not on every state change in the home.
     func entity(for id: String) -> HAEntitySnapshot? {
-        entities[id]
+        if let box = entityBoxes[id] {
+            return box.snapshot
+        }
+        let box = EntityObservationBox(snapshot: untrackedEntities[id])
+        entityBoxes[id] = box
+        return box.snapshot
+    }
+
+    private func syncEntityObservationBoxes() {
+        untrackedEntities = entities
+        for (id, box) in entityBoxes {
+            let latest = untrackedEntities[id]
+            switch (box.snapshot, latest) {
+            case (nil, nil):
+                continue
+            case (let old?, let new?):
+                if Self.snapshotChanged(old, new) { box.snapshot = new }
+            default:
+                box.snapshot = latest
+            }
+        }
+    }
+
+    private func rebuildRegistryIndexesUnlessBatching() {
+        guard !isBatchingRegistryUpdates else { return }
+        rebuildRegistryIndexes()
+    }
+
+    /// Assigns areas / devices / entity registry together and rebuilds the lookup indexes exactly once.
+    func performRegistryUpdates(_ updates: () -> Void) {
+        let wasBatching = isBatchingRegistryUpdates
+        isBatchingRegistryUpdates = true
+        updates()
+        isBatchingRegistryUpdates = wasBatching
+        if !wasBatching { rebuildRegistryIndexes() }
     }
 
     func rebuildRegistryIndexes() {
@@ -680,7 +727,7 @@ final class AppStore {
             return indexedIDs
                 .compactMap { id -> HAEntitySnapshot? in
                     guard isPrimaryVisibleEntity(id) else { return nil }
-                    return entities[id]
+                    return entity(for: id)
                 }
                 .sorted { $0.friendlyName.localizedCaseInsensitiveCompare($1.friendlyName) == .orderedAscending }
         }
@@ -741,7 +788,7 @@ final class AppStore {
                 var result = raw
                 for match in matches.reversed() where match.numberOfRanges > 1 {
                     let entityID = ns.substring(with: match.range(at: 1))
-                    let replacement = entities[entityID]?.formattedState ?? "…"
+                    let replacement = entity(for: entityID)?.formattedState ?? "…"
                     if let swiftRange = Range(match.range, in: result) {
                         result.replaceSubrange(swiftRange, with: replacement)
                     }
@@ -845,6 +892,11 @@ final class AppStore {
         guard !hasBootstrapped else { return }
         hasBootstrapped = true
         self.modelContext = modelContext
+
+        if defaults.bool(forKey: HATVApp.storeResetNoticeKey) {
+            defaults.removeObject(forKey: HATVApp.storeResetNoticeKey)
+            alertMessage = "Your saved server list couldn't be read and was reset. Add your Home Assistant server again. A backup of the old data was kept on this Apple TV."
+        }
 
         if let target = profiles.first(where: \.isActive) ?? profiles.first {
             await activateServer(target, in: profiles, modelContext: modelContext)
@@ -976,11 +1028,12 @@ final class AppStore {
         imageCache.removeAllObjects()
         cacheTimestamps = [:]
         entities = [:]
-        areas = []
+        performRegistryUpdates {
+            areas = []
+            devices = []
+            entityRegistry = [:]
+        }
         floors = []
-        devices = []
-        entityRegistry = [:]
-        rebuildRegistryIndexes()
         themesCatalog = .init()
         cameraPreviewURLs = [:]
         historyCache = [:]
@@ -1288,9 +1341,7 @@ final class AppStore {
         if let fetchedThemes = await themesTask {
             themesCatalog = fetchedThemes
         }
-        if let fetchedAreas = await areasTask {
-            areas = fetchedAreas.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        }
+        let fetchedAreas = await areasTask
         if let fetchedFloors = await floorsTask {
             floors = fetchedFloors.sorted { ($0.level ?? 0) < ($1.level ?? 0) }
         }
@@ -1300,13 +1351,19 @@ final class AppStore {
         if let uid = await userTask {
             currentUserID = uid
         }
-        if let fetchedDevices = await devicesTask {
-            devices = fetchedDevices
+        let fetchedDevices = await devicesTask
+        let fetchedRegistry = await registryTask
+        performRegistryUpdates {
+            if let fetchedAreas {
+                areas = fetchedAreas.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            }
+            if let fetchedDevices {
+                devices = fetchedDevices
+            }
+            if let fetchedRegistry {
+                entityRegistry = Dictionary(fetchedRegistry.map { ($0.entityID, $0) }, uniquingKeysWith: { _, latest in latest })
+            }
         }
-        if let fetchedRegistry = await registryTask {
-            entityRegistry = Dictionary(uniqueKeysWithValues: fetchedRegistry.map { ($0.entityID, $0) })
-        }
-        rebuildRegistryIndexes()
         if let fetchedPipelines = await pipelinesTask {
             assistPipelines = fetchedPipelines
             if selectedPipelineID == nil {
@@ -1650,7 +1707,7 @@ final class AppStore {
 
     func executeLovelaceAction(_ action: LovelaceAction?, fallbackEntityID: String?) async {
         guard let action else {
-            if let fallbackEntityID, let snapshot = entities[fallbackEntityID] {
+            if let fallbackEntityID, let snapshot = entity(for: fallbackEntityID) {
                 await performPrimaryAction(for: snapshot)
             }
             return
@@ -1658,7 +1715,7 @@ final class AppStore {
 
         switch action {
         case .confirmed(let inner, let customText):
-            let entityLabel = fallbackEntityID.flatMap { entities[$0]?.friendlyName }
+            let entityLabel = fallbackEntityID.flatMap { entity(for: $0)?.friendlyName }
             let message = customText
                 ?? (entityLabel.map { "Are you sure you want to perform this action on \($0)?" }
                     ?? "Are you sure you want to perform this action?")
@@ -1732,7 +1789,7 @@ final class AppStore {
         }
         if !bypassPINCheck,
            requiresAppPINForAction(domain: domain, service: service, entityIDs: entityIDs) {
-            let label = entityIDs.first.flatMap { entities[$0]?.friendlyName } ?? service.replacingOccurrences(of: "_", with: " ").capitalized
+            let label = entityIDs.first.flatMap { entity(for: $0)?.friendlyName } ?? service.replacingOccurrences(of: "_", with: " ").capitalized
             pendingPINServiceAction = PendingPINServiceAction(
                 title: "Confirm \(label)",
                 domain: domain,
@@ -1916,7 +1973,7 @@ final class AppStore {
         do {
             var fetched = try await session.fetchEntityHistory(entityID: entityID, hours: hours)
             // If entity has a current numeric reading and history genuinely returned <= 1 sample, synthesize a clean flat line
-            if fetched.points.count < 2, let currentVal = entities[entityID]?.numericState {
+            if fetched.points.count < 2, let currentVal = entity(for: entityID)?.numericState {
                 let now = Date()
                 let start = now.addingTimeInterval(-Double(max(1, hours)) * 3600)
                 fetched.points = [
@@ -1977,7 +2034,7 @@ final class AppStore {
                 return fallback
             }
         }
-        return Self.extractLegacyAttributeForecast(from: entities[entityID])
+        return Self.extractLegacyAttributeForecast(from: entity(for: entityID))
     }
 
     func loadWeatherForecastIfNeeded(for entityID: String, type: String = "daily", force: Bool = false) async {
@@ -1994,7 +2051,7 @@ final class AppStore {
         // Determine candidate types respecting Home Assistant weather `supported_features` bitmask:
         // 1 = FORECAST_DAILY, 2 = FORECAST_HOURLY, 4 = FORECAST_TWICE_DAILY
         var candidateTypes: [String] = [normalizedType]
-        if let features = entities[entityID]?.attributes["supported_features"]?.intValue, features > 0 {
+        if let features = entity(for: entityID)?.attributes["supported_features"]?.intValue, features > 0 {
             let supportsDaily = (features & 1) != 0
             let supportsHourly = (features & 2) != 0
             let supportsTwiceDaily = (features & 4) != 0
@@ -2029,7 +2086,7 @@ final class AppStore {
             }
         }
 
-        let legacy = Self.extractLegacyAttributeForecast(from: entities[entityID])
+        let legacy = Self.extractLegacyAttributeForecast(from: entity(for: entityID))
         if !legacy.isEmpty {
             weatherForecastCache[key] = legacy
             markCacheFresh(ttlKey)
@@ -2091,7 +2148,7 @@ final class AppStore {
     /// Normalizes electrical energy statistics (`Wh`, `kWh`, `MWh`, `GJ`) to `kWh` so summing multi-sensor grids or devices never mixes `Wh` and `kWh`.
     func normalizedEnergyKWhSeries(for statisticID: String, hours: Int) -> [HAHistoryPoint] {
         let raw = energySeries(for: statisticID, hours: hours)
-        let multiplier = Self.energyToKWhMultiplier(unit: entities[statisticID]?.unitOfMeasurement)
+        let multiplier = Self.energyToKWhMultiplier(unit: entity(for: statisticID)?.unitOfMeasurement)
         guard multiplier != 1.0 else { return raw }
         return raw.map { HAHistoryPoint(timestamp: $0.timestamp, value: $0.value * multiplier) }
     }
@@ -2281,5 +2338,16 @@ final class AppStore {
         stopAssistTTSPlayback()
         assistMessages = []
         assistConversationID = nil
+    }
+}
+
+/// Observable holder for one entity's snapshot, so SwiftUI tracks dependencies per entity.
+@MainActor
+@Observable
+final class EntityObservationBox {
+    var snapshot: HAEntitySnapshot?
+
+    init(snapshot: HAEntitySnapshot?) {
+        self.snapshot = snapshot
     }
 }

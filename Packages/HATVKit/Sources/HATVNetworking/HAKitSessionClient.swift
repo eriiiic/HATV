@@ -359,7 +359,9 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         if let uploadData = try? await send(HARequest(type: .webSocket("image/list"))),
            case .array(let arr) = uploadData {
             for raw in arr {
-                guard let dict = raw as? [String: Any],
+                // Elements of an `HAData.array` are `HAData` values, never `[String: Any]`, so the old
+                // `as? [String: Any]` cast always failed and uploads never reached the wallpaper picker.
+                guard case .dictionary(let dict) = raw,
                       let id = dict["id"] as? String, !id.isEmpty else { continue }
                 let name = (dict["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
                 let title = (name?.isEmpty == false) ? name! : "Upload \(id.prefix(6))"
