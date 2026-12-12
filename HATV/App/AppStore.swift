@@ -171,6 +171,8 @@ final class AppStore {
     var ambientShowTimers: Bool = true
     var ambientShowNowPlaying: Bool = true
     var ambientIdleTimeoutMinutes: Int = 0
+    /// Ordered favourite entities (scenes, scripts, lights, switches…) for the Favorites row and Top Shelf.
+    var favoriteEntityIDs: [String] = []
     var showsAmbientTab: Bool = UserDefaults.standard.bool(forKey: AppStore.showAmbientTabDefaultsKey)
     var topShelfDisplayStyle: HATVTopShelfDisplayStyle = .sectioned
     var securityAllowUnlocking: Bool = false
@@ -1119,6 +1121,7 @@ final class AppStore {
         let prefixes = [
             "hatv.cameras.hidden.",
             "hatv.cameras.order.",
+            "hatv.favorites.entities.",
             "hatv.cameras.mosaic.",
             "hatv.dashboard.style.",
             "hatv.dashboard.selected.",
@@ -1162,6 +1165,7 @@ final class AppStore {
         let hidden = defaults.stringArray(forKey: "hatv.cameras.hidden.\(serverID)") ?? []
         hiddenCameraIDs = Set(hidden)
         orderedCameraIDs = defaults.stringArray(forKey: "hatv.cameras.order.\(serverID)") ?? []
+        favoriteEntityIDs = defaults.stringArray(forKey: AppStore.favoriteEntitiesKeyPrefix + serverID) ?? []
         if let mosaicRaw = defaults.string(forKey: "hatv.cameras.mosaic.\(serverID)") {
             preferredMosaicLayout = CameraMosaicLayout(rawValue: mosaicRaw)
         } else {

@@ -28,6 +28,10 @@ struct DashboardsTabView: View {
                             haLovelaceTopBar
                         }
 
+                        if !store.isShowingSubview {
+                            FavoritesRowView(store: store)
+                        }
+
                         activeDashboardBody
                     }
                     .padding(.horizontal, HATVMetrics.screenHorizontalPadding)

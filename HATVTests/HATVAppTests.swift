@@ -350,4 +350,23 @@ struct HATVAppTests {
         store.entities = [:]
         #expect(!store.showsEnergyTab)
     }
+
+    @Test("Favorites keep the user's order, reorder, and toggle off")
+    func favoriteEntitiesOrderAndToggle() {
+        let store = AppStore()
+        store.toggleFavoriteEntity("scene.movie")
+        store.toggleFavoriteEntity("light.lamp")
+        store.toggleFavoriteEntity("script.goodnight")
+        #expect(store.favoriteEntityIDs == ["scene.movie", "light.lamp", "script.goodnight"])
+        #expect(store.favoriteSceneEntityIDs == ["scene.movie", "script.goodnight"])
+
+        store.moveFavoriteEntity("light.lamp", by: -1)
+        #expect(store.favoriteEntityIDs.first == "light.lamp")
+        store.moveFavoriteEntity("light.lamp", by: -1)
+        #expect(store.favoriteEntityIDs.first == "light.lamp")
+
+        store.toggleFavoriteEntity("light.lamp")
+        #expect(!store.isFavoriteEntity("light.lamp"))
+        #expect(store.favoriteEntityIDs == ["scene.movie", "script.goodnight"])
+    }
 }

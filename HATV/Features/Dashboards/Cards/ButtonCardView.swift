@@ -421,6 +421,7 @@ struct ButtonCardView: View {
                 Button("More Info") {
                     store.moreInfoPresentation = .init(entityID: entityID)
                 }
+                FavoriteToggleMenuButton(entityID: entityID, store: store)
             }
         }
     }

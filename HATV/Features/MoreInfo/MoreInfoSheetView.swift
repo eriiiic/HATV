@@ -54,6 +54,15 @@ struct MoreInfoSheetView: View {
 
                         GlassEffectContainer(spacing: 12) {
                             HStack(spacing: 12) {
+                                let isFavorite = store.isFavoriteEntity(entityID)
+                                Button {
+                                    store.toggleFavoriteEntity(entityID)
+                                } label: {
+                                    Image(systemName: isFavorite ? "star.fill" : "star")
+                                }
+                                .buttonStyle(HATVGlassIconButtonStyle(isSelected: isFavorite, tint: .haActiveAmber, size: 60))
+                                .accessibilityLabel(isFavorite ? "Remove from Favorites" : "Add to Favorites")
+
                                 Button {
                                     showAttributes.toggle()
                                 } label: {
