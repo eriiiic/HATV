@@ -18,7 +18,7 @@ struct PairingQRCardView: View {
         HATVGlassPanel(tint: .haAccent, padding: 34) {
             VStack(spacing: 24) {
                 HStack {
-                    Label("Pair with iPhone", systemImage: "iphone.radiowaves.left.and.right")
+                    Label("Sign In with iPhone", systemImage: "iphone.radiowaves.left.and.right")
                         .font(HATypography.cardTitle)
                     Spacer()
                     if !pairingServer.pinCode.isEmpty {
@@ -70,18 +70,37 @@ struct PairingQRCardView: View {
 
                 VStack(alignment: .leading, spacing: 10) {
                     if let selectedServer {
-                        Label("Pre-filled with \(selectedServer.name)", systemImage: "checkmark.seal.fill")
+                        Label("Signs in to \(selectedServer.name)", systemImage: "checkmark.seal.fill")
                             .font(HATypography.callout)
                             .foregroundStyle(Color.haSuccess)
                     }
 
-                    Text("Scan with your iPhone Camera on the same Wi-Fi to paste your Home Assistant Long-Lived Access Token without typing on the remote.")
-                        .font(HATypography.caption)
-                        .foregroundStyle(Color.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    PairingStepRow(number: 1, text: "Scan the code with your iPhone Camera, on the same Wi-Fi.")
+                    PairingStepRow(number: 2, text: "Check the PIN matches, then sign in to Home Assistant.")
+                    PairingStepRow(number: 3, text: "Apple TV connects on its own.")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+        }
+    }
+
+    private struct PairingStepRow: View {
+        let number: Int
+        let text: String
+
+        var body: some View {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text("\(number)")
+                    .font(HATypography.captionBold)
+                    .monospacedDigit()
+                    .foregroundStyle(Color.haAccent)
+                    .frame(width: 22, alignment: .leading)
+                Text(text)
+                    .font(HATypography.caption)
+                    .foregroundStyle(Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
         }
     }
 

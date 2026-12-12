@@ -37,7 +37,7 @@ struct OnboardingView: View {
                     }
                 }
 
-                Text("Control Lovelace dashboards, rooms, live multi-camera mosaics, and Assist from your living room.")
+                Text("Sign in with your iPhone: scan the code on the right, then sign in to Home Assistant. No typing on the remote.")
                     .font(HATypography.body)
                     .foregroundStyle(Color.secondary)
                     .frame(maxWidth: 640, alignment: .leading)
@@ -67,7 +67,7 @@ struct OnboardingView: View {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text("Searching for Home Assistant…")
                                         .font(HATypography.cardTitle)
-                                    Text("Make sure Apple TV and Home Assistant are on the same network, or use Manual Setup.")
+                                    Text("Make sure Apple TV and Home Assistant are on the same network. You can still sign in with your iPhone.")
                                         .font(HATypography.caption)
                                         .foregroundStyle(Color.secondary)
                                 }
@@ -97,7 +97,9 @@ struct OnboardingView: View {
                                         Spacer()
 
                                         if let version = server.version {
-                                            HATVStatusPill(title: "HA \(version)", symbolName: "checkmark.circle.fill", tint: .haSuccess)
+                                            Text("Version \(version)")
+                                                .font(HATypography.caption)
+                                                .foregroundStyle(Color.secondary)
                                         }
 
                                         if selectedDiscoveredServer?.id == server.id {
@@ -121,9 +123,9 @@ struct OnboardingView: View {
                     Button {
                         isShowingManualSheet = true
                     } label: {
-                        Label("Manual Setup", systemImage: "keyboard")
+                        Label("Enter URL and Token", systemImage: "keyboard")
                     }
-                    .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
+                    .buttonStyle(HAPillButtonStyle())
 
                     Button {
                         discovery.start()
@@ -168,6 +170,14 @@ struct OnboardingView: View {
                 }
             }
             pairingServer.start(prefilledServerURL: selectedDiscoveredServer?.baseURL)
+        }
+        .onChange(of: discovery.discoveredServers) { _, servers in
+            // One server on the network is almost always the right one: pick it so the
+            // QR sign-in page opens pre-filled, without an extra click on the remote.
+            if selectedDiscoveredServer == nil, servers.count == 1, let only = servers.first {
+                selectedDiscoveredServer = only
+                pairingServer.updatePrefilledServerURL(only.baseURL)
+            }
         }
         .onDisappear {
             discovery.stop()

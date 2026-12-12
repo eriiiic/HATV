@@ -26,7 +26,7 @@ struct SettingsTabView: View {
             case .appearance: "Appearance"
             case .security: "Security"
             case .cameras: "Cameras & Alerts"
-            case .livingRoom: "Living Room"
+            case .livingRoom: "Ambient & Top Shelf"
             case .servers: "Servers & Pairing"
             case .diagnostics: "Diagnostics"
             }
@@ -44,27 +44,18 @@ struct SettingsTabView: View {
             }
         }
 
-        var accent: Color {
-            switch self {
-            case .general: .haPrimary
-            case .appearance: .haAccent
-            case .security: .haWarning
-            case .cameras: .haSuccess
-            case .livingRoom: .haMediaPurple
-            case .servers: .haActiveAmber
-            case .diagnostics: .haInfo
-            }
-        }
+        /// One accent for every category: the selected row carries the colour, not the category.
+        var accent: Color { .haPrimary }
 
         var description: String {
             switch self {
-            case .general: "Dashboard rendering style, 10-foot Apple TV text scale, and Quick Actions."
-            case .appearance: "Home Assistant themes, global wallpapers, per-dashboard columns, and Liquid Glass."
-            case .security: "Guest-room View-Only Mode, unlock/disarm protection, and 4-digit App Passcode."
-            case .cameras: "Sub-second WebRTC streaming, resolution, snapshot cadence, and Doorbell PiP alerts."
-            case .livingRoom: "OLED-safe Ambient Wall-Display mode, idle auto-launch, and Apple TV Home Screen Top Shelf."
-            case .servers: "Manage connected Home Assistant servers, iPhone QR pairing, and access tokens."
-            case .diagnostics: "Live connection telemetry, dashboard import report, decoder budget, and cache maintenance."
+            case .general: "Layout, text size, viewing profile and remote shortcuts."
+            case .appearance: "Theme, wallpaper, card transparency and dashboard columns."
+            case .security: "View-only mode, unlock and disarm rules, and the app passcode."
+            case .cameras: "Streaming quality, snapshots and doorbell alerts."
+            case .livingRoom: "Ambient display, idle timer and the Apple TV Top Shelf."
+            case .servers: "Add, edit or remove Home Assistant servers."
+            case .diagnostics: "Connection details, dashboard import report and cache tools."
             }
         }
     }
@@ -145,7 +136,7 @@ struct SettingsTabView: View {
                                             HStack(spacing: 12) {
                                                 Image(systemName: category.symbolName)
                                                     .font(.system(size: 19, weight: .semibold))
-                                                    .foregroundStyle(isSelected ? Color.white : category.accent)
+                                                    .foregroundStyle(isSelected ? Color.white : Color.secondary)
                                                     .frame(width: 24)
                                                 Text(sidebarRowTitle(for: category))
                                                     .font(isSelected ? HATypography.tilePrimary.weight(.semibold) : HATypography.tilePrimary)
@@ -217,6 +208,9 @@ struct SettingsTabView: View {
             }
             .task(id: selectedCategory) {
                 if selectedCategory == .appearance {
+                    // Focus moving down the sidebar passes over Appearance; only load once it rests here.
+                    try? await Task.sleep(for: .milliseconds(450))
+                    guard !Task.isCancelled else { return }
                     await store.refreshBackgroundGallery()
                 }
             }
@@ -378,18 +372,18 @@ struct SettingsTabView: View {
 
             HATVSettingsGroup(title: "Dashboard & Typography") {
                 HATVSettingsRow(
-                    title: "Dashboard Rendering Style",
-                    subtitle: "HA Lovelace mirrors your Home Assistant layout; TV Smart Home shows curated living-room cards.",
+                    title: "Dashboard Layout",
+                    subtitle: "HA Layout mirrors your Home Assistant dashboards. TV Layout shows rooms and scenes.",
                     symbolName: "rectangle.3.group.fill",
                     tint: .haPrimary
                 ) {
                     HStack(spacing: 10) {
-                        Button("HA Lovelace") {
+                        Button("HA Layout") {
                             store.setDashboardRenderStyle(.haFaithful)
                         }
                         .buttonStyle(HAPillButtonStyle(isSelected: store.dashboardRenderStyle != .tvCurated, tint: .haPrimary))
 
-                        Button("TV Smart Home") {
+                        Button("TV Layout") {
                             store.setDashboardRenderStyle(.tvCurated)
                         }
                         .buttonStyle(HAPillButtonStyle(isSelected: store.dashboardRenderStyle == .tvCurated, tint: .haPrimary))
@@ -418,7 +412,7 @@ struct SettingsTabView: View {
 
                 HATVSettingsRow(
                     title: "Room / Viewing Profile",
-                    subtitle: "Quickly switch TV room presets (Guest Mode automatically enables View-Only protection).",
+                    subtitle: "Each profile keeps its own dashboard. Guest turns on View-Only.",
                     symbolName: store.activeViewingProfile.symbolName,
                     tint: .haPrimary
                 ) {
@@ -430,6 +424,14 @@ struct SettingsTabView: View {
                             }
                             .buttonStyle(HAPillButtonStyle(isSelected: store.activeViewingProfile == profile, tint: .haPrimary))
                         }
+
+                        Button {
+                            store.bindCurrentDashboardToActiveProfile()
+                            showBanner("\(store.activeViewingProfile.title) now opens \(store.displayTitle(for: store.selectedDashboard)).")
+                        } label: {
+                            Label("Use Current Dashboard", systemImage: "pin.fill")
+                        }
+                        .buttonStyle(HAPillButtonStyle())
                     }
                 }
 
@@ -456,7 +458,7 @@ struct SettingsTabView: View {
             HATVSettingsGroup(title: "Quick Actions") {
                 HATVSettingsRow(
                     title: "Reload Dashboards & Registries",
-                    subtitle: "Refresh Lovelace YAML, themes, areas, labels, and entity metadata from Home Assistant.",
+                    subtitle: "Fetch dashboards, themes, areas and labels from Home Assistant again.",
                     symbolName: "arrow.triangle.2.circlepath",
                     tint: .haSuccess
                 ) {
@@ -495,7 +497,7 @@ struct SettingsTabView: View {
 
                 HATVSettingsRow(
                     title: "Card Liquid Glass Transparency",
-                    subtitle: "Adjust how much of your wallpaper or ambient backdrop frosts through cards.",
+                    subtitle: "How much of the wallpaper shows through cards.",
                     symbolName: "sparkles.rectangle.stack",
                     tint: .haPrimary
                 ) {
@@ -511,7 +513,7 @@ struct SettingsTabView: View {
 
                 HATVSettingsRow(
                     title: "Wallpaper Dimming",
-                    subtitle: "Fine-tune contrast behind dashboard typography.",
+                    subtitle: "Darken the wallpaper so text stays readable.",
                     symbolName: "sun.min.fill",
                     tint: .haActiveAmber
                 ) {
@@ -526,7 +528,7 @@ struct SettingsTabView: View {
 
                 HATVSettingsRow(
                     title: "Columns for “\(store.displayTitle(for: store.selectedDashboard))”",
-                    subtitle: "Override section & masonry column density for the currently active dashboard.",
+                    subtitle: "Number of columns on this dashboard.",
                     symbolName: "rectangle.split.3x1.fill",
                     tint: .haPrimary
                 ) {
@@ -551,7 +553,7 @@ struct SettingsTabView: View {
 
                 HATVSettingsRow(
                     title: "Reset to Match Home Assistant",
-                    subtitle: "Restore default HA server theme, auto columns, and clear local backdrop overrides.",
+                    subtitle: "Use the Home Assistant theme and automatic columns again.",
                     symbolName: "arrow.counterclockwise.circle.fill",
                     tint: .haWarning
                 ) {
@@ -566,7 +568,7 @@ struct SettingsTabView: View {
 
             HATVSettingsGroup(
                 title: "Home Assistant Background & Theme Images",
-                subtitle: "Browse images from your HA Themes, Dashboards, Image Uploads, and Media folders — select any image to apply globally."
+                subtitle: "Images from your Home Assistant themes, dashboards, uploads and media. Pick one to use everywhere."
             ) {
                 // Live Active Backdrop Preview + Quick Actions
                 HStack(spacing: 16) {
@@ -786,11 +788,11 @@ struct SettingsTabView: View {
         return VStack(alignment: .leading, spacing: 24) {
             HATVSettingsGroup(
                 title: "Auto-Generated Security Dashboard",
-                subtitle: "Automatically discovers alarm panels, locks, garage doors, smoke/CO/leak sensors, doors/windows, motion, sirens & cameras."
+                subtitle: "Built from your alarm panels, locks, garage doors, safety sensors, doors, windows, motion and cameras."
             ) {
                 HATVSettingsRow(
                     title: "Show Security Tab in Main Menu",
-                    subtitle: "Places the live Security Command Center right next to Cameras.",
+                    subtitle: "Adds Security to the main menu, next to Cameras.",
                     symbolName: "shield.lefthalf.filled",
                     tint: secConfig.isEnabled ? .haSuccess : .secondary
                 ) {
@@ -820,7 +822,7 @@ struct SettingsTabView: View {
 
                 HATVSettingsRow(
                     title: "Compact Clear Sensors",
-                    subtitle: "Collapse life-safety & door/window grids into a calm green summary bar when everything is clear.",
+                    subtitle: "When everything is clear, show one summary line instead of every sensor.",
                     symbolName: "checkmark.seal.fill",
                     tint: secConfig.collapseClearSensors ? .haSuccess : .secondary
                 ) {
@@ -834,7 +836,7 @@ struct SettingsTabView: View {
             HATVSettingsGroup(title: "Emergency Alerts & Automatic PiP") {
                 HATVSettingsRow(
                     title: "Global Security Alert Banner",
-                    subtitle: "Slides a high-contrast emergency banner over any tab (including Ambient Mode) on smoke, CO, gas, leak, or alarm triggers.",
+                    subtitle: "Shows a banner over any screen on smoke, CO, gas, leak or alarm events.",
                     symbolName: "exclamationmark.shield.fill",
                     tint: secConfig.autoAlertBannerEnabled ? .haError : .secondary
                 ) {
@@ -848,7 +850,7 @@ struct SettingsTabView: View {
 
                 HATVSettingsRow(
                     title: "Auto-Launch Camera PiP Triggers",
-                    subtitle: "Automatically pop up the nearest room camera when critical security events happen.",
+                    subtitle: "Opens the nearest camera when a security event happens.",
                     symbolName: "pip.enter",
                     tint: .haActiveAmber
                 ) {
@@ -876,7 +878,7 @@ struct SettingsTabView: View {
             HATVSettingsGroup(title: "Access & Guest-Room Protection") {
                 HATVSettingsRow(
                     title: "Unlock / Disarm / Garage Policy",
-                    subtitle: "Control how unlocking doors, disarming alarms, and opening garages behave on Apple TV.",
+                    subtitle: "Choose whether this Apple TV can unlock, disarm or open the garage.",
                     symbolName: "lock.open.trianglebadge.exclamationmark.fill",
                     tint: secConfig.actionProtection == .blocked ? .haSuccess : .haWarning
                 ) {
@@ -906,7 +908,7 @@ struct SettingsTabView: View {
 
                 HATVSettingsRow(
                     title: "View-Only / Guest Mode",
-                    subtitle: "Browse dashboards, cameras, and energy freely while blocking all device control actions.",
+                    subtitle: "Everything stays visible, but nothing can be switched or changed.",
                     symbolName: "eye.fill",
                     tint: store.securityViewOnlyMode ? .haWarning : .haPrimary
                 ) {
@@ -963,7 +965,7 @@ struct SettingsTabView: View {
         HATVSettingsGroup(title: "Sample Home Mode") {
             HATVSettingsRow(
                 title: "Exploring Built-In Sample Home",
-                subtitle: "All switches, lights, climate, and timers are simulated locally. Connect your real Home Assistant server anytime.",
+                subtitle: "Everything here is simulated on this Apple TV. Connect your own server whenever you like.",
                 symbolName: "sparkles",
                 tint: .haAccent
             ) {
@@ -984,7 +986,7 @@ struct SettingsTabView: View {
             HATVSettingsGroup(title: "Live Streaming Engine") {
                 HATVSettingsRow(
                     title: "Prefer WebRTC (Sub-Second Latency)",
-                    subtitle: "Uses native LiveKitWebRTC + Metal with automatic HLS fallback.",
+                    subtitle: "Lowest delay. Falls back to HLS when WebRTC isn't available.",
                     symbolName: "bolt.horizontal.fill",
                     tint: .haSuccess
                 ) {
@@ -998,7 +1000,7 @@ struct SettingsTabView: View {
 
                 HATVSettingsRow(
                     title: "Default Camera Card Playback",
-                    subtitle: "Start multi-camera cards in Live Stream or lightweight Snapshot mode.",
+                    subtitle: "How camera cards start: live video or still snapshots.",
                     symbolName: "play.tv.fill",
                     tint: .haPrimary
                 ) {
@@ -1014,7 +1016,7 @@ struct SettingsTabView: View {
 
                 HATVSettingsRow(
                     title: "HLS Resolution Cap",
-                    subtitle: "720p keeps multi-camera walls silky smooth; 1080p maximizes detail.",
+                    subtitle: "720p keeps camera grids smooth. 1080p shows more detail.",
                     symbolName: "sparkles.tv.fill",
                     tint: .haAccent
                 ) {
@@ -1048,7 +1050,7 @@ struct SettingsTabView: View {
             HATVSettingsGroup(title: "Doorbell & Motion PiP Alerts") {
                 HATVSettingsRow(
                     title: "Automatic Picture-in-Picture Alerts",
-                    subtitle: "Slide in a live corner preview whenever a doorbell or motion sensor triggers.",
+                    subtitle: "Shows a corner preview when a doorbell rings or motion is detected.",
                     symbolName: "bell.badge.fill",
                     tint: .haActiveAmber
                 ) {
@@ -1091,7 +1093,7 @@ struct SettingsTabView: View {
             HATVSettingsGroup(title: "OLED Ambient Display") {
                 HATVSettingsRow(
                     title: "Ambient Background Style",
-                    subtitle: "Choose your Home Assistant wallpaper or true #000000 OLED Pure Black with pixel-shift protection.",
+                    subtitle: "Your wallpaper, or pure black with pixel shift for OLED TVs.",
                     symbolName: "moon.stars.fill",
                     tint: .haPrimary
                 ) {
@@ -1118,8 +1120,22 @@ struct SettingsTabView: View {
                 Divider().overlay(Color.white.opacity(0.08))
 
                 HATVSettingsRow(
+                    title: "Show Ambient in Main Menu",
+                    subtitle: "For wall displays. Otherwise start it from the dashboard Options menu.",
+                    symbolName: "sidebar.left",
+                    tint: store.showsAmbientTab ? .haPrimary : .secondary
+                ) {
+                    Button(store.showsAmbientTab ? "Shown" : "Hidden") {
+                        store.setShowsAmbientTab(!store.showsAmbientTab)
+                    }
+                    .buttonStyle(HAPillButtonStyle(isSelected: store.showsAmbientTab, tint: .haPrimary))
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                HATVSettingsRow(
                     title: "Idle Auto-Launch Timer",
-                    subtitle: "Automatically enter OLED-safe Ambient Display after inactivity.",
+                    subtitle: "Start the ambient display after the remote sits idle.",
                     symbolName: "clock.badge.checkmark",
                     tint: .haAccent
                 ) {
@@ -1136,7 +1152,7 @@ struct SettingsTabView: View {
 
             HATVSettingsGroup(
                 title: "What to Show on Ambient Display",
-                subtitle: "Choose which Home Assistant widgets appear on your OLED Ambient screen."
+                subtitle: "Choose what the ambient display shows."
             ) {
                 ambientToggleRow(
                     title: "Date Below Clock",
@@ -1203,7 +1219,7 @@ struct SettingsTabView: View {
             HATVSettingsGroup(title: "Apple TV Home Screen Top Shelf") {
                 HATVSettingsRow(
                     title: "Top Shelf Presentation Style",
-                    subtitle: "Choose between the multi-row quick-access grid or full-bleed cinematic hero carousel.",
+                    subtitle: "A grid of shortcuts, or a full-width carousel.",
                     symbolName: "tv.fill",
                     tint: .haPrimary
                 ) {
@@ -1232,7 +1248,7 @@ struct SettingsTabView: View {
             HATVSettingsGroup(title: "Add Home Assistant Server") {
                 HATVSettingsRow(
                     title: "Connect a New Server",
-                    subtitle: "Pair effortlessly from your iPhone camera via QR code (One-Tap Home Assistant OAuth) or enter URL & token manually.",
+                    subtitle: "Sign in with your iPhone by scanning a code, or enter a URL and token.",
                     symbolName: "qrcode",
                     tint: .haActiveAmber
                 ) {
@@ -1240,14 +1256,14 @@ struct SettingsTabView: View {
                         Button {
                             isPairingViaQR = true
                         } label: {
-                            Label("Pair via iPhone QR", systemImage: "qrcode")
+                            Label("Sign In with iPhone", systemImage: "qrcode")
                         }
                         .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haPrimary))
 
                         Button {
                             isAddingServerManually = true
                         } label: {
-                            Label("Add Manually", systemImage: "plus.circle.fill")
+                            Label("Enter URL and Token", systemImage: "keyboard")
                         }
                         .buttonStyle(HAPillButtonStyle())
                     }
@@ -1296,7 +1312,7 @@ struct SettingsTabView: View {
                         Button {
                             editingProfile = profile
                         } label: {
-                            Label("Edit / Token", systemImage: "key.fill")
+                            Label("Edit Server", systemImage: "pencil")
                         }
                         .buttonStyle(HAPillButtonStyle())
 
@@ -1368,7 +1384,7 @@ struct SettingsTabView: View {
                     HStack(spacing: 10) {
                         Image(systemName: "checkmark.seal.fill")
                             .foregroundStyle(Color.haSuccess)
-                        Text("100% native Home Assistant Lovelace cards detected — full native tvOS fidelity.")
+                        Text("Every card on this dashboard is a built-in Home Assistant card.")
                             .font(HATypography.caption)
                             .foregroundStyle(Color.secondary)
                     }
@@ -1411,7 +1427,7 @@ struct SettingsTabView: View {
             HATVSettingsGroup(title: "Maintenance") {
                 HATVSettingsRow(
                     title: "Cache & Connection Controls",
-                    subtitle: "Clear decoded image cache, reload Lovelace configs, or force WebSocket reconnect.",
+                    subtitle: "Clear cached images, reload dashboards or reconnect.",
                     symbolName: "wrench.and.screwdriver.fill",
                     tint: .haInfo
                 ) {

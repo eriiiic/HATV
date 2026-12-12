@@ -72,12 +72,16 @@ struct RootView: View {
                             }
                         }
 
-                        Tab(AppTab.energy.title, systemImage: AppTab.energy.symbolName, value: .energy) {
-                            EnergyTabView(store: store)
+                        if store.showsEnergyTab {
+                            Tab(AppTab.energy.title, systemImage: AppTab.energy.symbolName, value: .energy) {
+                                EnergyTabView(store: store)
+                            }
                         }
 
-                        Tab(AppTab.ambient.title, systemImage: AppTab.ambient.symbolName, value: .ambient) {
-                            AmbientDisplayView(store: store, isEmbeddedInTab: true)
+                        if store.showsAmbientTab {
+                            Tab(AppTab.ambient.title, systemImage: AppTab.ambient.symbolName, value: .ambient) {
+                                AmbientDisplayView(store: store, isEmbeddedInTab: true)
+                            }
                         }
 
                         Tab(AppTab.assist.title, systemImage: AppTab.assist.symbolName, value: .assist) {
@@ -99,6 +103,28 @@ struct RootView: View {
                     .tabViewStyle(.sidebarAdaptable)
                     .disabled(store.isAppLocked || store.pendingPINServiceAction != nil)
                 }
+            }
+
+            // Connection state for every tab. Dashboards shows its own pill in the top bar; other tabs would
+            // otherwise show stale states with no warning. Not focusable, so it never steals Siri Remote focus.
+            if store.phase == .ready, !store.isDemoMode, !store.connectionStatus.isConnected,
+               store.selectedTab != .dashboards, store.activeOverlay == nil, !store.isAppLocked {
+                VStack {
+                    Spacer(minLength: 0)
+                    HStack {
+                        HATVStatusPill(
+                            title: store.connectionStatus.label,
+                            symbolName: "arrow.triangle.2.circlepath",
+                            tint: .haWarning
+                        )
+                        .accessibilityLabel("Connection: \(store.connectionStatus.label)")
+                        Spacer(minLength: 0)
+                    }
+                }
+                .padding(.horizontal, HATVMetrics.screenHorizontalPadding)
+                .padding(.bottom, 36)
+                .allowsHitTesting(false)
+                .zIndex(80)
             }
 
             // The animated containers stay mounted so insertion *and* removal animate (an `.animation`

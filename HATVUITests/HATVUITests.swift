@@ -16,8 +16,8 @@ final class HATVUITests: XCTestCase {
         remote.press(.right)
         remote.press(.left)
 
-        // If unconfigured (Onboarding), verify Manual Setup opens and dismisses cleanly with Siri Remote Menu/Back
-        let manualButton = app.buttons["Manual Setup"]
+        // If unconfigured (Onboarding), verify manual entry opens and dismisses cleanly with Siri Remote Menu/Back
+        let manualButton = app.buttons["Enter URL and Token"]
         if manualButton.waitForExistence(timeout: 2), manualButton.hasFocus || manualButton.isHittable {
             XCTAssertTrue(app.staticTexts["Home Assistant"].exists)
         }

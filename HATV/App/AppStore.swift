@@ -119,7 +119,10 @@ final class AppStore {
     /// re-render on any change; views that need specific entities should call `entity(for:)`, which only
     /// re-renders them when those entities change.
     var entities: [String: HAEntitySnapshot] = [:] {
-        didSet { syncEntityObservationBoxes() }
+        didSet {
+            syncEntityObservationBoxes()
+            refreshEnergySensorPresenceIfNeeded()
+        }
     }
     var entitiesRevision: Int = 1
     var areas: [HAArea] = [] {
@@ -168,6 +171,7 @@ final class AppStore {
     var ambientShowTimers: Bool = true
     var ambientShowNowPlaying: Bool = true
     var ambientIdleTimeoutMinutes: Int = 0
+    var showsAmbientTab: Bool = UserDefaults.standard.bool(forKey: AppStore.showAmbientTabDefaultsKey)
     var topShelfDisplayStyle: HATVTopShelfDisplayStyle = .sectioned
     var securityAllowUnlocking: Bool = false
     var securityViewOnlyMode: Bool = false
@@ -194,6 +198,9 @@ final class AppStore {
     var todoCache: [String: [HATodoItem]] = [:]
     var calendarCache: [String: [HACalendarEvent]] = [:]
     var energyPrefs: HAEnergyPrefs?
+    /// True once any energy or power sensor exists. Drives whether Energy appears in the main menu.
+    private(set) var hasEnergySensors = false
+    @ObservationIgnored private var energyScanEntityCount = -1
     var energySeriesCache: [String: [HAHistoryPoint]] = [:]
     var energyPeriodHours: Int = 24
     var isLoadingEnergy = false
@@ -601,6 +608,17 @@ final class AppStore {
         let box = EntityObservationBox(snapshot: untrackedEntities[id])
         entityBoxes[id] = box
         return box.snapshot
+    }
+
+    /// Re-scans for energy / power sensors only when the entity set grows or shrinks, so live state
+    /// updates (same entity count) never pay for a full scan or re-render the main menu.
+    private func refreshEnergySensorPresenceIfNeeded() {
+        guard entities.count != energyScanEntityCount else { return }
+        energyScanEntityCount = entities.count
+        let found = entities.values.contains {
+            $0.domain == .sensor && ["energy", "power"].contains($0.deviceClass ?? "")
+        }
+        if found != hasEnergySensors { hasEnergySensors = found }
     }
 
     private func syncEntityObservationBoxes() {
