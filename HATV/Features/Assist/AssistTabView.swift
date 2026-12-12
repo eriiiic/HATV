@@ -7,6 +7,7 @@ import SwiftUI
 struct AssistTabView: View {
     @Bindable var store: AppStore
     @State private var promptText = ""
+    @FocusState private var isInputFocused: Bool
 
     private let suggestedPrompts = [
         "Turn off all lights",
@@ -22,7 +23,7 @@ struct AssistTabView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Assist")
                             .font(HATypography.pageTitle)
-                        Text("Hold the Siri Remote microphone button while focused on the input field to speak.")
+                        Text("The question field is already selected: hold the Siri Remote mic button and speak.")
                             .font(HATypography.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -131,6 +132,7 @@ struct AssistTabView: View {
                 HStack(spacing: 16) {
                     TextField("Ask Home Assistant (or use Siri Remote dictation)…", text: $promptText)
                         .font(HATypography.body)
+                        .focused($isInputFocused)
                         .onSubmit {
                             submitPrompt()
                         }
@@ -150,6 +152,14 @@ struct AssistTabView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
                 HATVAppBackgroundView(store: store)
+            }
+            // Land on the question field so one hold of the mic button starts dictation.
+            .defaultFocus($isInputFocused, true)
+            .onAppear {
+                isInputFocused = true
+            }
+            .onChange(of: store.selectedTab) { _, newTab in
+                if newTab == .assist { isInputFocused = true }
             }
         }
     }
