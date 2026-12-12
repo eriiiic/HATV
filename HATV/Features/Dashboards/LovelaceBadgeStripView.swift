@@ -12,6 +12,8 @@ struct LovelaceBadgeStripView: View {
     let badges: [LovelaceBadgeConfig]
     @Bindable var store: AppStore
     var alignment: HorizontalAlignment = .center
+    /// Set only on the view's main badge strip: its first badge receives focus from the top bar.
+    var entryFocus: FocusState<Bool>.Binding?
 
     var body: some View {
         let expanded = expandBadges(badges)
@@ -19,6 +21,7 @@ struct LovelaceBadgeStripView: View {
             HAFlowLayout(alignment: alignment, horizontalSpacing: 8, verticalSpacing: 8) {
                 ForEach(expanded) { badge in
                     badgeItem(badge)
+                        .modifier(OptionalFocusedModifier(binding: badge.id == expanded.first?.id ? entryFocus : nil))
                 }
             }
             .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment, vertical: .center))

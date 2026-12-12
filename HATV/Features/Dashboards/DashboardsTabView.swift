@@ -15,8 +15,7 @@ struct DashboardsTabView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \ServerProfile.createdAt) private var serverProfiles: [ServerProfile]
     @Bindable var store: AppStore
-    @Namespace private var dashboardFocusScope
-    @Environment(\.resetFocus) private var resetFocus
+    @FocusState private var dashboardEntryFocused: Bool
 
     var body: some View {
         NavigationStack {
@@ -34,11 +33,11 @@ struct DashboardsTabView: View {
                                 haLovelaceTopBar
                             }
                         }
-                        // Swiping down from the top bar did not reach the cards on device. Send it
-                        // explicitly to the content below, which is the scope's preferred focus.
+                        // Swiping down from the top bar did not reach the cards on a real dashboard.
+                        // Move focus explicitly to the first favourite or view badge below.
                         .onMoveCommand { direction in
                             if direction == .down {
-                                resetFocus(in: dashboardFocusScope)
+                                dashboardEntryFocused = true
                             }
                         }
 
@@ -50,9 +49,8 @@ struct DashboardsTabView: View {
                             activeDashboardBody
                         }
                         .focusSection()
-                        .prefersDefaultFocus(true, in: dashboardFocusScope)
+                        .environment(\.dashboardEntryFocus, $dashboardEntryFocused)
                     }
-                    .focusScope(dashboardFocusScope)
                     .padding(.horizontal, HATVMetrics.screenHorizontalPadding)
                     .padding(.vertical, 24)
                 }

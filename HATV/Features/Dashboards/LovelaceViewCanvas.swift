@@ -11,6 +11,17 @@ import SwiftUI
 struct LovelaceViewCanvas: View {
     let viewConfig: LovelaceViewConfig
     @Bindable var store: AppStore
+    @Environment(\.dashboardEntryFocus) private var entryFocus
+
+    /// The favourites row sits above the canvas on main views and owns the entry point when shown.
+    private var favoritesTakeEntryFocus: Bool {
+        !store.isShowingSubview && !store.favoriteEntityIDs.isEmpty
+    }
+
+    /// Without favourites or view badges, the first card of the first section takes focus from the top bar.
+    private var firstCardTakesEntryFocus: Bool {
+        !favoritesTakeEntryFocus && viewConfig.badges.isEmpty
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -19,8 +30,13 @@ struct LovelaceViewCanvas: View {
             }
 
             if !viewConfig.badges.isEmpty {
-                LovelaceBadgeStripView(badges: viewConfig.badges, store: store)
-                    .focusSection()
+                // With no favourites row above, the first view badge is where Down from the top bar lands.
+                LovelaceBadgeStripView(
+                    badges: viewConfig.badges,
+                    store: store,
+                    entryFocus: favoritesTakeEntryFocus ? nil : entryFocus
+                )
+                .focusSection()
             }
 
             switch viewConfig.layoutKind {
@@ -51,24 +67,30 @@ struct LovelaceViewCanvas: View {
             maxColumns: effectiveMaxColumns
         )
 
+        let firstCardID = firstCardTakesEntryFocus
+            ? sectionRows.first?.first?.section.cards.first(where: {
+                $0.isVisible(using: store.entity(for:), currentUserID: store.currentUserID)
+            })?.id
+            : nil
+
         VStack(alignment: .leading, spacing: 22) {
             ForEach(Array(sectionRows.enumerated()), id: \.offset) { _, row in
-                sectionRowView(row: row, totalColumns: effectiveMaxColumns)
+                sectionRowView(row: row, totalColumns: effectiveMaxColumns, entryCardID: firstCardID)
             }
         }
     }
 
-    private func sectionRowView(row: [LovelaceLayoutEngine.SectionRowItem], totalColumns: Int) -> some View {
+    private func sectionRowView(row: [LovelaceLayoutEngine.SectionRowItem], totalColumns: Int, entryCardID: String?) -> some View {
         HASectionRowLayout(totalColumns: max(1, totalColumns), spacing: 20) {
             ForEach(row) { item in
-                sectionContainer(section: item.section)
+                sectionContainer(section: item.section, entryCardID: entryCardID)
                     .haSectionColumnSpan(item.span)
             }
         }
     }
 
     @ViewBuilder
-    private func sectionContainer(section: LovelaceSectionConfig) -> some View {
+    private func sectionContainer(section: LovelaceSectionConfig, entryCardID: String?) -> some View {
         let visibleCards = section.cards.filter { $0.isVisible(using: store.entity(for:), currentUserID: store.currentUserID) }
         let cardRows = LovelaceLayoutEngine.packSectionCardRows(cards: visibleCards)
 
@@ -85,6 +107,7 @@ struct LovelaceViewCanvas: View {
                     ForEach(cardRow) { entry in
                         LovelaceCardRouterView(card: entry.card, store: store)
                             .frame(maxWidth: .infinity, alignment: .topLeading)
+                            .modifier(OptionalFocusedModifier(binding: entry.card.id == entryCardID ? entryFocus : nil))
                     }
                     // If a single 6-col card sits alone in a 12-col row, preserve its half-section width like HA
                     let rowCols = cardRow.reduce(0) { $0 + $1.columns }
