@@ -652,6 +652,7 @@ public final class LocalPairingServer {
             button, .secondary { display: block; width: 100%; box-sizing: border-box; text-align: center; text-decoration: none; border: 0; border-radius: 14px; padding: 14px; font-size: 16px; font-weight: 700; margin-top: 16px; cursor: pointer; }
             button { background: #009AC7; color: #fff; }
             .secondary { background: rgba(24,188,242,0.14); color: #67d7fa; }
+            .note { font-size: 13px; opacity: 0.75; }
             .pin { display: inline-block; background: rgba(24,188,242,0.18); color: #67d7fa; padding: 4px 10px; border-radius: 999px; font-weight: 700; letter-spacing: 2px; }
             details { margin-top: 22px; border-top: 1px solid rgba(255,255,255,0.12); padding-top: 14px; }
             summary { cursor: pointer; font-weight: 600; color: #9fc5d8; font-size: 14px; }
@@ -661,6 +662,7 @@ public final class LocalPairingServer {
           <div class="card">
             <h1>Home Assistant for Apple TV</h1>
             <p>Confirm PIN <span class="pin">\(escapedPin)</span> matches your TV, then sign in directly with your Home Assistant account — no manual token needed.</p>
+            <p class="note">Only pair on your own home Wi-Fi: this page talks to your Apple TV over your local network without encryption.</p>
             <form method="POST" action="/oauth-start" autocomplete="off">
               <input type="hidden" name="pin" value="\(escapedPin)" />
               <label>Server Name</label>

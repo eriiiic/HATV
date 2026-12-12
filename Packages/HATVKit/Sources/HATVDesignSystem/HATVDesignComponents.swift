@@ -947,10 +947,12 @@ public struct HATVSettingsSidebarButtonStyle: ButtonStyle {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .contentShape(shape)
+            // Only the focused / selected row floats as glass; idle rows stay plain list content,
+            // so a long sidebar isn't a stack of separate glass sampling regions.
             .glassEffect(
                 (isFocused || isSelected)
                     ? .regular.tint(accent).interactive()
-                    : .regular.interactive(),
+                    : .identity,
                 in: shape
             )
             .overlay {

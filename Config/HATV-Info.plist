@@ -45,9 +45,9 @@
 		<string>_home-assistant._tcp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>Required by the embedded WebRTC media framework used to view live Home Assistant security camera streams on Apple TV; HATV does not capture local camera video.</string>
+	<string>HATV never uses a camera. This permission is only declared because the bundled WebRTC framework, used to play your Home Assistant camera streams, includes camera code.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Required by the embedded WebRTC media framework used for live Home Assistant camera streams and optional intercom/voice features on Apple TV.</string>
+	<string>HATV never records audio. This permission is only declared because the bundled WebRTC framework, used to play your Home Assistant camera streams, includes microphone code.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>HATV uses your local network to discover Home Assistant servers via Bonjour, connect locally, and pair from your iPhone.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>

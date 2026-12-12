@@ -106,114 +106,117 @@ struct CameraFullScreenView: View {
             if showHUD {
                 VStack {
                     // Top bar — Floating Liquid Glass HUD
-                    HStack(spacing: 16) {
-                        HATVGlassBar(cornerRadius: 28, paddingHorizontal: 22, paddingVertical: 14) {
-                            HStack(spacing: 12) {
-                                let isLiveOK = (shouldUseWebRTC && webrtcState == .connected) || (!shouldUseWebRTC && streamError == nil)
-                                Circle()
-                                    .fill(isLiveOK ? Color.haSuccess : Color.haAccent)
-                                    .frame(width: 11, height: 11)
+                    // One container for the whole HUD: the title pill and the buttons share a glass sampling region.
+                    GlassEffectContainer(spacing: 14) {
+                        HStack(spacing: 16) {
+                            HATVGlassBar(cornerRadius: 28, paddingHorizontal: 22, paddingVertical: 14) {
+                                HStack(spacing: 12) {
+                                    let isLiveOK = (shouldUseWebRTC && webrtcState == .connected) || (!shouldUseWebRTC && streamError == nil)
+                                    Circle()
+                                        .fill(isLiveOK ? Color.haSuccess : Color.haAccent)
+                                        .frame(width: 11, height: 11)
 
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(currentCamera?.friendlyName ?? currentEntityID)
-                                        .font(HATypography.sectionTitle)
-                                        .foregroundStyle(Color.white)
-                                    let protocolLabel: String = {
-                                        if shouldUseWebRTC {
-                                            return webrtcState == .connected ? "Live WebRTC" : "Connecting WebRTC…"
-                                        }
-                                        return streamError == nil ? "Live HLS" : "Live Snapshot (2s)"
-                                    }()
-                                    Text([
-                                        store.areaName(for: currentEntityID),
-                                        protocolLabel,
-                                        isAutoCycling ? "Patrol Active" : nil,
-                                    ].compactMap { $0 }.joined(separator: " · "))
-                                        .font(HATypography.caption)
-                                        .foregroundStyle(Color.white.opacity(0.75))
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(currentCamera?.friendlyName ?? currentEntityID)
+                                            .font(HATypography.sectionTitle)
+                                            .foregroundStyle(Color.white)
+                                        let protocolLabel: String = {
+                                            if shouldUseWebRTC {
+                                                return webrtcState == .connected ? "Live WebRTC" : "Connecting WebRTC…"
+                                            }
+                                            return streamError == nil ? "Live HLS" : "Live Snapshot (2s)"
+                                        }()
+                                        Text([
+                                            store.areaName(for: currentEntityID),
+                                            protocolLabel,
+                                            isAutoCycling ? "Patrol Active" : nil,
+                                        ].compactMap { $0 }.joined(separator: " · "))
+                                            .font(HATypography.caption)
+                                            .foregroundStyle(Color.white.opacity(0.75))
+                                    }
                                 }
                             }
-                        }
 
-                        Spacer()
+                            Spacer()
 
-                        GlassEffectContainer(spacing: 14) {
-                            HStack(spacing: 14) {
-                                if streamError == nil {
-                                    Button {
-                                        bumpHUDActivity()
-                                        isMuted.toggle()
-                                        player?.isMuted = isMuted
-                                    } label: {
-                                        Image(systemName: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                                    }
-                                    .buttonStyle(HATVGlassIconButtonStyle(isSelected: !isMuted, tint: .haAccent, size: 64))
-                                    .accessibilityLabel(isMuted ? "Unmute Audio" : "Mute Audio")
-                                }
-
-                                if presentation.cameraIDs.count > 1 {
-                                    Button {
-                                        let ids = presentation.cameraIDs
-                                        store.activeOverlay = nil
-                                        Task { @MainActor in
-                                            try? await Task.sleep(for: .milliseconds(400))
-                                            store.presentMosaic(cameraList: ids)
+                            Group {
+                                HStack(spacing: 14) {
+                                    if streamError == nil {
+                                        Button {
+                                            bumpHUDActivity()
+                                            isMuted.toggle()
+                                            player?.isMuted = isMuted
+                                        } label: {
+                                            Image(systemName: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                                         }
-                                    } label: {
-                                        Image(systemName: "square.grid.2x2.fill")
-                                    }
-                                    .buttonStyle(HATVGlassIconButtonStyle(size: 64))
-                                    .accessibilityLabel("Open Camera Mosaic")
-                                }
-
-                                Menu {
-                                    Button {
-                                        bumpHUDActivity()
-                                        store.toggleFavoriteCamera(currentEntityID)
-                                    } label: {
-                                        Label(
-                                            store.favoriteCameraIDs.contains(currentEntityID) ? "Remove from Favorites" : "Add to Favorites",
-                                            systemImage: store.favoriteCameraIDs.contains(currentEntityID) ? "star.slash" : "star.fill"
-                                        )
+                                        .buttonStyle(HATVGlassIconButtonStyle(isSelected: !isMuted, tint: .haAccent, size: 64))
+                                        .accessibilityLabel(isMuted ? "Unmute Audio" : "Mute Audio")
                                     }
 
                                     if presentation.cameraIDs.count > 1 {
                                         Button {
-                                            bumpHUDActivity()
-                                            isAutoCycling.toggle()
+                                            let ids = presentation.cameraIDs
+                                            store.activeOverlay = nil
+                                            Task { @MainActor in
+                                                try? await Task.sleep(for: .milliseconds(400))
+                                                store.presentMosaic(cameraList: ids)
+                                            }
                                         } label: {
-                                            Label(isAutoCycling ? "Stop Patrol Cycle" : "Start Patrol Cycle", systemImage: "repeat")
+                                            Image(systemName: "square.grid.2x2.fill")
                                         }
-
-                                        Divider()
-
-                                        Button {
-                                            bumpHUDActivity()
-                                            stepCamera(by: -1)
-                                        } label: {
-                                            Label("Previous Camera", systemImage: "chevron.left")
-                                        }
-
-                                        Button {
-                                            bumpHUDActivity()
-                                            stepCamera(by: 1)
-                                        } label: {
-                                            Label("Next Camera", systemImage: "chevron.right")
-                                        }
+                                        .buttonStyle(HATVGlassIconButtonStyle(size: 64))
+                                        .accessibilityLabel("Open Camera Mosaic")
                                     }
-                                } label: {
-                                    Image(systemName: "ellipsis")
-                                }
-                                .buttonStyle(HATVGlassIconButtonStyle(isSelected: isAutoCycling, tint: .haPrimary, size: 64))
-                                .accessibilityLabel("Camera Options")
 
-                                Button {
-                                    dismiss()
-                                } label: {
-                                    Image(systemName: "xmark")
+                                    Menu {
+                                        Button {
+                                            bumpHUDActivity()
+                                            store.toggleFavoriteCamera(currentEntityID)
+                                        } label: {
+                                            Label(
+                                                store.favoriteCameraIDs.contains(currentEntityID) ? "Remove from Favorites" : "Add to Favorites",
+                                                systemImage: store.favoriteCameraIDs.contains(currentEntityID) ? "star.slash" : "star.fill"
+                                            )
+                                        }
+
+                                        if presentation.cameraIDs.count > 1 {
+                                            Button {
+                                                bumpHUDActivity()
+                                                isAutoCycling.toggle()
+                                            } label: {
+                                                Label(isAutoCycling ? "Stop Patrol Cycle" : "Start Patrol Cycle", systemImage: "repeat")
+                                            }
+
+                                            Divider()
+
+                                            Button {
+                                                bumpHUDActivity()
+                                                stepCamera(by: -1)
+                                            } label: {
+                                                Label("Previous Camera", systemImage: "chevron.left")
+                                            }
+
+                                            Button {
+                                                bumpHUDActivity()
+                                                stepCamera(by: 1)
+                                            } label: {
+                                                Label("Next Camera", systemImage: "chevron.right")
+                                            }
+                                        }
+                                    } label: {
+                                        Image(systemName: "ellipsis")
+                                    }
+                                    .buttonStyle(HATVGlassIconButtonStyle(isSelected: isAutoCycling, tint: .haPrimary, size: 64))
+                                    .accessibilityLabel("Camera Options")
+
+                                    Button {
+                                        dismiss()
+                                    } label: {
+                                        Image(systemName: "xmark")
+                                    }
+                                    .buttonStyle(HATVGlassIconButtonStyle(size: 64))
+                                    .accessibilityLabel("Close")
                                 }
-                                .buttonStyle(HATVGlassIconButtonStyle(size: 64))
-                                .accessibilityLabel("Close")
                             }
                         }
                     }
