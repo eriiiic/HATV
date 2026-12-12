@@ -132,6 +132,7 @@ struct AdvancedCameraCardView: View {
                                 .font(HATypography.cardTitle)
                                 .foregroundStyle(Color.primary)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.75)
                         }
 
                         Spacer(minLength: 8)
@@ -139,15 +140,28 @@ struct AdvancedCameraCardView: View {
                         Button {
                             globalLiveOverride = !isLiveMode
                         } label: {
-                            Label(isLiveMode ? "Live" : "Snap", systemImage: isLiveMode ? "dot.radiowaves.left.and.right" : "camera.fill")
+                            // Never split a word: show the full label when it fits, otherwise the icon alone.
+                            ViewThatFits(in: .horizontal) {
+                                Label(isLiveMode ? "Live" : "Snap", systemImage: isLiveMode ? "dot.radiowaves.left.and.right" : "camera.fill")
+                                    .lineLimit(1)
+                                    .fixedSize()
+                                Image(systemName: isLiveMode ? "dot.radiowaves.left.and.right" : "camera.fill")
+                            }
                         }
+                        .accessibilityLabel(isLiveMode ? "Live" : "Snapshots")
                         .buttonStyle(HAPillButtonStyle(isSelected: isLiveMode, tint: .haSuccess, cornerRadius: 8))
 
                         Button {
                             store.presentMosaic(cameraList: allEntityIDs)
                         } label: {
-                            Label("Mosaic", systemImage: "square.grid.2x2.fill")
+                            ViewThatFits(in: .horizontal) {
+                                Label("Mosaic", systemImage: "square.grid.2x2.fill")
+                                    .lineLimit(1)
+                                    .fixedSize()
+                                Image(systemName: "square.grid.2x2.fill")
+                            }
                         }
+                        .accessibilityLabel("Mosaic")
                         .buttonStyle(HAPillButtonStyle(tint: .haAccent, cornerRadius: 8))
                     }
                     .padding(.horizontal, 4)

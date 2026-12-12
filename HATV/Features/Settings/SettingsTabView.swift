@@ -454,15 +454,19 @@ struct SettingsTabView: View {
                     symbolName: "playpause.fill",
                     tint: .haAccent
                 ) {
-                    HStack(spacing: 8) {
+                    // Wrap whole pills onto a second row instead of splitting words ("Notificatio/ns").
+                    HAFlowLayout(alignment: .trailing, horizontalSpacing: 8, verticalSpacing: 8) {
                         ForEach(HATVPlayPauseShortcut.allCases) { shortcut in
                             Button(shortcut.title) {
                                 store.setPlayPauseShortcut(shortcut)
                                 showBanner("Play/Pause shortcut set to \(shortcut.title).")
                             }
                             .buttonStyle(HAPillButtonStyle(isSelected: store.playPauseShortcut == shortcut, tint: .haAccent))
+                            .fixedSize()
                         }
                     }
+                    .frame(maxWidth: 620, alignment: .trailing)
+                    .focusSection()
                 }
             }
 

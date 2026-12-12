@@ -622,6 +622,9 @@ public struct HAPillButtonStyle: ButtonStyle {
 
             configuration.label
                 .font(HATypography.captionBold)
+                // A pill never splits a word over two lines; it shrinks a little first.
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
                 .foregroundStyle(isFocused ? Color.white : (isSelected ? resolvedTint : Color.primary))
                 .padding(.horizontal, 15)
                 .padding(.vertical, 10)

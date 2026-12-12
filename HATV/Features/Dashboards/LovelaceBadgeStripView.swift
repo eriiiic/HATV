@@ -107,10 +107,11 @@ struct LovelaceBadgeStripView: View {
                 }
 
                 if texts.label != nil || texts.content != nil {
-                    VStack(alignment: .leading, spacing: 1) {
+                    // Label and value sit on one line so a badge keeps the strip's single-row height.
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
                         if let topLabel = texts.label, !topLabel.isEmpty {
                             Text(topLabel)
-                                .font(HATypography.overline)
+                                .font(HATypography.caption)
                                 .foregroundStyle(Color.secondary)
                                 .lineLimit(1)
                         }
@@ -125,7 +126,7 @@ struct LovelaceBadgeStripView: View {
             }
             .padding(.leading, (badge.showIcon && avatarSource != nil) ? 5 : 12)
             .padding(.trailing, (texts.label == nil && texts.content == nil) ? 10 : 12)
-            .padding(.vertical, texts.label != nil ? 5 : 7)
+            .padding(.vertical, 7)
             .frame(minHeight: 36)
         }
         .buttonStyle(HABadgeCapsuleButtonStyle(tint: tint))
@@ -225,7 +226,7 @@ struct LovelaceBadgeStripView: View {
             let main = badge.contentTemplate.flatMap { store.displayTemplateText($0) }
                 ?? badge.name.flatMap { store.displayTemplateText($0) }
                 ?? entity?.formattedState
-            return (top?.isEmpty == true ? nil : top, main?.isEmpty == true ? nil : main)
+            return (Self.visibleBadgeText(top), Self.visibleBadgeText(main))
         }
 
         // 2. Energy total badges (`power-total`, `gas-total`, `water-total`)
@@ -254,6 +255,15 @@ struct LovelaceBadgeStripView: View {
             return (nil, resolvedName)
         }
         return (nil, nil)
+    }
+
+    /// Template results such as `false`, `None` or an empty string mean "nothing to show", not text.
+    static func visibleBadgeText(_ text: String?) -> String? {
+        guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        switch trimmed.lowercased() {
+        case "false", "none", "null", "undefined", "unknown", "unavailable": return nil
+        default: return trimmed
+        }
     }
 
     private func formatStateContent(badge: LovelaceBadgeConfig, entity: HAEntitySnapshot?) -> String? {
