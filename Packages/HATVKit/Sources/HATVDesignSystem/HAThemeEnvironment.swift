@@ -11,6 +11,8 @@ public struct HAThemeConfiguration: Equatable, Sendable {
     public let textScale: HATVTextScalePreset
     public let cardGlassOpacityOverride: Double?
     public let wallpaperDimming: Double
+    /// Resolved card style (Settings › Appearance › Card Style). Light cards get dark text.
+    public let lightCards: Bool
 
     public init(
         backgroundPreset: HATVBackgroundPreset = .haDefault,
@@ -18,7 +20,8 @@ public struct HAThemeConfiguration: Equatable, Sendable {
         serverTheme: HAServerTheme? = nil,
         textScale: HATVTextScalePreset = .standard,
         cardGlassOpacityOverride: Double? = nil,
-        wallpaperDimming: Double = 0.14
+        wallpaperDimming: Double = 0.14,
+        lightCards: Bool = false
     ) {
         self.backgroundPreset = backgroundPreset
         self.colorPreset = colorPreset
@@ -26,7 +29,14 @@ public struct HAThemeConfiguration: Equatable, Sendable {
         self.textScale = textScale
         self.cardGlassOpacityOverride = cardGlassOpacityOverride
         self.wallpaperDimming = wallpaperDimming
+        self.lightCards = lightCards
     }
+
+    /// Color scheme for content drawn on a card, so `.primary` / `.secondary` text stays readable.
+    public var cardColorScheme: ColorScheme { lightCards ? .light : .dark }
+
+    /// Base color of card hairline borders: white on dark cards, black on light cards.
+    public var cardBorderBaseColor: Color { lightCards ? .black : .white }
 
     public var primaryBackgroundColor: Color? {
         guard backgroundPreset == .haDefault else { return nil }
@@ -47,6 +57,14 @@ public struct HAThemeConfiguration: Equatable, Sendable {
     }
 
     public var cardSurfaceColor: Color {
+        if lightCards {
+            if let rawCard = serverTheme?.cardBackgroundColor,
+               let lum = HAEntityColor.relativeLuminance(of: rawCard), lum > 0.55,
+               let parsed = HAEntityColor.resolveLovelaceColor(rawCard) {
+                return parsed
+            }
+            return Color(red: 0.965, green: 0.965, blue: 0.972)
+        }
         if let rawCard = serverTheme?.cardBackgroundColor,
            let parsed = HAEntityColor.resolveLovelaceColor(rawCard) {
             if let lum = HAEntityColor.relativeLuminance(of: rawCard), lum > 0.55 {

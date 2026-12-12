@@ -454,15 +454,19 @@ struct SettingsTabView: View {
                     symbolName: "playpause.fill",
                     tint: .haAccent
                 ) {
-                    HStack(spacing: 8) {
+                    // Wrap whole pills onto a second row instead of splitting words ("Notificatio/ns").
+                    HAFlowLayout(alignment: .trailing, horizontalSpacing: 8, verticalSpacing: 8) {
                         ForEach(HATVPlayPauseShortcut.allCases) { shortcut in
                             Button(shortcut.title) {
                                 store.setPlayPauseShortcut(shortcut)
                                 showBanner("Play/Pause shortcut set to \(shortcut.title).")
                             }
                             .buttonStyle(HAPillButtonStyle(isSelected: store.playPauseShortcut == shortcut, tint: .haAccent))
+                            .fixedSize()
                         }
                     }
+                    .frame(maxWidth: 620, alignment: .trailing)
+                    .focusSection()
                 }
             }
 
@@ -502,6 +506,28 @@ struct SettingsTabView: View {
                         Label("Open Theme Picker", systemImage: "paintbrush.fill")
                     }
                     .buttonStyle(HAPillButtonStyle(isSelected: true, tint: .haAccent))
+                }
+
+                Divider().overlay(Color.white.opacity(0.08))
+
+                HATVSettingsRow(
+                    title: "Card Style",
+                    subtitle: store.cardAppearance == .auto
+                        ? "Auto: light cards on a bright wallpaper, dark cards otherwise. Now \(store.usesLightCards ? "light" : "dark")."
+                        : "Dark or light cards on every dashboard.",
+                    symbolName: "rectangle.on.rectangle",
+                    tint: .haAccent
+                ) {
+                    HStack(spacing: 8) {
+                        ForEach(HATVCardAppearance.allCases) { appearance in
+                            Button(appearance.title) {
+                                store.setCardAppearance(appearance)
+                                showBanner("Card style set to \(appearance.title).")
+                            }
+                            .buttonStyle(HAPillButtonStyle(isSelected: store.cardAppearance == appearance, tint: .haAccent))
+                            .fixedSize()
+                        }
+                    }
                 }
 
                 Divider().overlay(Color.white.opacity(0.08))
@@ -1509,7 +1535,7 @@ struct SettingsTabView: View {
                         .font(.system(size: 22, weight: .semibold))
                         .foregroundStyle(Color.haAccent)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("HATV · Home Assistant Companion for Apple TV")
+                        Text("HASS TV Companion · works with Home Assistant")
                             .font(HATypography.cardTitle)
                         Text("Powered by HAKit, LiveKitWebRTC, SwiftUI tvOS 26 Liquid Glass, and SwiftData.")
                             .font(HATypography.caption)

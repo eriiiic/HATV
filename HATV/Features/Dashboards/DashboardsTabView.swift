@@ -15,6 +15,8 @@ struct DashboardsTabView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \ServerProfile.createdAt) private var serverProfiles: [ServerProfile]
     @Bindable var store: AppStore
+    @Namespace private var dashboardFocusScope
+    @Environment(\.resetFocus) private var resetFocus
 
     var body: some View {
         NavigationStack {
@@ -25,18 +27,32 @@ struct DashboardsTabView: View {
                             .frame(height: 0)
                             .id("dashboard-scroll-top")
 
-                        if store.dashboardRenderStyle == .tvCurated {
-                            tvCuratedTopBar
-                        } else {
-                            haLovelaceTopBar
+                        Group {
+                            if store.dashboardRenderStyle == .tvCurated {
+                                tvCuratedTopBar
+                            } else {
+                                haLovelaceTopBar
+                            }
+                        }
+                        // Swiping down from the top bar did not reach the cards on device. Send it
+                        // explicitly to the content below, which is the scope's preferred focus.
+                        .onMoveCommand { direction in
+                            if direction == .down {
+                                resetFocus(in: dashboardFocusScope)
+                            }
                         }
 
-                        if !store.isShowingSubview {
-                            FavoritesRowView(store: store)
-                        }
+                        VStack(alignment: .leading, spacing: 18) {
+                            if !store.isShowingSubview {
+                                FavoritesRowView(store: store)
+                            }
 
-                        activeDashboardBody
+                            activeDashboardBody
+                        }
+                        .focusSection()
+                        .prefersDefaultFocus(true, in: dashboardFocusScope)
                     }
+                    .focusScope(dashboardFocusScope)
                     .padding(.horizontal, HATVMetrics.screenHorizontalPadding)
                     .padding(.vertical, 24)
                 }

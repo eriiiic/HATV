@@ -72,7 +72,10 @@ struct EnergyTabView: View {
 
         let liveWatts = netLiveGridOrHomeWatts
         let liveConsumers = activeLivePowerConsumers
-        let currency = prefs?.gridCostIDs.first.flatMap { store.entity(for: $0)?.unitOfMeasurement } ?? "$"
+        let currency = Self.currencySymbol(
+            costSensorUnit: prefs?.gridCostIDs.first.flatMap { store.entity(for: $0)?.unitOfMeasurement },
+            configCurrency: store.instanceConfig?.currency
+        )
         let netEnergyCost: Double? = {
             guard let prefs else { return nil }
             let directCost = sumRawResourceSeries(ids: prefs.gridCostIDs + prefs.gasCostIDs + prefs.waterCostIDs, hours: hours)
@@ -605,7 +608,7 @@ struct EnergyTabView: View {
                     let netGrid = gridIn - gridOut
                     let ratio = (gridIn + gridOut) > 0.01 ? (gridOut / (gridIn + gridOut)) : 0
                     miniArcGauge(
-                        valueText: solar > 0.01 ? "\(Int(solarConsumedPct.rounded()))%" : "\(formatKWh(netGrid))",
+                        valueText: solar > 0.01 ? "\(Int(solarConsumedPct.rounded()))%" : "\(formatKWh(netGrid)) kWh",
                         progress: solar > 0.01 ? (solarConsumedPct / 100.0) : min(1, max(0, 1.0 - ratio)),
                         tint: solar > 0.01 ? .haActiveAmber : .haPrimary
                     )
@@ -1107,7 +1110,31 @@ struct EnergyTabView: View {
             .sorted { $0.watts > $1.watts }
     }
 
-    /// Prefers main grid/home power sensor if identifiable, otherwise sums non-diagnostic device power sensors without double-counting whole-home meters.
+    /// A cost sensor's own unit wins (e.g. "EUR" or "€/kWh" → "€"); otherwise the HA config currency; "$" last.
+    static func currencySymbol(costSensorUnit: String?, configCurrency: String?) -> String {
+        let code = costSensorUnit?
+            .split(separator: "/").first
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .flatMap { $0.isEmpty ? nil : $0 }
+            ?? configCurrency
+        guard let code, !code.isEmpty else { return "$" }
+        guard code.count == 3, code.allSatisfy(\.isLetter) else { return code }
+        let locale = Locale(identifier: Locale.identifier(fromComponents: [
+            "language": Locale.current.language.languageCode?.identifier ?? "en",
+            "currency": code.uppercased(),
+        ]))
+        return locale.currencySymbol ?? code.uppercased()
+    }
+
+    /// The live total. A whole-home or grid meter is used when it reads at least the sum of the
+    /// individual consumers; a grid meter at 0 W (e.g. export-only or idle) no longer hides 187 W of devices.
+    static func liveTotalWatts(wholeHomeMeterWatts: [Double], consumerWatts: [Double]) -> Double? {
+        guard !wholeHomeMeterWatts.isEmpty || !consumerWatts.isEmpty else { return nil }
+        let consumerSum = consumerWatts.reduce(0, +)
+        let meterMax = wholeHomeMeterWatts.max() ?? 0
+        return max(meterMax, consumerSum)
+    }
+
     private var netLiveGridOrHomeWatts: Double? {
         let powerSensors = store.entities.values.filter {
             $0.domain == .sensor
@@ -1122,14 +1149,13 @@ struct EnergyTabView: View {
             let lower = (sensor.entityID + " " + sensor.friendlyName).lowercased()
             return lower.contains("grid") || lower.contains("total_power") || lower.contains("home_power") || lower.contains("house_power") || lower.contains("main_power")
         }
-        if let primaryMeter = wholeHomeCandidates.first, let val = primaryMeter.numericState {
-            return val * AppStore.powerToWattsMultiplier(unit: primaryMeter.unitOfMeasurement)
+        let meterWatts = wholeHomeCandidates.compactMap { sensor in
+            sensor.numericState.map { $0 * AppStore.powerToWattsMultiplier(unit: sensor.unitOfMeasurement) }
         }
-
-        return powerSensors.reduce(0.0) { acc, sensor in
-            guard let val = sensor.numericState else { return acc }
-            return acc + (val * AppStore.powerToWattsMultiplier(unit: sensor.unitOfMeasurement))
-        }
+        return Self.liveTotalWatts(
+            wholeHomeMeterWatts: meterWatts,
+            consumerWatts: activeLivePowerConsumers.map(\.watts)
+        )
     }
 
     private func sumKWhSeries(ids: [String], hours: Int) -> Double {

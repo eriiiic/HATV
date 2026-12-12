@@ -769,3 +769,32 @@ public struct HABackgroundImageItem: Identifiable, Equatable, Hashable, Sendable
         self.folderLabel = folderLabel
     }
 }
+
+/// Card surface style chosen in Settings › Appearance. `auto` follows the wallpaper's brightness.
+public enum HATVCardAppearance: String, Codable, CaseIterable, Identifiable, Sendable {
+    case dark
+    case light
+    case auto
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .dark: "Dark"
+        case .light: "Light"
+        case .auto: "Auto"
+        }
+    }
+
+    /// Resolves to light cards or not. `wallpaperLuminance` is the visible (dimmed) wallpaper brightness, 0…1,
+    /// or nil when there is no wallpaper image (the built-in backdrops are all dark).
+    public func usesLightCards(wallpaperLuminance: Double?) -> Bool {
+        switch self {
+        case .dark: false
+        case .light: true
+        case .auto: (wallpaperLuminance ?? 0) >= Self.autoLightThreshold
+        }
+    }
+
+    public static let autoLightThreshold = 0.55
+}

@@ -288,6 +288,9 @@ struct SecurityTabView: View {
             if !snapshot.lifeSafetySensors.isEmpty {
                 lifeSafetySection(snapshot: snapshot, collapseWhenClear: config.collapseClearSensors)
             }
+            if !snapshot.systemHealthSensors.isEmpty {
+                systemHealthSection(snapshot: snapshot)
+            }
         case .perimeter:
             if !snapshot.perimeterOpenings.isEmpty || !snapshot.motionSensors.isEmpty {
                 perimeterSection(snapshot: snapshot, collapseWhenClear: config.collapseClearSensors)
@@ -426,7 +429,7 @@ struct SecurityTabView: View {
                 title: "Life-Safety Sensors",
                 symbol: "smoke.fill",
                 subtitle: allClear
-                    ? "All \(snapshot.lifeSafetySensors.count) smoke, CO, gas, water & tamper sensors clear"
+                    ? "All \(snapshot.lifeSafetySensors.count) smoke, CO, gas and leak sensors clear"
                     : "\(snapshot.activeLifeSafetyAlerts.count) active alert\(snapshot.activeLifeSafetyAlerts.count == 1 ? "" : "s")"
             )
 
@@ -440,7 +443,7 @@ struct SecurityTabView: View {
                             .font(HATypography.cardTitle)
                             .foregroundStyle(Color.white)
                         Spacer()
-                        Text("Smoke · CO · Gas · Leak · Tamper")
+                        Text("Smoke · CO · Gas · Leak")
                             .font(HATypography.caption)
                             .foregroundStyle(Color.secondary)
                     }
@@ -453,6 +456,35 @@ struct SecurityTabView: View {
                 ) {
                     ForEach(snapshot.lifeSafetySensors) { sensor in
                         securitySensorTile(sensor: sensor, alertTint: .haError, clearTint: .haSuccess)
+                    }
+                }
+                .focusSection()
+            }
+        }
+    }
+
+    // MARK: - Section 2b: System (device problem / tamper)
+
+    /// Backups, plugs and hubs report `problem` or `tamper`. They matter, but they aren't hazards,
+    /// so only the ones with a problem are listed; the rest collapse to one line.
+    private func systemHealthSection(snapshot: SecurityDashboardSnapshot) -> some View {
+        let problems = snapshot.activeSystemProblems
+        return VStack(alignment: .leading, spacing: 14) {
+            sectionHeader(
+                title: "System",
+                symbol: "wrench.and.screwdriver.fill",
+                subtitle: problems.isEmpty
+                    ? "No device problems · \(snapshot.systemHealthSensors.count) checked"
+                    : "\(problems.count) device problem\(problems.count == 1 ? "" : "s")"
+            )
+
+            if !problems.isEmpty {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 290, maximum: 420), spacing: 14)],
+                    spacing: 14
+                ) {
+                    ForEach(problems) { sensor in
+                        securitySensorTile(sensor: sensor, alertTint: .haWarning, clearTint: .secondary)
                     }
                 }
                 .focusSection()
@@ -522,10 +554,11 @@ struct SecurityTabView: View {
                     }
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(sensor.friendlyName)
+                    Text(Self.readableName(sensor.friendlyName))
                         .font(HATypography.tilePrimary)
                         .foregroundStyle(Color.white)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
                     Text([store.areaName(for: sensor.entityID), sensor.formattedState].compactMap { $0 }.joined(separator: " · "))
                         .font(HATypography.caption)
                         .foregroundStyle(isAlert ? accent : Color.secondary)
@@ -538,6 +571,12 @@ struct SecurityTabView: View {
             .padding(.vertical, 14)
         }
         .buttonStyle(HAFocusableSurfaceButtonStyle(accent: isAlert ? accent : .haPrimary, cornerRadius: 18, fillOpacity: isAlert ? 0.16 : 0.05))
+    }
+
+    /// Turns entity-style names ("Door_Ch_Bleue_contact") into words ("Door Ch Bleue contact").
+    static func readableName(_ name: String) -> String {
+        guard name.contains("_"), !name.contains(" ") else { return name }
+        return name.replacingOccurrences(of: "_", with: " ")
     }
 
     // MARK: - Section 4: Live Security Cameras

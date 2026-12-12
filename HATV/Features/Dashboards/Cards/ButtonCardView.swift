@@ -164,6 +164,7 @@ struct ButtonCardView: View {
                                 .font(HATypography.cardTitle)
                                 .foregroundStyle(resolveCSSColor(eval.nameColor, fallbackEntity: entity) ?? Color.primary)
                                 .lineLimit(2)
+                                .minimumScaleFactor(0.75)
                             if let resolvedLabel, !resolvedLabel.isEmpty {
                                 Text(resolvedLabel)
                                     .font(HATypography.caption)
@@ -171,13 +172,14 @@ struct ButtonCardView: View {
                                     .lineLimit(2)
                             }
                         }
+                        .layoutPriority(1)
                     }
 
                     if let photoURL {
                         HAAuthenticatedImageView(source: photoURL, store: store) {
                             Color.white.opacity(0.06)
                         }
-                        .frame(maxWidth: 160, minHeight: 46, maxHeight: 50)
+                        .frame(minWidth: 0, maxWidth: 160, minHeight: 46, maxHeight: 50)
                         .clipShape(Capsule())
                         .overlay {
                             Capsule()
@@ -193,6 +195,7 @@ struct ButtonCardView: View {
 
                     if let metric = headerMetric {
                         metricReadoutView(value: metric.value, color: metric.color, sublines: metric.sublines, entity: entity)
+                            .layoutPriority(2)
                     }
                 }
             }
@@ -331,6 +334,7 @@ struct ButtonCardView: View {
                             .fontWeight(.semibold)
                             .foregroundStyle(nameColor)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                     }
                 }
                 .padding(.horizontal, 12)
@@ -366,7 +370,8 @@ struct ButtonCardView: View {
                             Text(resolvedName)
                                 .font(HATypography.tilePrimary)
                                 .foregroundStyle(nameColor)
-                                .lineLimit(1)
+                                .lineLimit(2)
+                                .minimumScaleFactor(0.8)
                         }
                         if let resolvedLabel, !resolvedLabel.isEmpty {
                             Text(resolvedLabel)
@@ -463,6 +468,10 @@ struct ButtonCardView: View {
         }
     }
 
+    static func hasVisibleContent(_ line: String) -> Bool {
+        line.contains { $0.isLetter || $0.isNumber || $0.isSymbol }
+    }
+
     @ViewBuilder
     private func metricReadoutView(
         value: String,
@@ -471,10 +480,12 @@ struct ButtonCardView: View {
         entity: HAEntitySnapshot?
     ) -> some View {
         VStack(alignment: .trailing, spacing: 2) {
+            // A value must never truncate ("10.…"): shrink it instead, and win the width over the title.
             Text(value)
                 .font(HATypography.entityValue)
                 .foregroundStyle(resolveCSSColor(color, fallbackEntity: entity) ?? Color.primary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.5)
 
             ForEach(sublines) { line in
                 HStack(spacing: 4) {
@@ -485,6 +496,7 @@ struct ButtonCardView: View {
                     Text(line.text)
                         .font(HATypography.caption)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
                 .foregroundStyle(resolveCSSColor(line.color, fallbackEntity: entity) ?? Color.secondary)
             }
@@ -519,6 +531,7 @@ struct ButtonCardView: View {
                                 .font(HATypography.caption)
                                 .fontWeight(.medium)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.75)
                         }
                     }
                     .foregroundStyle(fg)
@@ -548,7 +561,8 @@ struct ButtonCardView: View {
                                 .foregroundStyle(resolveCSSColor(col.iconColor, fallbackEntity: entity) ?? Color.haAccent)
                                 .frame(height: 22)
                         }
-                        ForEach(Array(col.lines.dropFirst().enumerated()), id: \.offset) { idx, line in
+                        // Skip punctuation-only lines (an empty precipitation field renders as ".").
+                        ForEach(Array(col.lines.dropFirst().filter(Self.hasVisibleContent).enumerated()), id: \.offset) { idx, line in
                             Text(line)
                                 .font(idx == 0 ? HATypography.callout : HATypography.caption)
                                 .foregroundStyle(idx == 0 ? Color.primary : Color.secondary)

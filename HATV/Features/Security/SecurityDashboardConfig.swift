@@ -24,7 +24,7 @@ enum SecuritySectionKind: String, CaseIterable, Codable, Identifiable, Hashable,
     var subtitle: String {
         switch self {
         case .accessControl: return "Alarm panels, smart locks, garage doors & gates"
-        case .lifeSafety: return "Smoke, CO, gas, water leak, safety & tamper sensors"
+        case .lifeSafety: return "Smoke, CO, gas and water leak sensors, plus device problems"
         case .perimeter: return "Doors, windows, motion & occupancy sensors"
         case .cameras: return "Live security camera wall with 1-tap Mosaic & Patrol"
         case .sirensAndEvents: return "Sirens, security scenes/automations & 24h events"
@@ -107,6 +107,8 @@ struct SecurityDashboardSnapshot {
     let locks: [HAEntitySnapshot]
     let entryCovers: [HAEntitySnapshot]
     let lifeSafetySensors: [HAEntitySnapshot]
+    /// Device health sensors (problem / tamper / safety): backups, plugs, hubs. Not life-safety.
+    let systemHealthSensors: [HAEntitySnapshot]
     let perimeterOpenings: [HAEntitySnapshot]
     let motionSensors: [HAEntitySnapshot]
     let securityCameras: [HAEntitySnapshot]
@@ -115,6 +117,10 @@ struct SecurityDashboardSnapshot {
 
     var activeLifeSafetyAlerts: [HAEntitySnapshot] {
         lifeSafetySensors.filter(\.isActive)
+    }
+
+    var activeSystemProblems: [HAEntitySnapshot] {
+        systemHealthSensors.filter(\.isActive)
     }
 
     var triggeredAlarms: [HAEntitySnapshot] {
@@ -165,8 +171,13 @@ struct SecurityDashboardSnapshot {
 
 /// Pure, deterministic entity classifier powering the auto-generated Security Dashboard.
 enum SecurityDashboardDiscovery {
+    /// Only hazards to people. `problem`, `tamper` and `safety` cover backups, plugs and hubs,
+    /// so they go to the System group instead of inflating "Safety OK" and firing emergency banners.
     private static let lifeSafetyDeviceClasses: Set<String> = [
-        "smoke", "carbon_monoxide", "gas", "moisture", "safety", "problem", "tamper",
+        "smoke", "carbon_monoxide", "gas", "moisture",
+    ]
+    private static let systemHealthDeviceClasses: Set<String> = [
+        "problem", "tamper", "safety",
     ]
     private static let entryCoverDeviceClasses: Set<String> = [
         "garage", "gate", "door",
@@ -180,16 +191,21 @@ enum SecurityDashboardDiscovery {
 
     static func isLifeSafetySensor(_ snap: HAEntitySnapshot) -> Bool {
         guard snap.domain == .binarySensor else { return false }
-        if let dc = snap.deviceClass?.lowercased(), lifeSafetyDeviceClasses.contains(dc) {
-            return true
+        if let dc = snap.deviceClass?.lowercased(), !dc.isEmpty {
+            return lifeSafetyDeviceClasses.contains(dc)
         }
+        // Name matching only when Home Assistant gives no device class.
         let lower = snap.entityID.lowercased()
         return lower.contains("smoke")
             || lower.contains("carbon_monoxide")
             || lower.contains("co_detector")
             || lower.contains("water_leak")
             || lower.contains("gas_leak")
-            || lower.contains("tamper")
+    }
+
+    static func isSystemHealthSensor(_ snap: HAEntitySnapshot) -> Bool {
+        guard snap.domain == .binarySensor, let dc = snap.deviceClass?.lowercased() else { return false }
+        return systemHealthDeviceClasses.contains(dc)
     }
 
     static func isEntryCover(_ snap: HAEntitySnapshot) -> Bool {
@@ -270,6 +286,13 @@ enum SecurityDashboardDiscovery {
                 return $0.friendlyName.localizedCaseInsensitiveCompare($1.friendlyName) == .orderedAscending
             }
 
+        let systemHealthSensors = eligible
+            .filter(isSystemHealthSensor)
+            .sorted {
+                if $0.isActive != $1.isActive { return $0.isActive }
+                return $0.friendlyName.localizedCaseInsensitiveCompare($1.friendlyName) == .orderedAscending
+            }
+
         let perimeterOpenings = eligible
             .filter { !isLifeSafetySensor($0) && isPerimeterOpening($0) }
             .sorted {
@@ -327,6 +350,7 @@ enum SecurityDashboardDiscovery {
             locks: locks,
             entryCovers: entryCovers,
             lifeSafetySensors: lifeSafetySensors,
+            systemHealthSensors: systemHealthSensors,
             perimeterOpenings: perimeterOpenings,
             motionSensors: motionSensors,
             securityCameras: securityCameras,

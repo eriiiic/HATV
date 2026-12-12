@@ -112,8 +112,12 @@ struct RoomTileView: View {
                     Label("\(activeMedia) playing", systemImage: "play.tv.fill")
                         .font(HATypography.captionBold)
                         .foregroundStyle(Color.haMediaPurple)
+                } else if entities.isEmpty {
+                    Text("No devices")
+                        .font(HATypography.tileSecondary)
+                        .foregroundStyle(Color.secondary)
                 } else {
-                    Text("\(entities.count) entities")
+                    Text("\(entities.count) device\(entities.count == 1 ? "" : "s")")
                         .font(HATypography.tileSecondary)
                         .foregroundStyle(Color.secondary)
                 }
@@ -121,6 +125,8 @@ struct RoomTileView: View {
         }
         .padding(HATVMetrics.cardPadding)
         .frame(maxWidth: .infinity, alignment: .topLeading)
+        // Empty rooms stay reachable but step back visually.
+        .opacity(entities.isEmpty ? 0.5 : 1)
     }
 }
 

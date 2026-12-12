@@ -1,8 +1,10 @@
+import CoreGraphics
 import Foundation
 import HATVDesignSystem
 import HATVLovelace
 import HATVModels
 import HATVNetworking
+import UIKit
 
 extension AppStore {
     // MARK: - Appearance, Wallpapers, Camera Performance, PiP & Maintenance
@@ -286,6 +288,59 @@ extension AppStore {
         }
     }
 
+    func setCardAppearance(_ appearance: HATVCardAppearance) {
+        cardAppearance = appearance
+        if let serverID = activeServer?.id {
+            defaults.set(appearance.rawValue, forKey: "hatv.theme.cardAppearance.\(serverID)")
+        }
+    }
+
+    /// True when cards should draw light (Light, or Auto over a bright wallpaper).
+    var usesLightCards: Bool {
+        let visible = wallpaperLuminance.map { $0 * (1 - wallpaperDimming) }
+        return cardAppearance.usesLightCards(wallpaperLuminance: visible)
+    }
+
+    /// Measures the wallpaper's average brightness for the Auto card style.
+    func updateWallpaperLuminance(for source: String?) async {
+        guard let source, !source.isEmpty else {
+            wallpaperLuminance = nil
+            return
+        }
+        guard let image = await fetchAuthenticatedImage(for: source), let cgImage = image.cgImage else {
+            return
+        }
+        // A 16×16 downsample takes a few milliseconds, once per wallpaper change.
+        wallpaperLuminance = Self.averageLuminance(of: cgImage)
+    }
+
+    /// Relative luminance (0…1) of an image, sampled by drawing it into a 16×16 sRGB bitmap.
+    nonisolated static func averageLuminance(of cgImage: CGImage) -> Double? {
+        let side = 16
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn: Bool = pixels.withUnsafeMutableBytes { buffer in
+            guard let context = CGContext(
+                data: buffer.baseAddress,
+                width: side,
+                height: side,
+                bitsPerComponent: 8,
+                bytesPerRow: side * 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.interpolationQuality = .medium
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard drawn else { return nil }
+        var total = 0.0
+        for i in stride(from: 0, to: pixels.count, by: 4) {
+            let r = Double(pixels[i]) / 255, g = Double(pixels[i + 1]) / 255, b = Double(pixels[i + 2]) / 255
+            total += 0.2126 * r + 0.7152 * g + 0.0722 * b
+        }
+        return total / Double(side * side)
+    }
+
     func setWallpaperDimming(_ dimming: Double) {
         wallpaperDimming = min(max(dimming, 0.0), 0.65)
         if let serverID = activeServer?.id {
@@ -341,6 +396,7 @@ extension AppStore {
         setPinnedGlobalWallpaper(nil)
         setCardGlassOpacity(nil)
         setWallpaperDimming(0.14)
+        setCardAppearance(.dark)
         setTextScalePreset(.standard)
     }
 }
