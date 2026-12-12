@@ -114,8 +114,8 @@ enum SampleHomeProvider {
             ]),
             HAEntitySnapshot(entityID: "media_player.apple_tv_living", state: "playing", attributes: [
                 "friendly_name": .string("Living Room Apple TV"),
-                "media_title": .string("Severance · S2 E4"),
-                "media_artist": .string("Apple TV+"),
+                "media_title": .string("The Lighthouse Keepers · S1 E3"),
+                "media_artist": .string("Harbour Lights Studio"),
                 "app_name": .string("TV"),
                 "volume_level": .number(0.45),
             ]),
@@ -216,6 +216,10 @@ enum SampleHomeProvider {
             HAEntitySnapshot(entityID: "scene.goodnight_security", state: "scening", attributes: [
                 "friendly_name": .string("Goodnight & Lock Up"),
             ]),
+            HAEntitySnapshot(entityID: "scene.movie_night", state: "scening", attributes: [
+                "friendly_name": .string("Movie Night"),
+                "icon": .string("mdi:movie-open"),
+            ]),
         ]
         return Dictionary(uniqueKeysWithValues: list.map { ($0.entityID, $0) })
     }
@@ -252,6 +256,31 @@ enum SampleHomeProvider {
                         ]),
                         .object([
                             "type": .string("grid"),
+                            "title": .string("Scenes & Sensors"),
+                            "cards": .array([
+                                .object(["type": .string("button"), "entity": .string("scene.movie_night"), "name": .string("Movie Night"), "tap_action": .object(["action": .string("toggle")])]),
+                                .object(["type": .string("button"), "entity": .string("scene.goodnight_security"), "name": .string("Goodnight"), "tap_action": .object(["action": .string("toggle")])]),
+                                .object([
+                                    "type": .string("entities"),
+                                    "title": .string("Climate Sensors"),
+                                    "entities": .array([
+                                        .string("sensor.living_room_temperature"),
+                                        .string("sensor.living_room_humidity"),
+                                        .string("sensor.kitchen_temperature"),
+                                        .string("sensor.bedroom_temperature"),
+                                    ]),
+                                ]),
+                                .object([
+                                    "type": .string("sensor"),
+                                    "entity": .string("sensor.living_room_temperature"),
+                                    "name": .string("Living Room"),
+                                    "graph": .string("line"),
+                                    "hours_to_show": .number(24),
+                                ]),
+                            ]),
+                        ]),
+                        .object([
+                            "type": .string("grid"),
                             "title": .string("Security & Media"),
                             "cards": .array([
                                 .object(["type": .string("media-control"), "entity": .string("media_player.apple_tv_living")]),
@@ -265,6 +294,28 @@ enum SampleHomeProvider {
             ]),
         ]
         return LovelaceDashboardConfig(json: json)
+    }
+
+    /// Entities pinned to the Favorites row when Sample Home opens.
+    static let favoriteEntityIDs = [
+        "scene.movie_night",
+        "light.living_ceiling",
+        "climate.living_room",
+        "lock.front_door",
+    ]
+
+    /// A smooth, deterministic day curve ending at the current reading, so graphs have something to draw offline.
+    static func makeHistory(current: Double, hours: Int, now: Date = Date()) -> [HAHistoryPoint] {
+        let steps = max(12, min(hours * 4, 96))
+        let span = Double(max(1, hours)) * 3600
+        let amplitude = max(0.6, abs(current) * 0.06)
+        return (0...steps).map { i in
+            let fraction = Double(i) / Double(steps)
+            let phase = fraction * 2 * Double.pi
+            // 0 at both ends, a broad hump mid-period plus a small ripple.
+            let value = current + amplitude * (0.8 * (1 + sin(phase - .pi / 2)) + 0.2 * sin(phase * 3))
+            return HAHistoryPoint(timestamp: now.addingTimeInterval(-span * (1 - fraction)), value: (value * 10).rounded() / 10)
+        }
     }
 
     static func makeWeatherForecast() -> [HAWeatherForecastEntry] {

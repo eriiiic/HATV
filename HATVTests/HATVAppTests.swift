@@ -393,4 +393,45 @@ struct HATVAppTests {
         store.showAllHiddenInTVLayout()
         #expect(store.tvLayoutHiddenIDs.isEmpty)
     }
+
+    @Test("Energy live total never drops below the devices drawing power, and costs use the HA currency")
+    func energyLiveTotalAndCurrency() {
+        // A grid meter stuck at 0 W must not hide 187 W of devices.
+        #expect(EnergyTabView.liveTotalWatts(wholeHomeMeterWatts: [0], consumerWatts: [120, 67]) == 187)
+        #expect(EnergyTabView.liveTotalWatts(wholeHomeMeterWatts: [950], consumerWatts: [120, 67]) == 950)
+        #expect(EnergyTabView.liveTotalWatts(wholeHomeMeterWatts: [], consumerWatts: []) == nil)
+        #expect(EnergyTabView.currencySymbol(costSensorUnit: nil, configCurrency: "EUR") == "€")
+        #expect(EnergyTabView.currencySymbol(costSensorUnit: "EUR/kWh", configCurrency: "USD") == "€")
+        #expect(EnergyTabView.currencySymbol(costSensorUnit: nil, configCurrency: nil) == "$")
+    }
+
+    @Test("Badges hide false/None template results and forecast columns skip punctuation-only lines")
+    func rawValuesStayHidden() {
+        #expect(LovelaceBadgeStripView.visibleBadgeText("false") == nil)
+        #expect(LovelaceBadgeStripView.visibleBadgeText(" None ") == nil)
+        #expect(LovelaceBadgeStripView.visibleBadgeText("") == nil)
+        #expect(LovelaceBadgeStripView.visibleBadgeText("0") == "0")
+        #expect(LovelaceBadgeStripView.visibleBadgeText("117 W") == "117 W")
+        #expect(!ButtonCardView.hasVisibleContent("."))
+        #expect(!ButtonCardView.hasVisibleContent(" · "))
+        #expect(ButtonCardView.hasVisibleContent("0 mm"))
+        #expect(ButtonCardView.hasVisibleContent("6°"))
+    }
+
+    @Test("Card Style persists per server and Auto follows the dimmed wallpaper brightness")
+    func cardStyleAuto() {
+        #expect(!HATVCardAppearance.dark.usesLightCards(wallpaperLuminance: 0.9))
+        #expect(HATVCardAppearance.light.usesLightCards(wallpaperLuminance: nil))
+        #expect(HATVCardAppearance.auto.usesLightCards(wallpaperLuminance: 0.8))
+        #expect(!HATVCardAppearance.auto.usesLightCards(wallpaperLuminance: 0.3))
+        #expect(!HATVCardAppearance.auto.usesLightCards(wallpaperLuminance: nil))
+
+        let store = AppStore()
+        store.cardAppearance = .auto
+        store.wallpaperDimming = 0.14
+        store.wallpaperLuminance = 0.8
+        #expect(store.usesLightCards)
+        store.wallpaperDimming = 0.5
+        #expect(!store.usesLightCards)
+    }
 }

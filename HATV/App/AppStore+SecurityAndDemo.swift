@@ -317,6 +317,8 @@ extension AppStore {
         selectedViewIndex = 0
         subviewIndexStack = []
         weatherForecastCache["weather.home#daily"] = SampleHomeProvider.makeWeatherForecast()
+        // Not persisted: demo mode has no server, so the user's real favourites stay untouched.
+        favoriteEntityIDs = SampleHomeProvider.favoriteEntityIDs
         phase = .ready
     }
 
@@ -327,6 +329,7 @@ extension AppStore {
         floors = []
         labels = []
         lovelaceConfig = nil
+        favoriteEntityIDs = []
         connectionStatus = .disconnected
         phase = .onboarding
     }

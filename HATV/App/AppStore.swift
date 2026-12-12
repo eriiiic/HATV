@@ -2018,6 +2018,13 @@ final class AppStore {
         if !force, (historyCache[key] != nil && isCacheFresh(ttlKey)) || loadingHistoryKeys.contains(key) {
             return
         }
+        if isDemoMode {
+            if let current = entity(for: entityID)?.numericState {
+                historyCache[key] = SampleHomeProvider.makeHistory(current: current, hours: hours)
+                markCacheFresh(ttlKey)
+            }
+            return
+        }
         loadingHistoryKeys.insert(key)
         defer { loadingHistoryKeys.remove(key) }
 

@@ -237,6 +237,14 @@ struct RootView: View {
         }
         .fullScreenCover(item: $store.activeOverlay) { overlay in
             ZStack {
+                // The system cover is see-through glass; this scrim stops the dashboard's
+                // section titles from reading through the sheet.
+                Rectangle()
+                    .fill(.regularMaterial)
+                    .overlay(Color.black.opacity(0.45))
+                    .ignoresSafeArea()
+                    .accessibilityHidden(true)
+
                 Group {
                     switch overlay {
                     case .moreInfo(let presentation):
