@@ -66,6 +66,9 @@ struct DashboardsTabView: View {
                     .font(HATypography.sectionTitle)
                     .lineLimit(1)
             } else if let primaryViews = store.lovelaceConfig?.primaryViews, primaryViews.count > 1 {
+                // Dashboard first, then its views: the current dashboard name stays visible.
+                dashboardSwitcherOrTitle(prominent: false)
+
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(primaryViews, id: \.view.id) { entry in
@@ -97,15 +100,7 @@ struct DashboardsTabView: View {
                     .padding(.vertical, 4)
                 }
             } else {
-                HStack(spacing: 10) {
-                    Image(systemName: HAIconResolver.symbolName(forRawIcon: store.selectedDashboard.icon, fallback: "house.fill"))
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(theme.primaryAccent)
-                        .accessibilityHidden(true)
-                    Text(store.displayTitle(for: store.selectedDashboard))
-                        .font(HATypography.pageTitle)
-                        .lineLimit(1)
-                }
+                dashboardSwitcherOrTitle(prominent: true)
             }
 
             Spacer(minLength: 10)
@@ -144,28 +139,6 @@ struct DashboardsTabView: View {
 
                 GlassEffectContainer(spacing: 12) {
                     HStack(spacing: 12) {
-                        if store.dashboards.count > 1 {
-                            Menu {
-                                ForEach(store.dashboards) { dashboard in
-                                    Button {
-                                        store.setDashboardRenderStyle(.haFaithful)
-                                        Task { await store.selectDashboard(dashboard, persistSelection: true) }
-                                    } label: {
-                                        Label(
-                                            store.displayTitle(for: dashboard),
-                                            systemImage: dashboard.id == store.selectedDashboard.id
-                                                ? "checkmark.circle.fill"
-                                                : HAIconResolver.symbolName(forRawIcon: dashboard.icon)
-                                        )
-                                    }
-                                }
-                            } label: {
-                                Label(store.displayTitle(for: store.selectedDashboard), systemImage: "rectangle.stack.fill")
-                                    .lineLimit(1)
-                            }
-                            .buttonStyle(HATVGlassControlButtonStyle(isSelected: true, tint: theme.primaryAccent, minHeight: 58))
-                        }
-
                         let unreadNotifs = store.activeNotifications.count
                         if unreadNotifs > 0 {
                             Button {
@@ -187,39 +160,21 @@ struct DashboardsTabView: View {
                             }
 
                             Button {
-                                store.activeOverlay = .themePicker
+                                store.activeOverlay = .ambientDisplay
                             } label: {
-                                Label("Theme & Wallpaper (\(themeButtonLabel))", systemImage: "paintbrush.fill")
+                                Label("Start Ambient Display", systemImage: "moon.stars.fill")
                             }
 
                             Button {
                                 store.setDashboardRenderStyle(.tvCurated)
                             } label: {
-                                Label("Switch to TV Smart Home View", systemImage: "appletv.fill")
+                                Label("Use TV Layout", systemImage: "appletv.fill")
                             }
 
                             Button {
                                 Task { await store.reloadMetadataAndClearCaches() }
                             } label: {
                                 Label("Reload Dashboards", systemImage: "arrow.triangle.2.circlepath")
-                            }
-
-                            Section("Viewing Profile (\(store.activeViewingProfile.title))") {
-                                ForEach(HATVViewingProfile.allCases) { profile in
-                                    Button {
-                                        store.selectViewingProfile(profile)
-                                    } label: {
-                                        Label(
-                                            profile.title,
-                                            systemImage: store.activeViewingProfile == profile ? "checkmark.circle.fill" : profile.symbolName
-                                        )
-                                    }
-                                }
-                                Button {
-                                    store.bindCurrentDashboardToActiveProfile()
-                                } label: {
-                                    Label("Pin Current Dashboard to \(store.activeViewingProfile.title)", systemImage: "pin.fill")
-                                }
                             }
                         } label: {
                             Image(systemName: "ellipsis")
@@ -280,18 +235,9 @@ struct DashboardsTabView: View {
                 Button {
                     store.setDashboardRenderStyle(.haFaithful)
                 } label: {
-                    Label("HA Lovelace", systemImage: "rectangle.3.group.fill")
+                    Label("Use HA Layout", systemImage: "rectangle.3.group.fill")
                 }
                 .buttonStyle(HAPillButtonStyle(isSelected: true, tint: theme.primaryAccent))
-
-                Button {
-                    store.activeOverlay = .themePicker
-                } label: {
-                    Label(themeButtonLabel, systemImage: "paintbrush.fill")
-                        .lineLimit(1)
-                }
-                .buttonStyle(HAPillButtonStyle())
-                .accessibilityLabel("Theme, Wallpaper, and Text Size: \(themeButtonLabel)")
             }
         }
         .padding(.top, 4)
@@ -537,11 +483,43 @@ struct DashboardsTabView: View {
         return cards
     }
 
-    private var themeButtonLabel: String {
-        if store.backgroundPreset == .haDefault, let serverTheme = store.effectiveServerTheme {
-            return serverTheme.name
+    /// Current dashboard name. With more than one dashboard it doubles as the switcher, so the name
+    /// and the way to change it are the same control.
+    @ViewBuilder
+    private func dashboardSwitcherOrTitle(prominent: Bool) -> some View {
+        let currentTitle = store.displayTitle(for: store.selectedDashboard)
+        if store.dashboards.count > 1 {
+            Menu {
+                ForEach(store.dashboards) { dashboard in
+                    Button {
+                        store.setDashboardRenderStyle(.haFaithful)
+                        Task { await store.selectDashboard(dashboard, persistSelection: true) }
+                    } label: {
+                        Label(
+                            store.displayTitle(for: dashboard),
+                            systemImage: dashboard.id == store.selectedDashboard.id
+                                ? "checkmark.circle.fill"
+                                : HAIconResolver.symbolName(forRawIcon: dashboard.icon)
+                        )
+                    }
+                }
+            } label: {
+                Label(currentTitle, systemImage: "rectangle.stack.fill")
+                    .lineLimit(1)
+            }
+            .buttonStyle(HATVGlassControlButtonStyle(isSelected: true, tint: theme.primaryAccent, minHeight: 58))
+            .accessibilityLabel("Dashboard: \(currentTitle). Switch dashboard")
+        } else {
+            HStack(spacing: 10) {
+                Image(systemName: HAIconResolver.symbolName(forRawIcon: store.selectedDashboard.icon, fallback: "house.fill"))
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(theme.primaryAccent)
+                    .accessibilityHidden(true)
+                Text(currentTitle)
+                    .font(prominent ? HATypography.pageTitle : HATypography.sectionTitle)
+                    .lineLimit(1)
+            }
         }
-        return store.backgroundPreset.shortTitle
     }
 
     private func viewTabLabel(for view: LovelaceViewConfig) -> String {

@@ -331,4 +331,23 @@ struct HATVAppTests {
         store.setAssistTTSEnabled(false)
         #expect(!store.assistTTSEnabled)
     }
+
+    @Test("Energy appears in the main menu only when energy or power sensors exist")
+    func energyTabVisibilityFollowsSensors() {
+        let store = AppStore()
+        store.entities = [
+            "light.lamp": HAEntitySnapshot(entityID: "light.lamp", state: "on"),
+        ]
+        #expect(!store.showsEnergyTab)
+
+        store.entities["sensor.house_power"] = HAEntitySnapshot(
+            entityID: "sensor.house_power",
+            state: "420",
+            attributes: ["device_class": .string("power")]
+        )
+        #expect(store.showsEnergyTab)
+
+        store.entities = [:]
+        #expect(!store.showsEnergyTab)
+    }
 }

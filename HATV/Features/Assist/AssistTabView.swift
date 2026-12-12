@@ -86,7 +86,7 @@ struct AssistTabView: View {
                                             Button {
                                                 Task { await store.sendAssistPrompt(suggestion) }
                                             } label: {
-                                                Label(suggestion, systemImage: "sparkles")
+                                                Text(suggestion)
                                                     .frame(maxWidth: .infinity)
                                             }
                                             .buttonStyle(HATVGlassControlButtonStyle(minHeight: 68))
