@@ -173,6 +173,10 @@ final class AppStore {
     var ambientIdleTimeoutMinutes: Int = 0
     /// Ordered favourite entities (scenes, scripts, lights, switches…) for the Favorites row and Top Shelf.
     var favoriteEntityIDs: [String] = []
+    /// TV Layout arrangement chosen on this Apple TV: room and scene order, and items hidden from it.
+    var tvLayoutAreaOrder: [String] = []
+    var tvLayoutSceneOrder: [String] = []
+    var tvLayoutHiddenIDs: Set<String> = []
     var showsAmbientTab: Bool = UserDefaults.standard.bool(forKey: AppStore.showAmbientTabDefaultsKey)
     var topShelfDisplayStyle: HATVTopShelfDisplayStyle = .sectioned
     var securityAllowUnlocking: Bool = false
@@ -1122,6 +1126,9 @@ final class AppStore {
             "hatv.cameras.hidden.",
             "hatv.cameras.order.",
             "hatv.favorites.entities.",
+            "hatv.tvlayout.areaOrder.",
+            "hatv.tvlayout.sceneOrder.",
+            "hatv.tvlayout.hidden.",
             "hatv.cameras.mosaic.",
             "hatv.dashboard.style.",
             "hatv.dashboard.selected.",
@@ -1166,6 +1173,9 @@ final class AppStore {
         hiddenCameraIDs = Set(hidden)
         orderedCameraIDs = defaults.stringArray(forKey: "hatv.cameras.order.\(serverID)") ?? []
         favoriteEntityIDs = defaults.stringArray(forKey: AppStore.favoriteEntitiesKeyPrefix + serverID) ?? []
+        tvLayoutAreaOrder = defaults.stringArray(forKey: "hatv.tvlayout.areaOrder.\(serverID)") ?? []
+        tvLayoutSceneOrder = defaults.stringArray(forKey: "hatv.tvlayout.sceneOrder.\(serverID)") ?? []
+        tvLayoutHiddenIDs = Set(defaults.stringArray(forKey: "hatv.tvlayout.hidden.\(serverID)") ?? [])
         if let mosaicRaw = defaults.string(forKey: "hatv.cameras.mosaic.\(serverID)") {
             preferredMosaicLayout = CameraMosaicLayout(rawValue: mosaicRaw)
         } else {
