@@ -26,7 +26,13 @@ enum TopShelfRenderer {
         let quickSection = TVTopShelfItemCollection(items: quickAccessItems(from: snapshot, keepingFiles: &generatedFiles))
         quickSection.title = "Home Assistant"
 
-        var sections: [TVTopShelfItemCollection<TVTopShelfSectionedItem>] = [quickSection]
+        var sections: [TVTopShelfItemCollection<TVTopShelfSectionedItem>] = []
+        if let snapshot, !snapshot.favoriteScenes.isEmpty {
+            let sceneSection = TVTopShelfItemCollection(items: sceneItems(from: snapshot, keepingFiles: &generatedFiles))
+            sceneSection.title = "Favorite Scenes"
+            sections.append(sceneSection)
+        }
+        sections.append(quickSection)
 
         if let snapshot, !snapshot.favoriteCameras.isEmpty {
             let cameraSection = TVTopShelfItemCollection(items: cameraItems(from: snapshot, keepingFiles: &generatedFiles))
@@ -175,6 +181,27 @@ enum TopShelfRenderer {
         ]
 
         return specs.map { makeItem($0, keepingFiles: &keepingFiles) }
+    }
+
+    private static func sceneItems(
+        from snapshot: HATVTopShelfSnapshot,
+        keepingFiles: inout Set<String>
+    ) -> [TVTopShelfSectionedItem] {
+        snapshot.favoriteScenes.prefix(6).map { scene in
+            let isScript = scene.entityID.hasPrefix("script.")
+            return makeItem(
+                CardSpec(
+                    id: "scene-\(scene.entityID)",
+                    eyebrow: isScript ? "SCRIPT" : "SCENE",
+                    title: scene.title,
+                    subtitle: "Select to run",
+                    symbolName: isScript ? "play.circle.fill" : "theatermasks.fill",
+                    accent: UIColor(red: 1.0, green: 0.75, blue: 0.03, alpha: 1),
+                    deepLink: .runScene(entityID: scene.entityID)
+                ),
+                keepingFiles: &keepingFiles
+            )
+        }
     }
 
     private static func cameraItems(

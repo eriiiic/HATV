@@ -219,10 +219,14 @@ struct HATVKitTests {
             .assist,
             .camera(entityID: "camera.front_door"),
             .area(areaID: "living_room"),
+            .runScene(entityID: "scene.movie_time"),
+            .runScene(entityID: "script.goodnight"),
         ]
         for link in links {
             #expect(HATVDeepLink(url: link.url) == link)
         }
+        // Only scenes and scripts may be run from a URL.
+        #expect(HATVDeepLink(url: URL(string: "hatv://scene?entity_id=lock.front_door")!) == nil)
     }
 
     @Test("Lovelace background extractor and complete Mushroom/Native card catalog resolve accurately")

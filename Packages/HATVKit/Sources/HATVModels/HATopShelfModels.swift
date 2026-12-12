@@ -20,6 +20,19 @@ public struct HATVTopShelfCameraItem: Codable, Identifiable, Equatable, Hashable
     }
 }
 
+/// A favourite scene or script the user can run straight from the Apple TV Top Shelf.
+public struct HATVTopShelfSceneItem: Codable, Identifiable, Equatable, Hashable, Sendable {
+    public let entityID: String
+    public let title: String
+
+    public var id: String { entityID }
+
+    public init(entityID: String, title: String) {
+        self.entityID = entityID
+        self.title = title
+    }
+}
+
 public enum HATVTopShelfDisplayStyle: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
     case sectioned
     case carousel
@@ -40,6 +53,7 @@ public struct HATVTopShelfSnapshot: Codable, Equatable, Sendable {
     public let activeMediaCount: Int
     public let totalCamerasCount: Int
     public let favoriteCameras: [HATVTopShelfCameraItem]
+    public let favoriteScenes: [HATVTopShelfSceneItem]
     public let displayStyle: HATVTopShelfDisplayStyle
     public let thumbnailRevision: Int
     public let updatedAt: Date
@@ -52,6 +66,7 @@ public struct HATVTopShelfSnapshot: Codable, Equatable, Sendable {
         activeMediaCount: Int,
         totalCamerasCount: Int,
         favoriteCameras: [HATVTopShelfCameraItem],
+        favoriteScenes: [HATVTopShelfSceneItem] = [],
         displayStyle: HATVTopShelfDisplayStyle = .sectioned,
         thumbnailRevision: Int = 0,
         updatedAt: Date = .now
@@ -63,6 +78,7 @@ public struct HATVTopShelfSnapshot: Codable, Equatable, Sendable {
         self.activeMediaCount = activeMediaCount
         self.totalCamerasCount = totalCamerasCount
         self.favoriteCameras = favoriteCameras
+        self.favoriteScenes = favoriteScenes
         self.displayStyle = displayStyle
         self.thumbnailRevision = thumbnailRevision
         self.updatedAt = updatedAt
@@ -70,7 +86,7 @@ public struct HATVTopShelfSnapshot: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case locationName, dashboardTitle, lightsOnCount, activeClimateCount, activeMediaCount
-        case totalCamerasCount, favoriteCameras, displayStyle, thumbnailRevision, updatedAt
+        case totalCamerasCount, favoriteCameras, favoriteScenes, displayStyle, thumbnailRevision, updatedAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -82,6 +98,7 @@ public struct HATVTopShelfSnapshot: Codable, Equatable, Sendable {
         activeMediaCount = try c.decode(Int.self, forKey: .activeMediaCount)
         totalCamerasCount = try c.decode(Int.self, forKey: .totalCamerasCount)
         favoriteCameras = try c.decode([HATVTopShelfCameraItem].self, forKey: .favoriteCameras)
+        favoriteScenes = try c.decodeIfPresent([HATVTopShelfSceneItem].self, forKey: .favoriteScenes) ?? []
         displayStyle = try c.decodeIfPresent(HATVTopShelfDisplayStyle.self, forKey: .displayStyle) ?? .sectioned
         thumbnailRevision = try c.decodeIfPresent(Int.self, forKey: .thumbnailRevision) ?? 0
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? .now
@@ -95,6 +112,7 @@ public struct HATVTopShelfSnapshot: Codable, Equatable, Sendable {
             && lhs.activeMediaCount == rhs.activeMediaCount
             && lhs.totalCamerasCount == rhs.totalCamerasCount
             && lhs.favoriteCameras == rhs.favoriteCameras
+            && lhs.favoriteScenes == rhs.favoriteScenes
             && lhs.displayStyle == rhs.displayStyle
             && lhs.thumbnailRevision == rhs.thumbnailRevision
     }
@@ -109,6 +127,8 @@ public enum HATVDeepLink: Equatable, Hashable, Sendable {
     case ambient
     case camera(entityID: String)
     case area(areaID: String)
+    /// Runs a favourite scene or script. The app only honours it for entities in the user's favourites.
+    case runScene(entityID: String)
 
     public init?(url: URL) {
         guard url.scheme?.caseInsensitiveCompare(HATVTopShelfConstants.urlScheme) == .orderedSame else {
@@ -140,6 +160,10 @@ public enum HATVDeepLink: Equatable, Hashable, Sendable {
             self = .assist
         case "ambient":
             self = .ambient
+        case "scene":
+            guard let entityID = queryValue("entity_id"),
+                  entityID.hasPrefix("scene.") || entityID.hasPrefix("script.") else { return nil }
+            self = .runScene(entityID: entityID)
         default:
             return nil
         }
@@ -167,6 +191,9 @@ public enum HATVDeepLink: Equatable, Hashable, Sendable {
         case .area(let areaID):
             components.host = "area"
             components.queryItems = [URLQueryItem(name: "area_id", value: areaID)]
+        case .runScene(let entityID):
+            components.host = "scene"
+            components.queryItems = [URLQueryItem(name: "entity_id", value: entityID)]
         }
         return components.url ?? URL(string: "\(HATVTopShelfConstants.urlScheme)://dashboards")!
     }

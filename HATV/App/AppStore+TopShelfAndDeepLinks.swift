@@ -59,6 +59,13 @@ extension AppStore {
             selectedTab = .assist
         case .ambient:
             activeOverlay = .ambientDisplay
+        case .runScene(let entityID):
+            // Any app can open an hatv:// URL, so only run scenes and scripts the user favourited.
+            selectedTab = .dashboards
+            guard isFavoriteEntity(entityID) else { return }
+            // On a cold launch from Top Shelf, states may not have loaded yet, so call the service directly.
+            let domain = entityID.hasPrefix("script.") ? "script" : "scene"
+            Task { await callService(domain: domain, service: "turn_on", entityIDs: [entityID]) }
         }
     }
 
@@ -88,6 +95,9 @@ extension AppStore {
                     title: cam.friendlyName,
                     areaName: areaName(for: cam.entityID)
                 )
+            },
+            favoriteScenes: favoriteSceneEntityIDs.prefix(6).map { id in
+                HATVTopShelfSceneItem(entityID: id, title: entity(for: id)?.friendlyName ?? id)
             },
             displayStyle: topShelfDisplayStyle,
             thumbnailRevision: topShelfThumbnailRevision
