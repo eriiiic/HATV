@@ -1435,7 +1435,7 @@ final class AppStore {
 
         await withTaskGroup(of: (HADashboardSummary, LovelaceDashboardConfig?)?.self) { group in
             for candidate in customCandidates {
-                group.addTask { @MainActor in
+                group.addTask {
                     guard let raw = try? await sessionRef.fetchLovelaceConfig(urlPath: candidate.normalizedURLPath) else {
                         return nil
                     }
