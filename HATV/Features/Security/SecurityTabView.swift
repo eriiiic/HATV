@@ -563,7 +563,8 @@ struct SecurityTabView: View {
                     Text([store.areaName(for: sensor.entityID), sensor.formattedState].compactMap { $0 }.joined(separator: " · "))
                         .font(HATypography.caption)
                         .foregroundStyle(isAlert ? accent : Color.secondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.85)
                 }
 
                 Spacer()
