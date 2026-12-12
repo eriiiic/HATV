@@ -287,8 +287,6 @@ final class AppStore {
     @ObservationIgnored var pendingDeepLink: HATVDeepLink?
     @ObservationIgnored private var ttsPlayer: AVPlayer?
     @ObservationIgnored private var ttsEndObserver: Any?
-    @ObservationIgnored private var pendingEntitySnapshot: [String: HAEntitySnapshot]?
-    @ObservationIgnored private var entityCoalesceTask: Task<Void, Never>?
 
     // Precomputed O(1) registry lookup indexes rebuilt when areas/devices/entityRegistry change
     @ObservationIgnored private var areaByID: [String: HAArea] = [:]
@@ -317,55 +315,41 @@ final class AppStore {
         self.session.onStatusChange = { [weak self] status in
             self?.handleConnectionStatusChange(status)
         }
+        // HAKitSessionClient already coalesces bursts of state_changed events (150 ms) and reuses
+        // unchanged snapshots, so updates are applied directly instead of adding a second delay layer.
         self.session.onEntitiesUpdated = { [weak self] updated in
-            guard let self else { return }
-            self.enqueueEntitiesUpdate(updated)
+            self?.applyEntitiesUpdate(updated)
         }
     }
 
-    private func enqueueEntitiesUpdate(_ updated: [String: HAEntitySnapshot]) {
-        // First load applies immediately without coalescing delay
-        if entities.isEmpty {
-            applyEntitiesUpdate(updated)
-            return
+    /// Cheap change test matching HAKit's own `HAEntity` equality: Home Assistant bumps `last_updated`
+    /// whenever state or attributes change, so a full attribute-tree comparison is unnecessary.
+    private static func snapshotChanged(_ old: HAEntitySnapshot?, _ new: HAEntitySnapshot) -> Bool {
+        guard let old else { return true }
+        if old.lastUpdated != nil || new.lastUpdated != nil {
+            return old.lastUpdated != new.lastUpdated || old.state != new.state
         }
-        pendingEntitySnapshot = updated
-        guard entityCoalesceTask == nil else { return }
-        entityCoalesceTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(150))
-            guard let self else { return }
-            self.entityCoalesceTask = nil
-            if let latest = self.pendingEntitySnapshot {
-                self.pendingEntitySnapshot = nil
-                self.applyEntitiesUpdate(latest)
-            }
-        }
+        return old != new
     }
 
     private func applyEntitiesUpdate(_ updated: [String: HAEntitySnapshot]) {
         let previous = self.entities
-        guard updated != previous else { return }
 
-        // Compute delta for incremental JavaScriptCore `__states` patching
+        // Compute the delta once (for change detection and incremental JavaScriptCore `__states` patching)
         var changed: [HAEntitySnapshot] = []
         var removed: [String] = []
-        if !previous.isEmpty {
-            for (eid, snap) in updated {
-                if previous[eid] != snap {
-                    changed.append(snap)
-                }
-            }
-            if updated.count < previous.count || changed.count < 50 {
-                for eid in previous.keys where updated[eid] == nil {
-                    removed.append(eid)
-                }
-            }
+        for (eid, snap) in updated where Self.snapshotChanged(previous[eid], snap) {
+            changed.append(snap)
         }
+        for eid in previous.keys where updated[eid] == nil {
+            removed.append(eid)
+        }
+        guard !changed.isEmpty || !removed.isEmpty else { return }
 
         self.entities = updated
         self.entitiesRevision &+= 1
         self.lastEntitiesUpdatedAt = .now
-        if !previous.isEmpty && (!changed.isEmpty || !removed.isEmpty) {
+        if !previous.isEmpty {
             ButtonCardJSEvaluator.patchCachedStates(
                 changed: changed,
                 removed: removed,
@@ -373,8 +357,11 @@ final class AppStore {
                 revision: self.entitiesRevision
             )
         }
-        self.checkDoorbellAndMotionPiPTriggers(previous: previous, updated: updated)
-        self.checkSecurityAlertsAndPiPTriggers(previous: previous, updated: updated)
+        // Trigger detectors only compare old vs new per entity, so hand them just the changed snapshots
+        // instead of re-scanning every entity in the home on each update.
+        let changedByID = Dictionary(changed.map { ($0.entityID, $0) }, uniquingKeysWith: { _, new in new })
+        self.checkDoorbellAndMotionPiPTriggers(previous: previous, updated: changedByID)
+        self.checkSecurityAlertsAndPiPTriggers(previous: previous, updated: changedByID)
         self.scheduleTopShelfSync()
     }
 

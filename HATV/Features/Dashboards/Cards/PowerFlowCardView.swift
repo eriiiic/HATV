@@ -8,6 +8,7 @@ import SwiftUI
 struct PowerFlowCardView: View {
     let card: LovelaceCardConfig
     @Bindable var store: AppStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isEnergyMode: Bool {
         card.rawType.lowercased().contains("energy-flow")
@@ -74,6 +75,8 @@ struct PowerFlowCardView: View {
 
         let hasSolar = solarID != nil || solarVal > 0
         let hasBattery = batteryID != nil || batterySoc != nil
+        // Only drive the 30 fps flow animation while energy is actually moving, and never under Reduce Motion.
+        let hasActiveFlow = gridIn > 0.5 || gridOut > 0.5 || solarVal > 0.5 || batDischarge > 0.5 || batCharge > 0.5
 
         HACardSurface {
             VStack(alignment: .leading, spacing: 14) {
@@ -89,7 +92,7 @@ struct PowerFlowCardView: View {
                 }
 
                 ZStack {
-                    TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+                    TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion || !hasActiveFlow)) { timeline in
                         let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.0) / 2.0
                         Canvas { context, size in
                             let cx = size.width / 2

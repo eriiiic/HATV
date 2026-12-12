@@ -843,6 +843,70 @@ public struct HATVGlassBar<Content: View>: View {
     }
 }
 
+/// Non-glass panel surface for regions that *host* Liquid Glass controls (alert banners, PiP cards,
+/// status headers) or that sit on the scrolling content layer.
+///
+/// Glass cannot sample other glass, so a container around glass buttons must not itself be glass
+/// (glass-on-glass renders muddy and inconsistent). Content-layer summaries should not be glass either.
+/// This uses a system material plus a tint fill, which the glass controls on top can refract cleanly.
+public struct HATVPanelSurfaceModifier: ViewModifier {
+    private let cornerRadius: CGFloat
+    private let tint: Color?
+
+    public init(cornerRadius: CGFloat, tint: Color? = nil) {
+        self.cornerRadius = cornerRadius
+        self.tint = tint
+    }
+
+    public func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        content
+            .background {
+                ZStack {
+                    shape.fill(.regularMaterial)
+                    shape.fill(tint ?? Color.clear)
+                }
+            }
+    }
+}
+
+public extension View {
+    /// Material + tint panel background for views that contain glass controls. See `HATVPanelSurfaceModifier`.
+    func haPanelSurface(cornerRadius: CGFloat, tint: Color? = nil) -> some View {
+        modifier(HATVPanelSurfaceModifier(cornerRadius: cornerRadius, tint: tint))
+    }
+}
+
+/// Padded, non-glass counterpart of `HATVGlassBar` for static summaries on the content layer.
+public struct HATVPanel<Content: View>: View {
+    private let cornerRadius: CGFloat
+    private let tint: Color?
+    private let paddingHorizontal: CGFloat
+    private let paddingVertical: CGFloat
+    private let content: Content
+
+    public init(
+        cornerRadius: CGFloat = 28,
+        tint: Color? = nil,
+        paddingHorizontal: CGFloat = 20,
+        paddingVertical: CGFloat = 12,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.cornerRadius = cornerRadius
+        self.tint = tint
+        self.paddingHorizontal = paddingHorizontal
+        self.paddingVertical = paddingVertical
+        self.content = content()
+    }
+
+    public var body: some View {
+        content
+            .padding(.horizontal, paddingHorizontal)
+            .padding(.vertical, paddingVertical)
+            .haPanelSurface(cornerRadius: cornerRadius, tint: tint)
+    }
+}
+
 /// Tactile Apple TV master-detail sidebar category button style (used in Settings and split-view menus).
 public struct HATVSettingsSidebarButtonStyle: ButtonStyle {
     private let isSelected: Bool

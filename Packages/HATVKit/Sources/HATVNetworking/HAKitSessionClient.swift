@@ -64,6 +64,15 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
     private var statesToken: HACancellable?
     private var currentToken: String?
 
+    /// Last delivered snapshots, reused for entities whose `last_updated` + `state` did not change
+    /// so each HAKit cache event no longer deep-converts every attribute of every entity.
+    private var snapshotCache: [String: HAEntitySnapshot] = [:]
+    /// Latest HAKit state set awaiting conversion; bursts of `state_changed` events collapse into one delivery.
+    private var pendingStates: Set<HAEntity>?
+    private var statesFlushTask: Task<Void, Never>?
+    /// Coalescing window for live entity updates delivered to `onEntitiesUpdated`.
+    public var entityUpdateCoalescingInterval: Duration = .milliseconds(150)
+
     public override init() {
         super.init()
     }
@@ -111,9 +120,34 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         self.connection = connection
 
         statesToken = connection.caches.states().subscribe { [weak self] _, cached in
-            let mapped = Self.convertEntities(cached.all)
-            self?.onEntitiesUpdated?(mapped)
+            self?.scheduleStatesDelivery(cached.all)
         }
+    }
+
+    /// Queues the newest HAKit state set and delivers it at most once per coalescing window.
+    /// The first load after connecting is delivered immediately so dashboards populate without delay.
+    private func scheduleStatesDelivery(_ all: Set<HAEntity>) {
+        pendingStates = all
+        if snapshotCache.isEmpty {
+            flushPendingStates()
+            return
+        }
+        guard statesFlushTask == nil else { return }
+        let interval = entityUpdateCoalescingInterval
+        statesFlushTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: interval)
+            guard let self, !Task.isCancelled else { return }
+            self.statesFlushTask = nil
+            self.flushPendingStates()
+        }
+    }
+
+    private func flushPendingStates() {
+        guard let all = pendingStates else { return }
+        pendingStates = nil
+        let mapped = Self.convertEntities(all, reusing: snapshotCache)
+        snapshotCache = mapped
+        onEntitiesUpdated?(mapped)
     }
 
     public func reconnect() {
@@ -123,6 +157,10 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
     public func disconnect() {
         statesToken?.cancel()
         statesToken = nil
+        statesFlushTask?.cancel()
+        statesFlushTask = nil
+        pendingStates = nil
+        snapshotCache = [:]
         connection?.delegate = nil
         connection?.disconnect()
         connection = nil
@@ -1648,10 +1686,22 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         }
     }
 
-    nonisolated private static func convertEntities(_ entities: Set<HAEntity>) -> [String: HAEntitySnapshot] {
+    /// Maps HAKit entities to snapshots. An entity whose `last_updated` and `state` match the previous
+    /// snapshot is reused as-is (Home Assistant bumps `last_updated` on every state or attribute change,
+    /// which is also how `HAEntity` defines equality), so only changed entities pay for attribute conversion.
+    nonisolated private static func convertEntities(
+        _ entities: Set<HAEntity>,
+        reusing previous: [String: HAEntitySnapshot] = [:]
+    ) -> [String: HAEntitySnapshot] {
         var result: [String: HAEntitySnapshot] = [:]
         result.reserveCapacity(entities.count)
         for entity in entities {
+            if let cached = previous[entity.entityId],
+               cached.lastUpdated == entity.lastUpdated,
+               cached.state == entity.state {
+                result[entity.entityId] = cached
+                continue
+            }
             let attributes = entity.attributes.dictionary.mapValues { HAJSONValue(any: $0) }
             result[entity.entityId] = HAEntitySnapshot(
                 entityID: entity.entityId,

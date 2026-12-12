@@ -124,7 +124,8 @@ struct CameraPiPOverlayView: View {
         }
         .frame(width: 500)
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        // Hosts glass buttons, so the card itself is a material panel (no glass-on-glass).
+        .haPanelSurface(cornerRadius: 24)
         .overlay {
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .strokeBorder(Color.haActiveAmber.opacity(0.65), lineWidth: 1.5)

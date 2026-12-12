@@ -195,7 +195,8 @@ struct SecurityTabView: View {
         }
         .padding(.horizontal, 28)
         .padding(.vertical, 24)
-        .glassEffect(.regular.tint(statusTint.opacity(0.32)), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        // Content-layer header hosting glass buttons: material panel, not glass-on-glass.
+        .haPanelSurface(cornerRadius: 28, tint: statusTint.opacity(0.32))
         .overlay {
             RoundedRectangle(cornerRadius: 28, style: .continuous)
                 .strokeBorder(statusTint.opacity(0.45), lineWidth: 1.5)
@@ -260,7 +261,7 @@ struct SecurityTabView: View {
                 }
                 .padding(.horizontal, 24)
                 .padding(.vertical, 18)
-                .glassEffect(.regular.tint(Color.haError.opacity(0.65)), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .haPanelSurface(cornerRadius: 22, tint: Color.haError.opacity(0.65))
                 .overlay {
                     RoundedRectangle(cornerRadius: 22, style: .continuous)
                         .strokeBorder(Color.haError, lineWidth: 2)
@@ -430,7 +431,7 @@ struct SecurityTabView: View {
             )
 
             if allClear && collapseWhenClear {
-                HATVGlassBar(cornerRadius: 20, tint: Color.haSuccess.opacity(0.24), paddingHorizontal: 22, paddingVertical: 16) {
+                HATVPanel(cornerRadius: 20, tint: Color.haSuccess.opacity(0.24), paddingHorizontal: 22, paddingVertical: 16) {
                     HStack(spacing: 14) {
                         Image(systemName: "checkmark.seal.fill")
                             .font(.system(size: 26, weight: .semibold))
@@ -476,7 +477,7 @@ struct SecurityTabView: View {
             )
 
             if allClear && collapseWhenClear {
-                HATVGlassBar(cornerRadius: 20, tint: Color.haSuccess.opacity(0.18), paddingHorizontal: 22, paddingVertical: 16) {
+                HATVPanel(cornerRadius: 20, tint: Color.haSuccess.opacity(0.18), paddingHorizontal: 22, paddingVertical: 16) {
                     HStack(spacing: 14) {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.system(size: 24, weight: .semibold))
