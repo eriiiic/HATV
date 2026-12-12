@@ -1289,11 +1289,16 @@ public final class HAKitSessionClient: NSObject, HAConnectionDelegate {
         if let str = result as? String {
             return str
         }
+        // JSON numbers arrive as NSNumber, and `as? Bool` also matches NSNumber 0 and 1.
+        // Only a real JSON boolean (CFBoolean) is rendered as true/false.
+        if let num = result as? NSNumber {
+            if CFGetTypeID(num) == CFBooleanGetTypeID() {
+                return num.boolValue ? "true" : "false"
+            }
+            return num.stringValue
+        }
         if let boolVal = result as? Bool {
             return boolVal ? "true" : "false"
-        }
-        if let num = result as? NSNumber {
-            return num.stringValue
         }
         let described = String(describing: result)
         return described == "<null>" ? "" : described

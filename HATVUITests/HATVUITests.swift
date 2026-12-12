@@ -19,7 +19,7 @@ final class HATVUITests: XCTestCase {
         // If unconfigured (Onboarding), verify manual entry opens and dismisses cleanly with Siri Remote Menu/Back
         let manualButton = app.buttons["Enter URL and Token"]
         if manualButton.waitForExistence(timeout: 2), manualButton.hasFocus || manualButton.isHittable {
-            XCTAssertTrue(app.staticTexts["Home Assistant"].exists)
+            XCTAssertTrue(app.staticTexts["HASS TV Companion"].exists)
         }
     }
 }

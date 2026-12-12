@@ -1509,7 +1509,7 @@ struct SettingsTabView: View {
                         .font(.system(size: 22, weight: .semibold))
                         .foregroundStyle(Color.haAccent)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("HATV · Home Assistant Companion for Apple TV")
+                        Text("HASS TV Companion · works with Home Assistant")
                             .font(HATypography.cardTitle)
                         Text("Powered by HAKit, LiveKitWebRTC, SwiftUI tvOS 26 Liquid Glass, and SwiftData.")
                             .font(HATypography.caption)

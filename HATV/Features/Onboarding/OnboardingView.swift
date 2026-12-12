@@ -29,9 +29,9 @@ struct OnboardingView: View {
                         .symbolRenderingMode(.hierarchical)
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Home Assistant")
+                        Text("HASS TV Companion")
                             .font(HATypography.pageTitle)
-                        Text("for Apple TV")
+                        Text("Works with Home Assistant")
                             .font(HATypography.sectionSubtitle)
                             .foregroundStyle(Color.secondary)
                     }

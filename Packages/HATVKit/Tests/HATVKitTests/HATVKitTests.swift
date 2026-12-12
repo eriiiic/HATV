@@ -577,6 +577,11 @@ struct HATVKitTests {
         #expect(HAKitSessionClient.stringifyTemplateResult(NSNull()) == "")
         #expect(HAKitSessionClient.stringifyTemplateResult("21.5 °C") == "21.5 °C")
         #expect(HAKitSessionClient.stringifyTemplateResult(NSNumber(value: 42)) == "42")
+        // NSNumber 0/1 must stay numbers, only real JSON booleans become true/false.
+        #expect(HAKitSessionClient.stringifyTemplateResult(NSNumber(value: 0)) == "0")
+        #expect(HAKitSessionClient.stringifyTemplateResult(NSNumber(value: 1)) == "1")
+        #expect(HAKitSessionClient.stringifyTemplateResult(NSNumber(value: false)) == "false")
+        #expect(HAKitSessionClient.stringifyTemplateResult(kCFBooleanTrue as Any) == "true")
     }
 
     @Test("Expanded HA domains, dual-setpoint climate, Lovelace confirmations/targets, entity-filter conditions, token-safe icons, text scale, and Top Shelf Equatable")
