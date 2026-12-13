@@ -52,18 +52,17 @@ Answer **None / No** to everything:
 ## 4. Version 3.0 page (tvOS App > 3.0 Prepare for Submission)
 
 ### Apple TV Screenshots (3840×2160, upload in this order)
-From `store-shots/final/` on the `store-shots` branch:
+Recommended set: `store-shots/final-real/` on the `store-shots` branch. These are real Home Assistant screens with your wallpaper; private details are blurred.
 1. 01-dashboard.png
-2. 02-light-more-info.png
-3. 03-thermostat-more-info.png
-4. 04-areas.png
-5. 05-security.png *(fix the PIN-pad overlap first, or drop this one)*
-6. 06-assist.png
-7. 07-ambient.png
-8. 08-settings-security.png
-9. 09-onboarding.png
+2. 02-areas.png
+3. 03-security.png
+4. 04-energy.png
+5. 05-assist.png
+6. 06-ambient.png
+7. 07-search.png
+8. 08-settings.png
 
-Unframed originals are in `store-shots/raw/` if you'd rather upload plain screens.
+Alternative set from the Sample Home demo: `store-shots/final/`. Plain screens: `store-shots/raw/`.
 
 ### Promotional Text (170 max)
 ```
