@@ -619,7 +619,7 @@ struct WeatherForecastCardView: View {
         HATVAmbientBackground()
         WeatherForecastCardView(
             card: LovelaceCardConfig(
-                json: ["type": .string("custom:weather-chart-card"), "title": .string("Météo Matemale")],
+                json: ["type": .string("custom:weather-chart-card"), "title": .string("Météo Alpine")],
                 idPrefix: "w"
             ),
             store: AppStore()

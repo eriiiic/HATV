@@ -204,7 +204,7 @@ struct MushroomTemplateCardView: View {
             card: LovelaceCardConfig(
                 json: [
                     "type": .string("custom:mushroom-template-card"),
-                    "primary": .string("Chauffage Matemale"),
+                    "primary": .string("Chauffage Alpine"),
                     "secondary": .string("Confort · 20.5 °C"),
                     "icon": .string("mdi:radiator"),
                     "icon_color": .string("orange"),

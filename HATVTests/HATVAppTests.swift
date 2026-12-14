@@ -54,7 +54,7 @@ struct HATVAppTests {
     func subviewsAndCameraMosaicManagement() {
         let store = AppStore()
         store.lovelaceConfig = LovelaceDashboardConfig(
-            title: "Matemale",
+            title: "Alpine",
             views: [
                 LovelaceViewConfig(id: "home", title: "Home", path: "home"),
                 LovelaceViewConfig(id: "salon", title: "Salon", path: "salon", isSubview: true),
@@ -211,12 +211,12 @@ struct HATVAppTests {
         #expect(!store.isPrimaryVisibleEntity("sensor.rssi"))
     }
 
-    @Test("AppStore scores custom Lovelace dashboards (selecting rich Matemale over Map/stubs) and resolves media-source://image/ entity wallpapers")
+    @Test("AppStore scores custom Lovelace dashboards (selecting rich Alpine over Map/stubs) and resolves media-source://image/ entity wallpapers")
     func candidateDashboardScoringAndEntityWallpapers() {
         let mapDash = HADashboardSummary(id: "map", urlPath: "map", title: "Map")
         let statusDash = HADashboardSummary(id: "status", urlPath: "status", title: "Status")
-        let stubMatemale = HADashboardSummary(id: "mat-1", urlPath: "matemale-empty", title: "Matemale")
-        let richMatemale = HADashboardSummary(id: "mat-2", urlPath: "lovelace-matemale", title: "Matemale")
+        let stubAlpine = HADashboardSummary(id: "mat-1", urlPath: "alpine-empty", title: "Alpine")
+        let richAlpine = HADashboardSummary(id: "mat-2", urlPath: "lovelace-alpine", title: "Alpine")
 
         let emptyConfig = LovelaceDashboardConfig(views: [])
         let mapConfig = LovelaceDashboardConfig(views: [], isStrategyGenerated: true, strategyType: "map")
@@ -229,9 +229,9 @@ struct HATVAppTests {
                 ),
             ]
         )
-        let richMatemaleConfig = LovelaceDashboardConfig(
-            title: "Matemale",
-            backgroundImagePath: "/local/matemale-bg.jpg",
+        let richAlpineConfig = LovelaceDashboardConfig(
+            title: "Alpine",
+            backgroundImagePath: "/local/alpine-bg.jpg",
             views: [
                 LovelaceViewConfig(
                     id: "home",
@@ -247,19 +247,19 @@ struct HATVAppTests {
             ]
         )
 
-        let mapScore = AppStore.scoreCandidateDashboard(mapDash, config: mapConfig, locationName: "Matemale")
-        let statusScore = AppStore.scoreCandidateDashboard(statusDash, config: statusConfig, locationName: "Matemale")
-        let stubScore = AppStore.scoreCandidateDashboard(stubMatemale, config: emptyConfig, locationName: "Matemale")
-        let richScore = AppStore.scoreCandidateDashboard(richMatemale, config: richMatemaleConfig, locationName: "Matemale")
+        let mapScore = AppStore.scoreCandidateDashboard(mapDash, config: mapConfig, locationName: "Alpine")
+        let statusScore = AppStore.scoreCandidateDashboard(statusDash, config: statusConfig, locationName: "Alpine")
+        let stubScore = AppStore.scoreCandidateDashboard(stubAlpine, config: emptyConfig, locationName: "Alpine")
+        let richScore = AppStore.scoreCandidateDashboard(richAlpine, config: richAlpineConfig, locationName: "Alpine")
 
         #expect(richScore > statusScore)
         #expect(richScore > stubScore)
         #expect(statusScore > mapScore)
 
         let store = AppStore()
-        store.dashboards = [.defaultOverview, mapDash, statusDash, stubMatemale, richMatemale]
-        #expect(store.displayTitle(for: stubMatemale) == "Matemale (matemale-empty)")
-        #expect(store.displayTitle(for: richMatemale) == "Matemale (lovelace-matemale)")
+        store.dashboards = [.defaultOverview, mapDash, statusDash, stubAlpine, richAlpine]
+        #expect(store.displayTitle(for: stubAlpine) == "Alpine (alpine-empty)")
+        #expect(store.displayTitle(for: richAlpine) == "Alpine (lovelace-alpine)")
         #expect(store.displayTitle(for: statusDash) == "Status")
 
         store.entities["image.chalet_bg"] = HAEntitySnapshot(

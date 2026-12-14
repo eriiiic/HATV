@@ -95,7 +95,7 @@ struct HATVKitTests {
     @Test("Lovelace parser handles subviews, room-summary-card, inline features, badges, and compound visibility")
     func lovelaceParsing() {
         let json: HAJSONObject = [
-            "title": .string("Matemale"),
+            "title": .string("Alpine"),
             "views": .array([
                 .object([
                     "title": .string("Home"),
@@ -470,7 +470,7 @@ struct HATVKitTests {
 
         // 2. `button_card_templates`, `variables:`, `decluttering_templates`, and badge-only section `hasContent`
         let dash = LovelaceDashboardConfig(json: [
-            "title": .string("Matemale"),
+            "title": .string("Alpine"),
             "background": .object([
                 "image": .string("/local/chalet.jpg"),
                 "opacity": .number(85),
@@ -571,7 +571,7 @@ struct HATVKitTests {
 
         // 4. Bonjour mDNS label sanitization ("Home Assistant" -> "home-assistant")
         #expect(BonjourDiscoveryService.sanitizeMDNSHostLabel("Home Assistant") == "home-assistant")
-        #expect(BonjourDiscoveryService.sanitizeMDNSHostLabel("Chalet_Matemale (HA)") == "chalet-matemale-ha")
+        #expect(BonjourDiscoveryService.sanitizeMDNSHostLabel("Chalet_Alpine (HA)") == "chalet-alpine-ha")
 
         // 5. HAKitSessionClient NSNull template result safety
         #expect(HAKitSessionClient.stringifyTemplateResult(NSNull()) == "")
@@ -687,7 +687,7 @@ struct HATVKitTests {
 
         let snap1 = HATVTopShelfSnapshot(
             locationName: "Home",
-            dashboardTitle: "Matemale",
+            dashboardTitle: "Alpine",
             lightsOnCount: 3,
             activeClimateCount: 1,
             activeMediaCount: 0,
@@ -697,7 +697,7 @@ struct HATVKitTests {
         )
         let snap2 = HATVTopShelfSnapshot(
             locationName: "Home",
-            dashboardTitle: "Matemale",
+            dashboardTitle: "Alpine",
             lightsOnCount: 3,
             activeClimateCount: 1,
             activeMediaCount: 0,
@@ -711,10 +711,10 @@ struct HATVKitTests {
     @Test("button_card_templates deep merge, JavaScriptCore evaluation, HTML parsing, badge visibility & profile theme")
     func buttonCardTemplatesJSEvaluationAndThemes() {
         // 1. HAThemesCatalog prioritizes userSelectedTheme over defaultDarkTheme & defaultTheme
-        let t1 = HAServerTheme(name: "Matemale Glass", primaryColor: "#03a9f4", lovelaceBackground: "center / cover no-repeat url('/local/bg.jpg')")
+        let t1 = HAServerTheme(name: "Alpine Glass", primaryColor: "#03a9f4", lovelaceBackground: "center / cover no-repeat url('/local/bg.jpg')")
         let t2 = HAServerTheme(name: "Fallback Dark", primaryColor: "#ff9800")
-        let catalog = HAThemesCatalog(defaultTheme: "default", defaultDarkTheme: "Fallback Dark", userSelectedTheme: "Matemale Glass", themes: [t1, t2])
-        #expect(catalog.activeDefaultTheme?.name == "Matemale Glass")
+        let catalog = HAThemesCatalog(defaultTheme: "default", defaultDarkTheme: "Fallback Dark", userSelectedTheme: "Alpine Glass", themes: [t1, t2])
+        #expect(catalog.activeDefaultTheme?.name == "Alpine Glass")
 
         // 2. Badge visibility inherits badge.entityID when condition omits `entity:`
         let badge = LovelaceBadgeConfig.parse(

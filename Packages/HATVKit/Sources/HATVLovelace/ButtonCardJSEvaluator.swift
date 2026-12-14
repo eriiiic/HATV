@@ -766,7 +766,7 @@ public enum ButtonCardHTMLParser {
             }
         }
 
-        // 3b. Multi-column grid/flex strips (e.g. `days` 5-day weather forecast grid in Matemale v2)
+        // 3b. Multi-column grid/flex strips (e.g. `days` 5-day weather forecast grid in Alpine v2)
         if trimmed.localizedCaseInsensitiveContains("display:grid")
             || trimmed.localizedCaseInsensitiveContains("display: grid")
             || trimmed.localizedCaseInsensitiveContains("grid-template-columns") {

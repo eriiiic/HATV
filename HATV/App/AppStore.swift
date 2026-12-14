@@ -481,7 +481,7 @@ final class AppStore {
         return themesCatalog.theme(named: selectedServerThemeName)
     }
 
-    /// Disambiguates duplicate dashboard titles (e.g. multiple `"Matemale"` dashboards) by appending `(<urlPath>)`.
+    /// Disambiguates duplicate dashboard titles (e.g. multiple `"Alpine"` dashboards) by appending `(<urlPath>)`.
     func displayTitle(for dashboard: HADashboardSummary) -> String {
         guard let urlPath = dashboard.normalizedURLPath else {
             return dashboard.title
@@ -1472,7 +1472,7 @@ final class AppStore {
         }
 
         // 4. When `Overview` is empty/unconfigured (`views: []` or `config_not_found`) — e.g. when the user's real
-        // dashboard (`Matemale`) was set per-device on iPhone/Android — probe custom dashboards concurrently and pick
+        // dashboard (`Alpine`) was set per-device on iPhone/Android — probe custom dashboards concurrently and pick
         // the highest-scoring configured dashboard!
         let customCandidates = dashboards.filter { $0.normalizedURLPath != nil }
         guard !customCandidates.isEmpty else {

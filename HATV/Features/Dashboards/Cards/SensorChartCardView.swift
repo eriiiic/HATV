@@ -58,7 +58,7 @@ struct SensorChartCardView: View {
     }
 
     /// Extracts time-series points from `attributes.hourly` or `attributes.forecast` on `custom:apexcharts-card`
-    /// data_generator entities (e.g. `sensor.matemale_previsions`).
+    /// data_generator entities (e.g. `sensor.alpine_previsions`).
     private func attributeForecastPoints(for entityID: String) -> [HAHistoryPoint]? {
         guard let snap = store.entity(for: entityID) else { return nil }
         let arrayVal = snap.attributes["hourly"]?.arrayValue ?? snap.attributes["forecast"]?.arrayValue
