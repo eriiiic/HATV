@@ -1,49 +1,80 @@
-# HATV — Home Assistant Companion for Apple TV
+# HASS TV Companion
 
-A native **tvOS 26** Home Assistant companion app built on the official [`home-assistant/HAKit`](https://github.com/home-assistant/HAKit) WebSocket stack and Home Assistant's design language, engineered for Apple TV 10-foot living-room ergonomics, **Liquid Glass**, and full Lovelace + HACS custom card compatibility.
+**A native Apple TV app for [Home Assistant](https://www.home-assistant.io).** Your dashboards, rooms, cameras, energy and Assist on the big screen, rebuilt in SwiftUI for the Siri Remote.
 
-## Highlights
+[Website](https://hasstvcompanion.delattre.me/) · [Report a bug](https://github.com/eriiiic/HATV/issues) · [License: MIT](LICENSE)
 
-- **Official `home-assistant/HAKit` Real-Time Engine**: WebSocket lifecycle, reconnect, heartbeat, compressed entity state caching (`HACache`), live `render_template` subscriptions, recorder statistics, weather forecasts, logbook/calendars/to-do lists, and Assist (`assist_pipeline/run` + optional TTS speech playback).
-- **Hardened tvOS Onboarding & Multi-Server Management**:
-  - Automatic local server discovery via **Bonjour (`_home-assistant._tcp`)** with live endpoint resolution.
-  - PIN-verified **iPhone QR LAN pairing** (`LocalPairingServer`) + manual setup, URL/token rotation, and multi-server switching.
-  - Keychain token storage (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`) and strict same-origin `Bearer` header scoping.
-- **Unified Home Assistant Lovelace + HACS Experience**:
-  - Faithfully renders `sections` (12-column spans), `masonry`, `panel`, subviews, and `hui-view-badges` (`entity`, `state-label`, `entity-filter`, `mushroom-template-badge`).
-  - Complete native support for Home Assistant & HACS cards: `tile` (with inline `LovelaceCardFeature` controls), `thermostat` (single & dual-setpoint `target_temp_low`/`target_temp_high` + `water_heater`), `weather-forecast` / `clock-weather-card` / `windrose-card`, `weather-radar-card` (1:1 Web Mercator RainViewer tile alignment), `custom:advanced-camera-card` / `frigate-card`, full `custom:mushroom-*` suite, `custom:bubble-card` (`#hash` popups & horizontal button stacks), `custom:room-summary-card`, `button-card` (`button_card_templates`) & `decluttering-card`, `auto-entities`, `entity-filter`, `history-graph` & `statistics-graph`, `markdown` (tables, blockquotes, live Jinja2), `horizon-card`, `todo-list`, `logbook`, `calendar`, and `map`.
-  - Full Home Assistant **Server Themes** (`frontend/get_themes`), view/dashboard/theme **Wallpapers** (`media-source://`, `/api/image/serve/`, `/local/`), and user-configurable **10-Foot Text Size** (`Compact`, `Standard`, `Large`, `Extra Large`) in Settings & Theme Picker.
-- **Apple TV Specialist Camera, Energy & Room Tabs**:
-  - **Cameras**: Lightweight `AVPlayerLayer` (`HATVPlayerLayerView`) fullscreen & multi-camera **Live Mosaic** (`2×2`, `1+3` Spotlight, `3×2`, `3×3`) with resolution caps, debounced focus streaming, idle-timer suppression, Siri Remote swipe camera switching, Patrol cycle, and Same-Area Quick Controls with lock/garage confirmations.
-  - **Energy**: Dedicated Solar, Grid, Battery, Gas, Water & Per-Device `kWh` dashboard normalizing `Wh`/`kWh`/`MWh` and `W`/`kW` units.
-  - **Areas**: Floor-grouped rooms with live `16:9` room camera tiles, interactive room thermostats, and active status badges.
-  - **More Info**: Graphical domain controls for Lights (brightness, clamped Kelvin, RGB, effects), Dual-Setpoint Climate, Media Players (authenticated artwork), Covers, Locks (`lock.open` + confirmation), PIN/text-code Alarms, Humidifiers, Valves, Lawn Mowers, Timers, and Updates, plus time-weighted 24h/7d Swift Charts history.
-  - **`@2x` Top Shelf Extension**: Crisp `1816×1024` `.hdtv` quick cards (Dashboards, Home Status, Energy, Cameras, Assist) and Favorite Camera cards composited over cached live camera snapshots via App Group `group.app.delattre.me.HATV`.
+![Dashboard on Apple TV](docs/screenshots/dashboard.webp)
 
-## Modular Architecture
+> HASS TV Companion is an independent, community project. It is **not** affiliated with, endorsed by, or sponsored by Home Assistant, Nabu Casa, or the Open Home Foundation. "Home Assistant" is a trademark of its owners and is used here only to say what this app connects to.
 
-- `Packages/HATVKit/`
-  - `HATVModels`: Immutable `Sendable` entity, registry, capability, Assist, and Top Shelf models with `.unknown`-safe enums.
-  - `HATVIconic`: Token-safe Home Assistant `mdi:*`, domain, device-class, and weather icon resolver to Apple SF Symbols.
-  - `HATVDesignSystem`: Home Assistant brand & state colors, dynamic 10-foot `HATypography` scaling, tvOS 26 surfaces, and focus-native tiles.
-  - `HATVNetworking`: `HAKitSessionClient`, `BonjourDiscoveryService`, `LocalPairingServer`, `KeychainCredentialStore`, and `HAURLNormalizer`.
-  - `HATVLovelace`: Lovelace parser, `LovelaceLayoutEngine`, `LovelaceAction` (confirmations, Assist, area/device targets), `LovelaceCardFeature`, badges, and visibility/filter evaluators.
-- `HATV/`: tvOS 26 SwiftUI app (`UIUserInterfaceStyle = Dark` enforced for 10-foot dark living-room fidelity).
-- `HATVTopShelfExtension/`: tvOS Top Shelf extension sharing `HATVModels` & camera thumbnails via App Group.
+## What it is
 
-## Building & Testing
+HASS TV Companion is a tvOS client for a self-hosted Home Assistant server. It talks directly to your server over its WebSocket and REST APIs. There is no account, no cloud service of ours, no ads, no analytics and no tracking. Your access token stays in the Apple TV Keychain.
 
-Requires **Xcode 26+** and **tvOS 26 SDK**:
+The App Store release is coming soon. Until then you can build it from source (see below).
+
+## Features
+
+- **Your Lovelace dashboards, natively.** `sections`, `masonry` and `panel` views, subviews, badges, server themes and wallpapers, laid out for a 10-foot focus UI. Text size from Compact to Extra Large.
+- **Built-in and community cards.** Tile (with card features), thermostat, weather, history and statistics graphs, markdown with live templates, entities, glance, camera and picture cards, plus popular HACS cards such as Mushroom, Bubble Card, button-card, decluttering-card, auto-entities, Advanced Camera Card and more.
+- **More Info controls** for lights (brightness, color temperature, color, effects), climate (including dual setpoints), media players, covers, locks, alarm panels, fans, humidifiers, valves, lawn mowers, timers and updates, with 24h / 7d history charts.
+- **Areas:** every room grouped by floor, with temperature, humidity, lights and room cameras.
+- **Energy:** solar, grid, battery, gas, water and per-device usage.
+- **Security:** alarm, locks, garage doors, and smoke, CO and leak sensors on one screen.
+- **Cameras:** full-screen live view and multi-camera mosaics (2×2, 1+3, 3×2, 3×3), with Siri Remote swipe switching.
+- **Assist:** talk to your Home Assistant voice assistant with Siri Remote dictation, with optional spoken replies.
+- **Ambient display:** a large clock with weather, home status, timers and now playing, on your wallpaper or pure black.
+- **Top Shelf:** quick cards for dashboards, scenes, home status, energy, cameras and Assist.
+- **Household safe:** guest / view-only mode, and confirmation or an app passcode for unlocking, disarming and opening the garage.
+- **Easy setup:** automatic discovery on your network (Bonjour), sign-in by scanning a QR code with your iPhone, multiple servers, and a built-in **Sample Home** to try the app without a server.
+
+| Areas | Energy | Ambient |
+|---|---|---|
+| ![Areas](docs/screenshots/areas.webp) | ![Energy](docs/screenshots/energy.webp) | ![Ambient](docs/screenshots/ambient.webp) |
+
+| Assist | Settings |
+|---|---|
+| ![Assist](docs/screenshots/assist.webp) | ![Settings](docs/screenshots/settings.webp) |
+
+## Requirements
+
+- An Apple TV running **tvOS 26** or later
+- A **Home Assistant** server reachable from the Apple TV (local network or remote URL such as Home Assistant Cloud)
+- To build: a Mac with **Xcode 26** or later and the tvOS 26 SDK
+
+## Build from source
+
+1. Clone the repository:
+
+   ```bash
+   git clone https://github.com/eriiiic/HATV.git
+   cd HATV
+   open HATV.xcodeproj
+   ```
+
+   Swift Package dependencies ([HAKit](https://github.com/home-assistant/HAKit) and the LiveKit WebRTC framework) resolve automatically on first open.
+
+2. **Run in the Simulator.** Pick the `HATV` scheme and an Apple TV simulator, then Run. No signing changes are needed. Choose **Try Sample Home** on the welcome screen if you don't want to connect a server.
+
+3. **Run on a real Apple TV.** The project is signed with the maintainer's team, so you need your own identifiers:
+   - In **Signing & Capabilities**, set your own Team for the `HATV` and `HATVTopShelfExtension` targets.
+   - Change the bundle identifiers (for example `com.yourname.HATV` and `com.yourname.HATV.TopShelf`).
+   - Change the App Group `group.app.delattre.me.HATV` to one of yours in both `.entitlements` files and in `HATopShelfModels.appGroupIdentifier` (`Packages/HATVKit/Sources/HATVModels/HATopShelfModels.swift`). The app and the Top Shelf extension share camera snapshots and quick cards through it.
+
+   Please don't commit these signing changes in a pull request.
+
+### Command line
 
 ```bash
-# Build app + Top Shelf extension
+# Build the app and Top Shelf extension
 xcodebuild build \
   -project HATV.xcodeproj \
   -scheme HATV \
   -destination 'generic/platform=tvOS' \
   CODE_SIGNING_ALLOWED=NO
 
-# Run unit & UI tests on Apple TV Simulator
+# App unit and UI tests on the Apple TV simulator
 xcodebuild test \
   -project HATV.xcodeproj \
   -scheme HATV \
@@ -52,7 +83,7 @@ xcodebuild test \
   -only-testing:HATVUITests \
   CODE_SIGNING_ALLOWED=NO
 
-# Run HATVKit Swift Package tests
+# HATVKit package tests
 xcodebuild test \
   -package-path Packages/HATVKit \
   -scheme HATVKit-Package \
@@ -60,3 +91,33 @@ xcodebuild test \
   CODE_SIGNING_ALLOWED=NO
 ```
 
+## Project layout
+
+| Path | What's inside |
+|---|---|
+| `HATV/` | The tvOS SwiftUI app: `App/` (state, routing, Sample Home) and `Features/` (Dashboards, Areas, Cameras, Energy, Security, Assist, Ambient, Settings, Onboarding, More Info) |
+| `HATVTopShelfExtension/` | The Top Shelf extension |
+| `Packages/HATVKit/` | Swift package shared by both targets |
+| ├ `HATVModels` | `Sendable` entity, registry, Assist and Top Shelf models |
+| ├ `HATVNetworking` | HAKit session client, Bonjour discovery, QR / LAN pairing, Keychain storage, URL normalization |
+| ├ `HATVLovelace` | Lovelace parser, layout engine, actions, card features, badges, visibility rules, button-card JS evaluator |
+| ├ `HATVDesignSystem` | Colors, 10-foot typography, surfaces and focusable tiles |
+| └ `HATVIconic` | Maps `mdi:*` icons, domains and device classes to SF Symbols |
+| `HATVTests/`, `HATVUITests/` | App tests |
+
+## Contributing
+
+Contributions are welcome: bug reports, card support, translations and fixes. See [CONTRIBUTING.md](CONTRIBUTING.md). For security issues, please follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
+
+When you report a dashboard rendering problem, the card's YAML (with entity names changed if you like) and a screenshot help a lot.
+
+## Acknowledgements
+
+- [HAKit](https://github.com/home-assistant/HAKit), the Home Assistant Swift WebSocket library (Apache 2.0)
+- [LiveKit WebRTC xcframework](https://github.com/livekit/webrtc-xcframework) for WebRTC camera streams
+- [RainViewer](https://www.rainviewer.com) for the optional weather radar tiles
+- The Home Assistant community and the authors of the HACS cards this app recreates
+
+## License
+
+Released under the [MIT License](LICENSE). Third-party dependencies keep their own licenses.
